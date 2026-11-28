@@ -16,6 +16,7 @@ it was built from. Every figure is a record's; the page draws them and types non
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -23,6 +24,7 @@ from .. import policy
 from .. import screen as sc
 from .. import tune as tn
 from . import model as md
+from . import screen_view as sv
 
 #: A mark's state on the road, in the page's words.
 PLAYED, IN_PLAY, PAUSED, WORD, NEXT, LATER, NONE = (
@@ -108,6 +110,15 @@ NOT_SHOWN = {
     ),
 }
 NO_LIVE = "Nothing here changes a live setting: that is your decision."
+#: A test's counts in its pop-out, in plain words, by the record's names (``model.COUNTS``).
+COUNT_WORDS = {
+    "adds_per_week": "adds a week",
+    "landed": "adds that landed",
+    "claims_placed": "waiver claims placed",
+    "claims_won": "claims won",
+    "claims_lost": "claims lost",
+    "weeks_at_cap": "weeks at the add cap",
+}
 #: The board's three panels, in order.
 PANELS = ("built", "played", "read")
 #: The few largest marks of a screen's chart that carry their number on the page.
@@ -270,12 +281,69 @@ def _look(judged: Mapping[str, Any]) -> str:
     return {"better": "up", "worse": "down"}.get(judged["side"], "level")
 
 
+def _num(x: Any) -> bool:
+    return isinstance(x, int | float) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _seasons(pair: Mapping[str, Any] | None, measure: str, flip: bool) -> dict[str, Any] | None:
+    """A test's change season by season (each simulated season, the record's ``by_path``), on
+    the measure and the way the chart reads it, with how many went each way; None when the
+    record keeps no ``by_path``."""
+    got = sv.paths_of(pair, measure) if pair else None
+    if got is None:
+        return None
+    sign = -1.0 if flip else 1.0
+    diffs = [None if d is None else sign * d for d in got]
+    better = md.OUTCOMES[measure]["better"]
+    way = [(d * better > 0) - (d * better < 0) for d in diffs if d is not None]
+    return {
+        "diffs": diffs,
+        "better": way.count(1),
+        "worse": way.count(-1),
+        "same": way.count(0),
+    }
+
+
+def _days(pair: Mapping[str, Any] | None, cell: Any, axis: str, where: str) -> float | None:
+    """The share of the seat's days spent in the test's situation, on the side with the change
+    (the record's ``days_*`` counts, PR dynamic knobs), over the axis's days; None when the
+    record counts none."""
+    if not pair or not cell:
+        return None
+    t, _, label = str(cell).partition(" ")
+    side = (
+        (((pair.get("counts") or {}).get("by_season") or {}).get(t) or {}).get(label) or {}
+    ).get("b") or {}
+    days = {w: (side.get(f"days_{w}") or {}).get("mean") for w in policy.SITUATIONS[axis]}
+    if not all(_num(v) for v in days.values()) or not sum(days.values()):
+        return None
+    return days[where] / sum(days.values())
+
+
+def _counts(first: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A test's counts in plain words: today's side and the test's (the row's own counts)."""
+    c = first.get("counts") or {}
+    a, b = c.get("a") or {}, c.get("b") or {}
+    return [
+        {"what": COUNT_WORDS[k], "today": a.get(k), "test": b.get(k)}
+        for k in md.COUNTS
+        if k in COUNT_WORDS and _num(a.get(k)) and _num(b.get(k))
+    ]
+
+
 def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
     """A screen's rows as marks, in the record's order: one a row (its first cell), with its
     difference on the measure, its SE and its look (up, down or level by the record's own rule,
-    ``model._cells_of``), or its state when it has none."""
+    ``model._cells_of``), or its state when it has none; a played one with what its pop-out
+    shows (the playoff odds, the change season by season, the counts, a situation's share of
+    days, the record's name)."""
     rec = src.get("record") or {}
     left = set(rec.get("left") or [])
+    pairs = src.get("pairs") or {}
+    files = {
+        str(r.get("key")): str(r.get("file") or f"{r.get('key')}.json")
+        for r in rec.get("rows") or []
+    }
     by_key: dict[str, list[Mapping[str, Any]]] = {}
     for r in src.get("rows") or []:
         by_key.setdefault(str(r["key"]), []).append(r)
@@ -309,7 +377,10 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
             mark["state"] = "did nothing"
             mark["means"] = STATE_MEANS["did nothing"]
         else:
-            got = md._cells_of(cells[:1], measure, flip=key == md.ENGINE_ROW)[0]["measure"]
+            flip = key == md.ENGINE_ROW
+            both = md._cells_of(cells[:1], measure, flip=flip)[0]
+            got, odds = both["measure"], both["made_playoffs"]
+            pair = pairs.get(files.get(key, f"{key}.json"))
             mark |= {
                 "state": "played",
                 "mean": got["mean"],
@@ -318,7 +389,13 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
                 "words": got["words"],
                 "paths": first.get("paths"),
                 "cell": first.get("cell"),
+                "odds": {"mean": odds["mean"], "se": odds["se"], "look": _look(odds)},
+                "seasons": _seasons(pair, measure, flip),
+                "counts": _counts(first),
+                "record": files.get(key),
             }
+            if split:
+                mark["days"] = _days(pair, first.get("cell"), split[1], split[2])
         out.append(mark)
     return out
 
@@ -789,6 +866,7 @@ __all__ = [
     "ALONE",
     "ARMS",
     "CHANGE",
+    "COUNT_WORDS",
     "ENGINE_LABEL",
     "ENGINE_PLAIN",
     "FROM_QUEUE",

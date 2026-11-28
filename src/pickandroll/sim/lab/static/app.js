@@ -422,6 +422,7 @@
   page.addEventListener("input", (e) => {
     if (e.target.dataset && e.target.dataset.sv === "scrub" && window.SeasonView) window.SeasonView.act("scrub", e.target.value);
     if (e.target.dataset && e.target.dataset.sc === "scrub" && window.ScreenView) window.ScreenView.act("scrub", e.target.value);
+    if (e.target.dataset && e.target.dataset.rv === "scrub" && window.RunsView) window.RunsView.act("scrub", e.target.value);
   });
   page.addEventListener("change", (e) => {
     if (e.target.dataset && e.target.dataset.sv === "pick" && window.SeasonView) window.SeasonView.act("pick", e.target.value);

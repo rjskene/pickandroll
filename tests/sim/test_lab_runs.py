@@ -10,7 +10,7 @@ import re
 from pickandroll.sim import screen as sc
 from pickandroll.sim.lab import model as md
 from pickandroll.sim.lab import road
-from tests.sim.test_lab import built
+from tests.sim.test_lab import ONE_WIN, built, row, screen
 from tests.sim.test_lab_results import made_screen
 
 #: The simulator's shorthand a knob's plain line never uses.
@@ -77,6 +77,52 @@ def test_a_screen_s_board_numbers_each_test_and_says_it_moved_one_knob_alone():
     (mark,) = [x for x in m["road"]["marks"] if x["run"] == "s-made"]
     assert (mark["headline"]["tests"], mark["headline"]["n"]) == (10, 2)
     assert m["road"]["knob_line"] == road.KNOB_LINE
+
+
+def seasons_of(bs: list[float], base: float = 5.0) -> dict:
+    """A pair's ``by_path`` with one simulated season a change in ``bs`` (A at ``base``)."""
+    paths = [{"a": {"matchup_wins": base}, "b": {"matchup_wins": b}} for b in bs]
+    return {"by_season": {"2023": {"prior": paths}}}
+
+
+def test_a_test_s_pop_out_reads_its_own_record():
+    s = made_screen()
+    s["pairs"]["up-a.json"]["by_path"] = seasons_of([6.0, 4.0, 5.0, 7.0])
+    s["pairs"][f"{md.ENGINE_ROW}.json"]["by_path"] = seasons_of([6.0])
+    P = built([s])["road"]["boards"]["s-made"]["played"]
+    marks = {x["key"]: x for g in P["groups"] for x in g["marks"]} | {"eng": P["engine"]}
+    up = marks["up-a"]
+    # The change season by season, the way the chart reads it, and how many went each way.
+    assert up["seasons"] == {"diffs": [1.0, -1.0, 0.0, 2.0], "better": 2, "worse": 1, "same": 1}
+    # Live's update reads on against off, so its seasons are turned the same way.
+    assert marks["eng"]["seasons"] == {"diffs": [-1.0], "better": 0, "worse": 1, "same": 0}
+    # The playoff odds beside the measure, judged by the same rule; the counts in plain words,
+    # today's side and the test's; the record's file.
+    assert set(up["odds"]) == {"mean", "se", "look"} and up["odds"]["look"] in road.LOOKS
+    assert up["counts"] == [{"what": "adds a week", "today": 1.5, "test": 2.5}]
+    assert up["record"] == "up-a.json"
+    # A record with no by_path says so (no bars); a row with no number carries no pop-out data.
+    assert marks["up-b"]["seasons"] is None
+    assert "odds" not in marks["never"] and "days" not in up  # a fresh screen has no situation
+
+
+def test_a_situation_test_s_pop_out_gives_the_seat_s_days_in_its_situation():
+    rows = []
+    for where in ("opening", "safe"):
+        axis = "phase" if where == "opening" else "standing"
+        r = row(f"daily_cap@{axis}.{where}-plus", f"daily_cap@{axis}", 0.4, values=(2, 3))
+        r["override"] = f"daily_cap@{axis}.{where}"
+        rows.append(r)
+    s = screen("s-sit", ONE_WIN, rows)
+    days = {"opening": 30, "middle": 50, "run_in": 40, "bracket": 30}
+    side = s["pairs"]["daily_cap@phase.opening-plus.json"]["counts"]["by_season"]["2023"]["prior"]
+    side["b"] |= {f"days_{w}": {"mean": float(n)} for w, n in days.items()}
+    P = built([s])["road"]["boards"]["s-sit"]["played"]
+    cells = {c["key"]: c for ln in P["lines"] for c in ln["cells"].values()}
+    # The share of the seat's days, on the side with the change, over its axis's days.
+    assert cells["daily_cap@phase.opening-plus"]["days"] == 30 / 150
+    # A record that counts no days gives none (never a share made up).
+    assert cells["daily_cap@standing.safe-plus"]["days"] is None
 
 
 def base_a(order: list[dict]) -> str:

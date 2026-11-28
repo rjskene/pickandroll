@@ -86,7 +86,7 @@ LUCK = (
 LEVERS: Mapping[str, Mapping[str, str]] = {
     "protection_floor": {
         "label": "Protection floor",
-        "plain": "how much better a free agent must be before a good player of the seat's, back this season, may be dropped",
+        "plain": "how much better the best pickup must be than a protected player of the seat's before he may be dropped",
         "words": "the engine's protection floor; its step is a game by scoring",
     },
     "daily_cap": {
@@ -216,7 +216,7 @@ LEVERS: Mapping[str, Mapping[str, str]] = {
         "words": "what a claim worth no more than a typical one bids: 0 or 1 dollars",
     },
     "bid.rival_cap": {
-        "label": "Bid cap at rivals' level",
+        "label": "Bid cap at opponents' level",
         "plain": "never bid more than the richest other team could, plus one",
         "words": "never more than the richest other team's dollars left, plus one",
     },
@@ -2210,7 +2210,14 @@ def build(
         by_rs[rk].setdefault("baselines", []).append((started, bl))
         info[name] = {"arm": spec.get("arm"), "baseline": bl}
         sources.append(
-            {"kind": "screen", "name": name, "record": rec, "rows": mine, "baseline": bl}
+            {
+                "kind": "screen",
+                "name": name,
+                "record": rec,
+                "rows": mine,
+                "baseline": bl,
+                "pairs": pairs,
+            }
         )
 
     # Tunes.
