@@ -34,9 +34,12 @@ const look = (where) => {
 };
 (async () => {
   if (season) eval(fs.readFileSync(season, "utf8"));
+  // The Runs tab's script, beside app.js (PR runs view).
+  const runsJs = app.replace(/app\.js$/, "runs.js");
+  if (fs.existsSync(runsJs)) eval(fs.readFileSync(runsJs, "utf8"));
   eval(src);
   await tick(); await tick();
-  const pages = ["results", "overview", "knobs", "checks", "runs", "season", "openings", "explainer"];
+  const pages = ["runs", "results", "overview", "knobs", "checks", "records", "season", "openings", "explainer"];
   const m = models[0];
   const rs = m.rulesets.filter((x) => x.listed && x.screen).map((x) => x.key);
   const states = [{}];

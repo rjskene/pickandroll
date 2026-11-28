@@ -1993,7 +1993,7 @@ def test_the_page_draws_the_capabilities_and_their_marks(tmp_path):
     )  # fmt: skip
     out = json.loads(got.stdout)
     assert out["problems"] == [] and out["marks"] == []
-    over, runs = out["pages"]["overview"], out["pages"]["runs"]
+    over, runs = out["pages"]["overview"], out["pages"]["records"]
     assert "The simulator&#x27;s capabilities" in over or "The simulator's capabilities" in over
     assert "Behind live in" in over and "#9485" in over
     assert 'class="crosses"' in over and 'class="shift"' in over and "Across a capability." in over

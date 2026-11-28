@@ -47,7 +47,7 @@ from .. import tune as tn
 #: and the notes' ``state`` may name the planned pieces. 3 since PR results tab: the model's
 #: ``results`` (one card a screen or tune, :func:`results_of`), the Knobs page's line, and a
 #: tune's state as played (:func:`tune_state`) on its run.
-LAB_VERSION = 3
+LAB_VERSION = 4
 
 #: The outcomes a pair records, in the page's order, with their words and which way is better.
 OUTCOMES: Mapping[str, Mapping[str, Any]] = {
@@ -262,10 +262,23 @@ class NotesError(ValueError):
 
 
 # --------------------------------------------------------------------------- the notes
+#: The Runs tab's road (PR runs view): the programme's stations in the order of work, each a
+#: key and its label (``road.station_of`` puts each run on one). A notes queue item may name
+#: its station (``station``, optional): a ruleset with no run there takes the item's state.
+ROAD_STATIONS: tuple[tuple[str, str], ...] = (
+    ("first", "First screens"),
+    ("engine", "Engine update"),
+    ("fresh", "Fresh screens"),
+    ("tunes", "Short tunes"),
+    ("situation", "Situation screens"),
+    ("dynamic", "Dynamic stage"),
+    ("exact", "Exact rows"),
+    ("many", "Many rulesets"),
+)
 #: The notes' sections: each a list of items with these fields (required, then optional), or
 #: for ``state`` one item, for ``rulesets`` a mapping by ruleset key.
 NOTE_ITEMS: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "queue": (("title", "what", "state"), ("size", "say")),
+    "queue": (("title", "what", "state"), ("size", "say", "station")),
     "assessments": (("date", "level", "text"), ("run", "ruleset")),
     "looks": (("name", "date", "what", "result"), ("issue",)),
     "openings": (("title", "why", "state"), ("cost",)),
@@ -276,7 +289,10 @@ NOTE_ITEMS: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "engine": (("date", "issue", "title", "words"), ("taken_in",)),
 }
 NOTE_CHOICES: Mapping[str, Mapping[str, tuple[str, ...]]] = {
-    "queue": {"state": ("word", "running", "later", "done", "planned")},
+    "queue": {
+        "state": ("word", "running", "later", "done", "planned"),
+        "station": tuple(k for k, _ in ROAD_STATIONS),
+    },
     "assessments": {"level": LEVELS},
     "openings": {"state": ("asked", "planned", "idea", "later", "done")},
     "proposals": {"state": ("asked", "taken", "declined")},
@@ -696,6 +712,7 @@ def screen_rows(
             "lever": row.get("lever"),
             "label": lever_label(str(row.get("lever"))),
             "key": row.get("key"),
+            "override": row.get("override"),
             "nudge": row.get("nudge"),
             "values": None
             if not values
@@ -2397,7 +2414,7 @@ def build(
             "a withheld season (kept for a tune's confirmation) is in no record: the seasons' "
             "roles come from the notes, and there are none"
         )
-    return {
+    out = {
         "lab_version": LAB_VERSION,
         "outcomes": {k: dict(v) for k, v in OUTCOMES.items()},
         "levers": {k: dict(v) for k, v in LEVERS.items()},
@@ -2437,6 +2454,12 @@ def build(
         "screen_view": {"title": "Screen", "words": SCREEN_VIEW},
         "generated": dict(generated) | {"lacks": sorted(dict.fromkeys(lacks))},
     }
+    # The Runs tab (PR runs view): read from the sections above and the records. Imported here,
+    # for ``road`` reads this module.
+    from . import road
+
+    out["road"] = road.of(out, sources)
+    return out
 
 
 def _capabilities(

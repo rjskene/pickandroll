@@ -164,7 +164,7 @@
     if (!C) return "";
     const now = C.current, last = C.latest;
     const behind = C.behind.length ? C.behind.map((e) => `<b>${esc(e.issue)}</b> ${esc(e.title)} <span class="sub">(${esc(e.date)})</span>`).join(" · ") : C.engine.length ? "nothing outstanding" : C.noted ? "the notes list no live-engine change" : "no notes file";
-    return `<section class="panel"><h2>The simulator's capabilities</h2><p class="sub">Each change to what the simulator can do is a mark (the log is under Runs), and every run says which one it was played on. A figure that crosses a mark moved partly because the simulator did.</p>
+    return `<section class="panel"><h2>The simulator's capabilities</h2><p class="sub">Each change to what the simulator can do is a mark (the log is under Records), and every run says which one it was played on. A figure that crosses a mark moved partly because the simulator did.</p>
       <div class="capgrid"><div><span class="k">Now</span><b>${now ? `version ${esc(now.replay_version)}` : "n/a"}</b><small>${now ? `${esc(now.title)} · ${esc(now.date)}` : ""}</small></div>
       <div><span class="k">Last update</span><b>${last ? esc(last.title) : "n/a"}</b><small>${last ? `${esc(last.date)} · ${esc(last.kind)} · ${stepped(last) || "no version stepped"}` : ""}</small></div>
       <div><span class="k">Behind live in</span><small class="behind">${behind}</small>${C.earlier && C.earlier.length ? `<small>${C.earlier.length === C.of ? "every run with a version is" : `${C.earlier.map((n) => `<code>${esc(n)}</code>`).join(", ")} ${C.earlier.length === 1 ? "is" : "are"}`} of an engine live has left</small>` : ""}</div></div></section>`;
@@ -172,7 +172,7 @@
   const queueItem = (q) => `<div class="item"><b>${esc(q.title)}</b><span class="badge ${q.state === "word" ? "word" : ""}">${q.state === "word" ? "waits on your word" : esc(q.state)}</span>
     <p>${esc(q.what)}</p><span class="sub" style="text-align:right">${esc(q.size || "")}</span>${q.say ? `<p class="say">say: “${esc(q.say)}”</p>` : ""}</div>`;
   const entry = (a) => `<div class="entry"><div class="when"><span class="badge ${esc(a.level)}">${esc(a.level)}</span>${esc(a.date)}${a.run ? ` · <code>${esc(a.run)}</code>` : ""}</div><p>${esc(a.text)}</p></div>`;
-  // A ruleset with no screen and no tune is left off Overview and Checks; its runs stay on Runs.
+  // A ruleset with no screen and no tune is left off Overview and Checks; its runs stay on Records.
   const listed = () => M.rulesets.filter((x) => x.listed);
   function overview() {
     const n = notes(), rs = listed();
@@ -356,10 +356,14 @@
   const explainer = () => `<iframe class="exframe" src="/explainer" title="Season Sim Explained" referrerpolicy="no-referrer"></iframe>`;
 
   // ------------------------------------------------------------------ shell
-  const PAGES = { results: ["Results", resultsPage], overview: ["Overview", overview], knobs: ["Knobs", knobs], checks: ["Checks", checksPage], runs: ["Runs", runsPage], season: ["Season", seasonPage], screen: ["Screen", screenPage], openings: ["Openings", openingsPage], explainer: ["Explainer", explainer] };
+  // The Runs tab is runs.js's: the road and one run's board (PR runs view). The table of every
+  // run's records, the capability log and the tunes' tables are the Records tab.
+  const runsTab = () => (window.RunsView ? window.RunsView.page(M) : `<p class="empty">The Runs view did not load.</p>`);
+  const PAGES = { runs: ["Runs", runsTab], results: ["Results", resultsPage], overview: ["Overview", overview], knobs: ["Knobs", knobs], checks: ["Checks", checksPage], records: ["Records", runsPage], season: ["Season", seasonPage], screen: ["Screen", screenPage], openings: ["Openings", openingsPage], explainer: ["Explainer", explainer] };
   let stale = null;
-  // The first tab, Results, is the page a bare address opens (PR results tab).
-  const pageKey = () => { const id = (location.hash || "#results").slice(1); return PAGES[id] ? id : "results"; };
+  // The first tab, Runs, is the page a bare address opens (PR runs view); its hash goes on
+  // to the run and the panel (#runs/<run>/<panel>).
+  const pageKey = () => { const id = (location.hash || "#runs").slice(1).split("/")[0]; return PAGES[id] ? id : "runs"; };
   function header() {
     const s = M.notes && M.notes.state, g = M.generated;
     // The status text yields to the tabs: cut when the page is narrow, its full text on hover.
@@ -383,6 +387,7 @@
     page.innerHTML = PAGES[key][1]();
     if (window.SeasonView) { if (key === "season") window.SeasonView.mount(document.getElementById("season-view"), M); else window.SeasonView.stop(); }
     if (window.ScreenView) { if (key === "screen") window.ScreenView.mount(document.getElementById("screen-view"), M); else window.ScreenView.stop(); }
+    if (window.RunsView) { if (key === "runs") window.RunsView.mount(document.getElementById("runs-view"), M); else window.RunsView.stop(); }
     if (keep) window.scrollTo(0, y);
   }
   function showTip(el, x, y) {
@@ -397,6 +402,8 @@
     if (b) { K[b.dataset.k] = b.dataset.v; render(); return; }
     const sv = e.target.closest("button[data-sv]");
     if (sv && window.SeasonView) { window.SeasonView.act(sv.dataset.sv, sv.dataset.v); return; }
+    const rv = e.target.closest("[data-rv]");
+    if (rv && window.RunsView) { window.RunsView.act(rv.dataset ? rv.dataset.rv : rv.getAttribute("data-rv"), rv.dataset ? rv.dataset.v : rv.getAttribute("data-v")); return; }
     const sc = e.target.closest("button[data-sc]");
     if (sc && window.ScreenView) { window.ScreenView.act(sc.dataset.sc, sc.dataset.v); return; }
     const tr = e.target.closest("a[data-trace]");
@@ -421,6 +428,7 @@
     if (e.target.dataset && e.target.dataset.sc === "pick" && window.ScreenView) window.ScreenView.act("pick", e.target.value);
   });
   window.addEventListener("hashchange", () => { if (M) render(); });
+  document.addEventListener("keydown", (e) => { if (M && pageKey() === "runs" && window.RunsView && window.RunsView.key(e)) e.preventDefault(); });
   // The model is read again about once a minute while the tab is visible, and the page is drawn
   // again only when the model was built again (the server keeps it until the records change).
   function load() {

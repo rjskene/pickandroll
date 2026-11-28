@@ -542,7 +542,7 @@ def test_no_runs_at_all_says_so_and_a_replay_has_no_card():
         assert [h["term"] for h in m["results"]["how"]] == ["A pair", "A screen", "A tune"]
         assert m["results"]["stands"] is None  # no notes: the strip is not drawn
     assert built()["knobs"]["line"] == md.KNOBS_LINE
-    assert built()["lab_version"] == md.LAB_VERSION == 3
+    assert built()["lab_version"] == md.LAB_VERSION == 4
 
 
 def test_cards_are_newest_first_and_a_run_on_an_engine_live_has_left_is_folded():
@@ -742,7 +742,7 @@ def test_a_bare_address_opens_the_results_tab_and_no_run_says_so(tmp_path):
         .read_text()
         .replace(
             "  const pages = [",
-            '  out.first = get("page").html; out.nav = get("nav").html;\n  const pages = [',
+            '  out.first = get("page").html + (get("runs-view").html || ""); out.nav = get("nav").html;\n  const pages = [',
         )
     )
     got = subprocess.run(
@@ -754,7 +754,7 @@ def test_a_bare_address_opens_the_results_tab_and_no_run_says_so(tmp_path):
     )
     out = json.loads(got.stdout)
     assert out["problems"] == []
-    assert out["nav"].startswith('<a href="#results" class="on">Results</a>')
+    assert out["nav"].startswith('<a href="#runs" class="on">Runs</a>')
     assert "No screen or tune is recorded yet." in out["first"]
     assert "Where it stands" not in out["first"]
 
