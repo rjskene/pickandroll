@@ -474,6 +474,7 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-p.on .rv-bgrid .rv-deal { margin-top: 0; }
 .rv-tbar { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .rv-tbar .btn { padding: 2px 10px; font-size: 12px; }
+.rv-tbar .btn, .rv-tbar .seg { flex-shrink: 0; } .rv-tbar .seg { flex-wrap: nowrap; }
 .rv-tbar .btn.on { border-color: var(--accent); color: var(--accent); }
 .rv-tbar .seg button { background: none; border: 1px solid var(--line-2); color: var(--muted); padding: 1px 6px; font-size: 11px; cursor: pointer; }
 .rv-tbar .seg button.on { border-color: var(--accent); color: var(--text); }
@@ -486,6 +487,7 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-tpop { width: min(440px, calc(100vw - 32px)); overflow-y: auto; }
 .rv-tpop h3 { margin: 0 24px 4px 0; color: var(--text); }
 .rv-pop-plain { margin: 0 0 6px; color: var(--muted); }
+.rv-rule { margin: 6px 0; padding-left: 18px; } .rv-rule li { margin: 0 0 5px; }
 .rv-bars { width: 100%; display: block; margin: 4px 0; }
 .rv-bars rect.rv-up { fill: var(--good); } .rv-bars rect.rv-down { fill: var(--bad); } .rv-bars rect.rv-level { fill: var(--muted); }
 .rv-ptab { border-collapse: collapse; margin-top: 6px; font-size: 12px; }
@@ -563,4 +565,18 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-x { position: absolute; right: 8px; top: 6px; background: none; border: 0; color: var(--muted); font-size: 20px; cursor: pointer; }
 @media (max-width: 900px) { .rv-panels { flex-direction: column; } .rv-p.on { flex-grow: 1; } }
 @media (max-width: 1100px) { .rv-bhead:has(> .rv-strip) { grid-template-columns: auto minmax(0, 1fr) auto; } .rv-bhead > .rv-strip { grid-column: 1 / -1; grid-row: 2; } }
+/* Phone width: the road, the chart and the grid scroll sideways in their own boxes, the
+   panels stack, the transport wraps whole, and a pop-out fills the screen. */
+@media (max-width: 700px) {
+  .rv-tbar { flex-wrap: wrap; row-gap: 4px; white-space: normal; }
+  .rv-strip .rv-tbar .k { margin: 0; }
+  .rv-clock { flex-basis: 100%; }
+  .rv-trackw .sc-track { height: 22px; }
+  .rv-chartwrap { overflow-x: auto; }
+  .rv-chartwrap svg { min-width: 600px; }
+  .rv-chartbox { max-height: none; overflow: visible; }
+  .rv-p.on .rv-bgrid { grid-template-columns: 1fr; }
+  .rv-pop, .rv-tpop { left: 0; right: 0; top: 0; bottom: 0; width: auto; max-height: none; border: 0; border-radius: 0; padding: 18px 16px; }
+  .rv-x { right: 12px; top: 10px; font-size: 24px; }
+}
 @media (prefers-reduced-motion: reduce) { .rv-dot, .rv-c-play .rv-pulse { animation: none; } .rv-p { transition: none; } }

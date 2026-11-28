@@ -83,6 +83,35 @@ ENGINE_PLAIN = (
 )
 #: A tune's taking rule, short (the whole rule is ``tune.SEARCH_RULE``, behind its pop-out).
 TAKES = "Keeps a new value only when it is clearly better (past one SE); else keeps today's."
+#: The search's rule in plain words, step by step, for its pop-out; the record's exact words
+#: (``tune.SEARCH_RULE``) stay on hover.
+RULE_PLAIN = (
+    "One knob at a time, in an order set before anything is played.",
+    (
+        "Each knob tries its current value, each step on its list, and a second step the same "
+        "way past each."
+    ),
+    (
+        "Each value plays the same simulated seasons as the current settings (today's, with "
+        "what earlier knobs took), in every season replayed and with every set of player "
+        "projections the search names."
+    ),
+    (
+        "A value's change is its mean over those seasons and projections, on the measure the "
+        "league's standings count, with its SE over the simulated seasons; it counts only when "
+        "it is above zero in every one of those seasons and projections."
+    ),
+    (
+        "Of the values that count and are past one SE, the knob takes the one with the "
+        "largest change (a tie goes to the first in its order); with none, it keeps its "
+        "current value."
+    ),
+    "A value with a larger change that is not past one SE is passed over, and the step says so.",
+    (
+        "Results with the projections of the season as it happened, and a season that fails "
+        "ESPN's freeze check, are shown and not read."
+    ),
+)
 #: The held chips' values in plain words, by the record's (a value not here shows as it is).
 FORECASTER_WORDS = {
     "prior": "preseason",
@@ -676,6 +705,7 @@ def board_of(
         built["levers"] = [lv["label"] for lv in card["tune"]["levers"]]
         built["takes"] = TAKES
         built["rule"] = tn.SEARCH_RULE
+        built["rule_plain"] = list(RULE_PLAIN)
         built["test"] = (
             md.season_words(int(confirm))
             if isinstance(confirm, int) and not isinstance(confirm, bool)
@@ -879,6 +909,7 @@ __all__ = [
     "NOT_SHOWN",
     "NO_LIVE",
     "PANELS",
+    "RULE_PLAIN",
     "SITUATION_WORDS",
     "STATE_MEANS",
     "TAKES",

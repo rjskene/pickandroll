@@ -431,7 +431,7 @@
   }
   function ruleHtml() {
     if (S.pop !== "rule" || !board() || !board().built.rule) return "";
-    return `<div class="rv-pop" role="dialog" aria-label="the search's rule"><button class="rv-x" data-rv="close" aria-label="close">×</button><h3>The search's rule</h3><p>${esc(board().built.rule)}</p></div>`;
+    return `<div class="rv-pop" role="dialog" aria-label="the search's rule"><button class="rv-x" data-rv="close" aria-label="close">×</button><h3>The search's rule</h3><ol class="rv-rule">${(board().built.rule_plain || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol><p class="sub" title="${esc(board().built.rule)}">The record's exact words: hover here.</p></div>`;
   }
   function draw() {
     if (!S.el) return;
