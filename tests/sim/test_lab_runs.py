@@ -1,0 +1,92 @@
+"""SEASON SIM (#172, PR runs view): the lab's Runs tab (``lab/road.py``), in plain words.
+
+Made-up records only (the helpers of ``test_lab.py`` and ``test_lab_results.py``).
+"""
+
+from __future__ import annotations
+
+import re
+
+from pickandroll.sim import screen as sc
+from pickandroll.sim.lab import model as md
+from pickandroll.sim.lab import road
+from tests.sim.test_lab import built
+from tests.sim.test_lab_results import made_screen
+
+#: The simulator's shorthand a knob's plain line never uses.
+SHORTHAND = re.compile(r"\b(tier|arms?|problem|surrogate|B less A|pairs?)\b")
+
+
+def test_every_knob_has_one_plain_line():
+    # Every lever a screen may list has a row in the lab's table, and every row a plain line
+    # that says what the knob does for the seat, short and in the seat's words.
+    assert {lv.name for lv in sc.LEVERS} <= set(md.LEVERS)
+    for name, lv in md.LEVERS.items():
+        plain = lv.get("plain")
+        assert plain and plain == plain.strip() and len(plain) <= 120, name
+        assert not SHORTHAND.search(plain), (name, plain)
+        assert lv["words"] != plain, name  # the code's words stay, for the hover
+    assert md.lever_plain("daily_cap") == md.LEVERS["daily_cap"]["plain"]
+    assert md.lever_plain("no-such-knob") is None
+
+
+def test_a_screen_s_board_numbers_each_test_and_says_it_moved_one_knob_alone():
+    m = built([made_screen()])
+    b = m["road"]["boards"]["s-made"]
+    P, B = b["played"], b["built"]
+    # The count of separate tests, and that each moves one knob alone.
+    assert P["tests"] == 10 and P["alone"] == road.ALONE["screen"]
+    assert "ONE knob" in P["alone"] and P["change"] == road.CHANGE
+    # Numbered 1 to N in the chart's order: the knobs' groups, then live's update last.
+    order = [x for g in P["groups"] for x in g["marks"]] + [P["engine"]]
+    assert [x["test"] for x in order] == list(range(1, 11))
+    assert [x["key"] for x in order][:3] == ["base", "up-a", "up-b"]
+    up = next(x for x in order if x["key"] == "up-a")
+    assert up["alone"] == (
+        "Test 2: only Candidate pool size moved, 10 → 20. Same 8 seasons played with and "
+        "without it."
+    )
+    assert up["plain"] == md.LEVERS["pool"]["plain"] and up["code"] == md.LEVERS["pool"]["words"]
+    eng = P["engine"]
+    assert eng["label"] == road.ENGINE_LABEL and eng["plain"] == road.ENGINE_PLAIN
+    assert eng["alone"].startswith("Test 10: live's update taken whole, on against off")
+    # A row with no number says what its state means, in plain words.
+    never = next(x for x in order if x["key"] == "never")
+    assert (never["state"], never["means"]) == ("not played", road.STATE_MEANS["not played"])
+    base = next(x for x in order if x["key"] == "base")
+    assert (base["state"], base["means"]) == ("did nothing", road.STATE_MEANS["did nothing"])
+    # Built opens on a test: the knob row with the largest change; the knobs as switches, once
+    # each, live's update last.
+    assert B["chosen"] == "down-4"
+    assert [k["knob"] for k in B["knobs"]] == [
+        "pool", "min_gain", "daily_cap", "rate_cv", "miss_rate", "rate_shrink",
+        "stash_threshold", "guard", "engine",
+    ]  # fmt: skip
+    # A switch's today is its knob's first row's own today (that row's a).
+    assert next(k for k in B["knobs"] if k["knob"] == "pool")["today"] == base_a(order)
+    assert "moves" not in B  # no abstract line on a screen's Built
+    # The chips in plain words, the code's term on hover, the seed small and last.
+    texts = [h["text"] for h in B["held"]]
+    assert "8 simulated seasons" in texts and "player projections: preseason" in texts
+    assert B["held"][-1]["small"] and B["held"][-1]["text"].startswith("random seed ")
+    assert next(h for h in B["held"] if h["text"] == "8 simulated seasons")["code"] == "paths 8"
+    # The tiles and the road's headline: the count of separate tests first.
+    assert [t["label"] for t in b["read"]["tiles"]][:3] == [
+        "clearly better", "clearly worse", "no clear difference",
+    ]  # fmt: skip
+    (mark,) = [x for x in m["road"]["marks"] if x["run"] == "s-made"]
+    assert (mark["headline"]["tests"], mark["headline"]["n"]) == (10, 2)
+    assert m["road"]["knob_line"] == road.KNOB_LINE
+
+
+def base_a(order: list[dict]) -> str:
+    return next(x for x in order if x["knob"] == "pool")["values"]["a"]
+
+
+def test_the_tab_s_fixed_words_carry_no_shorthand():
+    words = [road.KNOB_LINE, road.CHANGE, road.HOW_TO_READ, road.TAKES, road.ENGINE_PLAIN]
+    words += list(road.ALONE.values()) + list(road.LOOKS.values()) + list(road.ARMS.values())
+    words += list(road.STATE_MEANS.values()) + [a["words"] for a in road.ABOUT]
+    words += [*road.NOT_SHOWN.values(), road.NO_LIVE]
+    for w in words:
+        assert not re.search(r"\b(B less A|paths?|a pair|whisker)\b", w), w

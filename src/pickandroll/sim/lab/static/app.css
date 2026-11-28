@@ -417,7 +417,7 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-n { font: 700 16px var(--display); }
 .rv-prog { display: block; width: 56px; height: 5px; border-radius: 3px; background: var(--line-2); overflow: hidden; margin-top: 2px; }
 .rv-prog i { display: block; height: 100%; background: var(--accent); }
-.rv-chip { display: inline-block; border: 1px solid var(--line-2); border-radius: 999px; padding: 0 8px; font-size: 11px; color: var(--text); background: var(--panel-2); max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.rv-chip { display: inline-block; border: 1px solid var(--line-2); border-radius: 999px; padding: 0 8px; font-size: 11px; color: var(--text); background: var(--panel-2); max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 .rv-chip.big { font-size: 13px; padding: 2px 10px; max-width: none; white-space: normal; }
 .rv-chip.dim { color: var(--muted); }
 .rv-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; flex: 1; justify-content: flex-end; color: var(--muted); font-size: 11px; }
@@ -434,7 +434,7 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-num-k { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-2); font-size: 12px; margin-right: 4px; }
 .rv-p.on .rv-num-k { border-color: var(--accent); color: var(--accent); }
 .rv-p > .k { display: block; margin: 8px 0 4px; }
-.rv-deal { width: 100%; max-width: 420px; display: block; margin-top: 6px; }
+.rv-deal { width: 100%; max-width: 360px; display: block; margin-top: 10px; }
 .rv-dot { fill: var(--muted); animation: rv-deal 0.5s ease-out both; }
 @keyframes rv-deal { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
 .rv-wire { fill: none; stroke: var(--line-2); stroke-width: 2; }
@@ -445,6 +445,29 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-svgl { fill: var(--text); font: 500 11.5px var(--body); }
 .rv-moves { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; background: var(--mine); }
 .rv-moves .k { display: block; }
+.rv-knobline { margin: 0; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 13px; }
+.rv-this { padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; background: var(--mine); }
+.rv-this .k { display: block; }
+.rv-this-big { margin: 4px 0 2px; font-size: 15px; line-height: 1.45; }
+.rv-this-step { margin: 0; font-size: 14px; color: var(--text); }
+.rv-this-step b { color: var(--accent); }
+.rv-this-state { display: block; margin-top: 4px; color: var(--muted); }
+.rv-switches { margin-top: 10px; }
+.rv-switches .k { display: block; margin-bottom: 4px; }
+.rv-sws { display: flex; flex-wrap: wrap; gap: 4px; }
+.rv-sw { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 4px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--muted); background: var(--panel-2); }
+.rv-sw i { position: relative; width: 20px; height: 11px; border-radius: 999px; background: var(--line-2); }
+.rv-sw i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+.rv-sw.lit { border-color: var(--accent); color: var(--text); background: var(--mine); }
+.rv-sw.lit i { background: var(--accent); }
+.rv-sw.lit i::after { left: auto; right: 2px; background: var(--text); }
+.rv-sw.lit b { color: var(--accent); }
+.rv-tests { margin: 2px 0 4px; font-size: 15px; color: var(--text); }
+.rv-tests b { font: 700 22px var(--display); color: var(--accent); margin-right: 2px; }
+.rv-how { margin: 0 0 4px; color: var(--muted); font-size: 12px; }
+.rv-testline { margin: 6px 0 0; padding: 4px 8px; border-left: 3px solid var(--accent); color: var(--text); font-size: 12.5px; }
+.rv-tnum { fill: var(--dim); font: 500 9.5px var(--body); font-variant-numeric: tabular-nums; }
+.rv-hchip.small { font-size: 11px; color: var(--muted); }
 .rv-moves > b, .rv-moves > small { display: block; } .rv-moves > small { margin-top: 4px; }
 .rv-chosen { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-2); }
 .rv-chosen .rv-chip { margin-left: 4px; }
@@ -473,7 +496,7 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-q { color: var(--accent); cursor: help; border-bottom: 1px dotted var(--accent); }
 .rv-chart { width: 100%; display: block; margin-top: 4px; }
 .rv-chartwrap .rv-chart { margin-top: 0; }
-.rv-chartbox { max-height: max(260px, calc(100vh - 500px)); overflow-y: auto; overscroll-behavior: contain; }
+.rv-chartbox { max-height: max(260px, calc(100vh - 560px)); overflow-y: auto; overscroll-behavior: contain; }
 .rv-zero { stroke: var(--muted); stroke-width: 2; opacity: 0.75; }
 .rv-whisk { stroke: var(--muted); stroke-width: 2; }
 .rv-up { fill: var(--good); color: var(--good); } .rv-down { fill: var(--bad); color: var(--bad); } .rv-level { fill: var(--muted); color: var(--muted); }

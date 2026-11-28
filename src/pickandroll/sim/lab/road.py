@@ -4,9 +4,11 @@ The road: the programme's stations in the order of work, one lane a ruleset (pri
 public below, in the model's order), each run a mark on its station with its state and one
 headline from its record; the capability that took in live's update is the line the road
 crosses, and a run of an engine live has left is dimmed. A board: one run in three panels,
-**Built** (what is held the same in both arms and the one thing that moves), **Played** (one
-mark a row on one axis; a situation screen's grid; a tune's ladders and its test) and **Read**
-(the numbers that matter, the state as one chip, the lead's reading).
+**Built** (the knobs on the list with the one a test moves lit, the test in plain words, and what
+both sides of every test hold the same), **Played** (the count of separate tests, then one
+numbered row a test on one axis with its number; a situation screen's grid; a tune's ladders and
+its test) and **Read** (the numbers that matter, the state as one chip, the lead's reading). The
+tab speaks plain words; the code's terms are on hover only.
 
 Pure: read from the model's own sections (``model.build`` calls :func:`of` last) and the records
 it was built from. Every figure is a record's; the page draws them and types none.
@@ -45,31 +47,91 @@ MARK_WORDS = {
 FROM_STATE = {md.FINISHED: PLAYED, md.IN_PLAY: IN_PLAY, md.PAUSED: PAUSED, md.NOT_STARTED: NEXT}
 #: A notes queue item's state as an empty mark's (its optional ``station``).
 FROM_QUEUE = {"word": WORD, "running": NEXT, "later": LATER, "planned": LATER, "done": NONE}
-#: What moves between the two arms, by the kind of run.
-MOVES = {
-    "screen": "One knob, one step: a row a pair.",
-    "situation": "One knob, one step, in one situation only.",
-    "tune": "Search, take, then one test on a season no search played.",
+#: The tab's one line on what a knob is, always shown at its top (the lead's words, after the
+#: user's "like what is the knob????" of 2026-11-28).
+KNOB_LINE = (
+    "A knob is one setting of the in-season engine (the thing that decides adds, drops and the "
+    "lineup each day). A screen tests each knob on its list alone."
+)
+#: What a screen's tests are, after their count at the head of its Played panel.
+ALONE = {
+    "screen": "each row moves ONE knob one step, everything else as today",
+    "situation": "each cell moves ONE knob one step, in one situation only, everything else as today",
 }
-#: The two arms.
-ARMS = {"a": "today's settings", "b": "A with one change"}
+#: A tune's three steps, in the Built panel.
+MOVES = {"tune": "Search, take, then one test on a season no search played."}
+#: The two ways each test plays the same seasons, in the Built diagram (its letters drawn small).
+ARMS = {"a": "today's settings", "b": "with the one change"}
+#: What a chart's number is, and how to read its mark.
+CHANGE = "change against today's settings"
+HOW_TO_READ = "the dot is the change, the bar is one SE either way; a bar that crosses 0 is level"
+#: A mark's look in words: the tiles, the counts and the hovers.
+LOOKS = {"up": "clearly better", "down": "clearly worse", "level": "no clear difference"}
+#: A row with no number, in plain words (its hover).
+STATE_MEANS = {
+    "not played": "no test was listed or run for this step",
+    "did nothing": "the change altered no decision, so the seasons played out the same with and without it",
+    "waiting": "not played yet",
+    "in play": "being played now",
+}
+#: The engine's own row: its label and what it is, in plain words.
+ENGINE_LABEL = "Live's update"
+ENGINE_PLAIN = (
+    "the engine's odds update taken whole: how it sees later weeks, recent form and missed games"
+)
 #: A tune's taking rule, short (the whole rule is ``tune.SEARCH_RULE``, behind its pop-out).
-TAKES = "Takes the value past one SE with the largest gain; else stays."
+TAKES = "Keeps a new value only when it is clearly better (past one SE); else keeps today's."
+#: The held chips' values in plain words, by the record's (a value not here shows as it is).
+FORECASTER_WORDS = {
+    "prior": "preseason",
+    "espn": "ESPN's",
+    "marcel": "the last seasons' stats",
+    "oracle": "the season as it happened",
+}
+OPPONENT_WORDS = {
+    "market": "adapt through the season",
+    "static": "never move",
+    "mirror": "play by the same engine",
+    "seat": "play as the seat",
+}
+DRAFT_WORDS = {"espn": "ESPN's draft order", "none": "no draft order"}
+#: What a board does not show, in the tab's words: the card's own first line (its seasons and
+#: seed), then these by kind (``model.NOT_SHOWN`` and ``model.NO_LIVE`` in plain words).
+NOT_SHOWN = {
+    "screen": (
+        "A screen finds what might help and decides nothing: a clearly better test is a "
+        "candidate for a tune, not a finding."
+    ),
+    "tune": (
+        "The search is not evidence: it chose its values on the season it searched. Its test, "
+        "played once on a season no search has played, is."
+    ),
+}
+NO_LIVE = "Nothing here changes a live setting: that is your decision."
 #: The board's three panels, in order.
 PANELS = ("built", "played", "read")
 #: The few largest marks of a screen's chart that carry their number on the page.
 NUMBERED = 3
 #: The fixed words of the tab, behind its one "i" pop-out.
 ABOUT = (
-    {"term": "A pair", "words": md.READ_HOW[0]["words"]},
-    {"term": "A screen", "words": md.READ_HOW[1]["words"]},
+    {
+        "term": "A test",
+        "words": (
+            "the same simulated seasons played twice, once with today's settings and once with "
+            "one change. The number is that change's effect."
+        ),
+    },
+    {
+        "term": "A screen",
+        "words": (
+            "many separate tests, one knob moved one step in each. It finds what might help and "
+            "decides nothing."
+        ),
+    },
     {"term": "A tune", "words": md.READ_HOW[2]["words"]},
     {
-        "term": "A whisker",
-        "words": (
-            "a mark is a pair's difference, B less A; its whisker is one SE either way. Clear "
-            "of zero is better or worse; across zero is level."
-        ),
+        "term": "The dot and the bar",
+        "words": f"{HOW_TO_READ}. A bar clear of 0 is clearly better or clearly worse.",
     },
 )
 #: A situation's name as the page says it.
@@ -135,13 +197,14 @@ def _short_verdict(card: Mapping[str, Any]) -> str | None:
     return cf.get("status")
 
 
-def _headline(src: Mapping[str, Any], card: Mapping[str, Any], run: Mapping[str, Any]) -> dict:
+def _headline(card: Mapping[str, Any], run: Mapping[str, Any], board: Mapping[str, Any]) -> dict:
     live = run.get("live") or {}
     if card["kind"] == "screen":
         c = card["screen"]["counts"]
         return {
+            "tests": board["played"]["tests"],
             "n": c["up"],
-            "words": "cleared up",
+            "words": "better",
             "done": live.get("played"),
             "listed": (live.get("played") or 0) + (live.get("left") or 0),
         }
@@ -153,27 +216,54 @@ def _headline(src: Mapping[str, Any], card: Mapping[str, Any], run: Mapping[str,
     }
 
 
+def _plain(words: Mapping[str, str], value: Any) -> str:
+    return ", ".join(words.get(v, v) for v in str(value).split(", "))
+
+
+def _opponents(src: Mapping[str, Any]) -> str | None:
+    arm = ((src.get("record") or {}).get("spec") or {}).get("arm") or {}
+    kind = (arm.get("opponents") or {}).get("kind")
+    return None if kind is None else sc.shown(kind)
+
+
 def _held(src: Mapping[str, Any], card: Mapping[str, Any], run: Mapping[str, Any]) -> list[dict]:
-    """What both arms hold the same, as the Built panel's chips: the ruleset, the seasons, the
-    seed, the rivals, the draft table and the capability."""
-    spec = (src.get("record") or {}).get("spec") or {}
-    world = spec.get("world") or {}
-    arm = spec.get("arm") or {}
+    """What both sides of every test hold the same, as the Built panel's chips in plain words
+    (``text``), the code's term on hover (``code``): the league, the season, the simulated
+    seasons, the projections, the opponents, the draft, the simulator's version and, small and
+    last, the random seed."""
+    world = ((src.get("record") or {}).get("spec") or {}).get("world") or {}
     cap = card.get("capability") or {}
-    seasons = [md.season_words(int(t)) for t in run.get("seasons") or []]
-    rivals = (arm.get("opponents") or {}).get("kind")
-    draft = world.get("adp")
+    seasons = ", ".join(md.season_words(int(t)) for t in run.get("seasons") or [])
+    rivals, draft, fc = _opponents(src), world.get("adp"), run.get("forecasters")
+    paths, seed = run.get("paths"), run.get("seed")
+    version = None if not cap else cap.get("replay_version")
     out = [
-        {"k": "ruleset", "v": card["ruleset_name"]},
-        {"k": "season", "v": ", ".join(seasons) or None},
-        {"k": "seed", "v": run.get("seed")},
-        {"k": "paths", "v": run.get("paths")},
-        {"k": "forecaster", "v": run.get("forecasters")},
-        {"k": "rivals", "v": None if rivals is None else sc.shown(rivals)},
-        {"k": "draft table", "v": None if draft is None else f"{sc.shown(draft)} table"},
-        {"k": "capability", "v": None if not cap else f"version {cap.get('replay_version')}"},
+        {"text": f"league: {card['ruleset_name']}", "code": "ruleset"},
+        {"text": f"season {seasons}" if seasons else None, "code": "season"},
+        {"text": None if paths is None else f"{paths} simulated seasons", "code": f"paths {paths}"},
+        {
+            "text": None if fc is None else f"player projections: {_plain(FORECASTER_WORDS, fc)}",
+            "code": f"forecaster {fc}",
+        },
+        {
+            "text": None if rivals is None else f"opponents: {_plain(OPPONENT_WORDS, rivals)}",
+            "code": f"rivals {rivals}",
+        },
+        {
+            "text": None if draft is None else f"draft: {_plain(DRAFT_WORDS, sc.shown(draft))}",
+            "code": f"draft table {draft}",
+        },
+        {
+            "text": None if version is None else f"simulator version {version}",
+            "code": f"capability version {version}",
+        },
+        {
+            "text": None if seed is None else f"random seed {seed}",
+            "code": f"seed {seed}",
+            "small": True,
+        },
     ]
-    return [x for x in out if x["v"] is not None]
+    return [x for x in out if x["text"] is not None]
 
 
 def _look(judged: Mapping[str, Any]) -> str:
@@ -203,15 +293,21 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
             "axis": split[1] if split else None,
             "situation": split[2] if split else None,
             "engine": key == md.ENGINE_ROW,
+            "plain": ENGINE_PLAIN if key == md.ENGINE_ROW else md.lever_plain(knob),
+            "code": (md.LEVERS.get(knob) or {}).get("words"),
             "mean": None,
             "se": None,
             "look": None,
         }
+        if key == md.ENGINE_ROW:
+            mark["label"] = ENGINE_LABEL
         if not first.get("played"):
             mark["state"] = "waiting" if key in left else "not played"
             mark["why"] = first.get("why") or first.get("status")
+            mark["means"] = STATE_MEANS[mark["state"]]
         elif first.get("did_nothing"):
             mark["state"] = "did nothing"
+            mark["means"] = STATE_MEANS["did nothing"]
         else:
             got = md._cells_of(cells[:1], measure, flip=key == md.ENGINE_ROW)[0]["measure"]
             mark |= {
@@ -227,13 +323,57 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
     return out
 
 
+def _step(m: Mapping[str, Any]) -> str:
+    """A mark's step, today's value to the test's (``a → b``), else the record's nudge."""
+    v = m.get("values") or {}
+    if v:
+        return f"{v.get('a')} → {v.get('b')}"
+    return str(m.get("nudge") or "")
+
+
+def _alone(m: dict[str, Any], k: int, paths: Any) -> None:
+    """Number a mark as its test and give it the one line that says it moved alone."""
+    m["test"] = k
+    n = m.get("paths") or paths
+    tail = f" Same {n} seasons played with and without it." if n else ""
+    if m["engine"]:
+        head = f"Test {k}: live's update taken whole, on against off (its five settings together)."
+    else:
+        where = f", in the {SITUATION_WORDS[m['situation']]} only" if m.get("situation") else ""
+        head = f"Test {k}: only {m['label']} moved, {_step(m)}{where}."
+    m["alone"] = head + tail
+
+
+def _knobs(marks: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The knobs of a screen's list, once each in the record's order, at today's value: the
+    Built panel's switches."""
+    out: dict[str, dict[str, Any]] = {}
+    for m in marks:
+        k = "engine" if m["engine"] else m["knob"]
+        today = "on" if m["engine"] else (m.get("values") or {}).get("a")
+        if k not in out:
+            out[k] = {"knob": k, "label": m["label"], "plain": m["plain"], "today": today}
+        elif out[k]["today"] is None:
+            out[k]["today"] = today
+    return list(out.values())
+
+
+def _chosen(marks: Sequence[Mapping[str, Any]]) -> str | None:
+    """The row a board opens on when no pair is in play: the knob row with the largest change,
+    else the first listed."""
+    played = [m for m in marks if m.get("mean") is not None and not m["engine"]]
+    if played:
+        return max(played, key=lambda m: abs(m["mean"]))["key"]
+    return next((m["key"] for m in marks if not m["engine"]), marks[0]["key"] if marks else None)
+
+
 def _domain(marks: Sequence[Mapping[str, Any]]) -> float | None:
     """The one axis of a chart: the largest reach of a mark and its whisker either side."""
     reach = [abs(m["mean"]) + (m["se"] or 0.0) for m in marks if m.get("mean") is not None]
     return max(reach) if reach else None
 
 
-def _screen_played(src: Mapping[str, Any], card: Mapping[str, Any]) -> dict[str, Any]:
+def _screen_played(src: Mapping[str, Any], card: Mapping[str, Any], paths: Any) -> dict[str, Any]:
     measure = card["measure"]
     marks = _row_marks(src, measure)
     engine = next((m for m in marks if m["engine"]), None)
@@ -247,19 +387,30 @@ def _screen_played(src: Mapping[str, Any], card: Mapping[str, Any]) -> dict[str,
         m["numbered"] = True
     groups: dict[str, dict[str, Any]] = {}
     for m in rest:
-        g = groups.setdefault(m["knob"], {"knob": m["knob"], "label": m["label"], "marks": []})
+        g = groups.setdefault(
+            m["knob"], {"knob": m["knob"], "label": m["label"], "plain": m["plain"], "marks": []}
+        )
         g["marks"].append(m)
+    order = [m for g in groups.values() for m in g["marks"]] + ([engine] if engine else [])
+    for k, m in enumerate(order, 1):
+        _alone(m, k, paths)
     return {
         "measure": measure,
         "measure_label": md.OUTCOMES[measure]["label"],
         "groups": list(groups.values()),
         "engine": engine,
         "domain": _domain(marks),
+        "tests": len(order),
+        "alone": ALONE["screen"],
+        "how": HOW_TO_READ,
+        "change": CHANGE,
+        "knobs": _knobs(order),
+        "chosen": _chosen(order),
     }
 
 
 def _situation_played(
-    src: Mapping[str, Any], card: Mapping[str, Any], fresh: Mapping[str, Any] | None
+    src: Mapping[str, Any], card: Mapping[str, Any], fresh: Mapping[str, Any] | None, paths: Any
 ) -> dict[str, Any]:
     """A situation screen as a grid: a knob's nudge a line, the situations across (the phases,
     then the standing's bands), each cell a mark; beside each line the same knob's static row
@@ -286,6 +437,7 @@ def _situation_played(
             {
                 "knob": m["knob"],
                 "label": m["label"],
+                "plain": m["plain"],
                 "tag": tag,
                 "static": statics.get(ref),
                 "cells": {},
@@ -293,6 +445,10 @@ def _situation_played(
         )
         line["cells"][f"{m['axis']}.{m['situation']}"] = m
     every = marks + [x["static"] for x in lines.values() if x["static"]]
+    cols = [f"{c['axis']}.{c['situation']}" for c in columns]
+    order = [ln["cells"][c] for ln in lines.values() for c in cols if c in ln["cells"]]
+    for k, m in enumerate(order, 1):
+        _alone(m, k, paths)
     return {
         "measure": measure,
         "measure_label": md.OUTCOMES[measure]["label"],
@@ -300,10 +456,26 @@ def _situation_played(
         "lines": list(lines.values()),
         "static_from": None if fresh is None else fresh["name"],
         "domain": _domain(every),
+        "tests": len(order),
+        "alone": ALONE["situation"],
+        "how": HOW_TO_READ,
+        "change": CHANGE,
+        "knobs": _knobs(order),
+        "chosen": _chosen(order),
     }
 
 
-def _tune_played(card: Mapping[str, Any]) -> dict[str, Any]:
+def _against(cell: Mapping[str, Any] | None, rivals: str | None) -> str | None:
+    """A tune's test cell's opponents in plain words: the run's own kind, or the static ones."""
+    if cell is None:
+        return None
+    kind = "static" if cell["kind"] == tn.STATIC else rivals
+    if kind is None:
+        return "against the run's own opponents"
+    return f"against opponents who {_plain(OPPONENT_WORDS, kind)}"
+
+
+def _tune_played(card: Mapping[str, Any], rivals: str | None = None) -> dict[str, Any]:
     t = card["tune"]
     ladders = []
     for lv in t["levers"]:
@@ -345,7 +517,9 @@ def _tune_played(card: Mapping[str, Any]) -> dict[str, Any]:
             "verdict": _short_verdict(card) if cf["played"] else None,
             "run": run,
             "static": next((c for c in cf["cells"] if c["kind"] == tn.STATIC), None),
+            "against": _against(run, rivals),
         },
+        "change": CHANGE,
     }
 
 
@@ -356,9 +530,9 @@ def _tiles(card: Mapping[str, Any], played: Mapping[str, Any]) -> list[dict[str,
         c = card["screen"]["counts"]
         b = (card["screen"]["baseline"] or [None])[0]
         out = [
-            {"label": "cleared up", "n": c["up"], "look": "up"},
-            {"label": "cleared down", "n": c["down"], "look": "down"},
-            {"label": "inside one SE", "n": c["level"], "look": "level"},
+            {"label": LOOKS["up"], "n": c["up"], "look": "up"},
+            {"label": LOOKS["down"], "n": c["down"], "look": "down"},
+            {"label": LOOKS["level"], "n": c["level"], "look": "level"},
         ]
         if b is not None:
             out.append(
@@ -376,14 +550,14 @@ def _tiles(card: Mapping[str, Any], played: Mapping[str, Any]) -> list[dict[str,
         return []
     return [
         {
-            "label": "playoff odds, B less A",
+            "label": f"playoff odds, {CHANGE}",
             "mean": run["made_playoffs"]["mean"],
             "se": run["made_playoffs"]["se"],
             "outcome": "made_playoffs",
             "look": _look(run["made_playoffs"]),
         },
         {
-            "label": "final rank, B less A",
+            "label": f"final rank, {CHANGE}",
             "mean": run["rank"]["mean"],
             "se": run["rank"]["se"],
             "outcome": "rank",
@@ -412,7 +586,6 @@ def board_of(
         "kind": kind,
         "held": _held(src, card, run),
         "arms": ARMS,
-        "moves": MOVES[kind],
         "paths": run.get("paths"),
     }
     if kind == "situation":
@@ -431,13 +604,23 @@ def board_of(
             if isinstance(confirm, int) and not isinstance(confirm, bool)
             else None
         )
-        built["rivals"] = list(tn.RIVALS_WORDS.values())
+        built["moves"] = MOVES["tune"]
+        rivals = _opponents(src)
+        built["rivals"] = [
+            "against the run's own opponents"
+            if rivals is None
+            else f"against opponents who {_plain(OPPONENT_WORDS, rivals)}",
+            f"against opponents who {OPPONENT_WORDS['static']}",
+        ]
     if kind == "screen":
-        played = _screen_played(src, card)
+        played = _screen_played(src, card, run.get("paths"))
     elif kind == "situation":
-        played = _situation_played(src, card, fresh)
+        played = _situation_played(src, card, fresh, run.get("paths"))
     else:
-        played = _tune_played(card)
+        played = _tune_played(card, _opponents(src))
+    if kind != "tune":
+        built["knobs"] = played["knobs"]
+        built["chosen"] = played["chosen"]
     return {
         "run": card["name"],
         "folder": card["folder"],
@@ -458,7 +641,7 @@ def board_of(
             "chip": _short_verdict(card) if card["kind"] == "tune" else card["state_words"],
             "reading": _reading(card),
             "no_reading": card["no_reading"],
-            "not_shown": card["not_shown"],
+            "not_shown": [card["not_shown"][0], NOT_SHOWN[card["kind"]], NO_LIVE],
         },
     }
 
@@ -507,7 +690,7 @@ def of(m: Mapping[str, Any], sources: Sequence[Mapping[str, Any]]) -> dict[str, 
                 "state_words": MARK_WORDS[board["state"]],
                 "folded": card["folded"],
                 "kind": board["kind"],
-                "headline": _headline(src, card, run),
+                "headline": _headline(card, run, board),
                 "started_at": card.get("started_at"),
             }
         )
@@ -592,6 +775,9 @@ def of(m: Mapping[str, Any], sources: Sequence[Mapping[str, Any]]) -> dict[str, 
         "boards": boards,
         "panels": list(PANELS),
         "about": list(ABOUT),
+        "knob_line": KNOB_LINE,
+        "looks": dict(LOOKS),
+        "state_means": dict(STATE_MEANS),
         "situation_words": dict(SITUATION_WORDS),
         "stands": m["results"].get("stands"),
         "none": md.NO_RUNS,
@@ -600,13 +786,23 @@ def of(m: Mapping[str, Any], sources: Sequence[Mapping[str, Any]]) -> dict[str, 
 
 __all__ = [
     "ABOUT",
+    "ALONE",
     "ARMS",
+    "CHANGE",
+    "ENGINE_LABEL",
+    "ENGINE_PLAIN",
     "FROM_QUEUE",
     "FROM_STATE",
+    "HOW_TO_READ",
+    "KNOB_LINE",
+    "LOOKS",
     "MARK_WORDS",
     "MOVES",
+    "NOT_SHOWN",
+    "NO_LIVE",
     "PANELS",
     "SITUATION_WORDS",
+    "STATE_MEANS",
     "TAKES",
     "board_of",
     "of",

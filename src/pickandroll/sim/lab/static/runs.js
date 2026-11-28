@@ -48,13 +48,14 @@
     const prog = isNum(h.done) && isNum(h.listed) && h.listed > 0 && x.state !== "played"
       ? `<span class="rv-prog" title="${esc(h.done)} of ${esc(h.listed)}"><i style="width:${(100 * h.done / h.listed).toFixed(1)}%"></i></span><small>${esc(h.done)}/${esc(h.listed)}</small>` : "";
     if (x.kind === "tune") return `${h.chip ? `<span class="rv-chip">${esc(h.chip)}</span>` : ""}${prog}`;
-    return `<b class="rv-n">${esc(h.n)}</b><small>up</small>${prog}`;
+    if (prog) return `<b class="rv-n">${esc(h.tests)}</b><small>tests</small>${prog}`;
+    return `<b class="rv-n">${esc(h.tests)}</b><small>tests ·</small><b class="rv-n rv-up">${esc(h.n)}</b><small>${esc(h.words)}</small>`;
   }
   function mark(x) {
     const inner = `${markShape(x.state)}<span class="rv-hl">${headline(x)}</span>`;
     if (!x.run) return `<span class="rv-mark rv-empty" title="${esc(x.state_words)}">${inner}</span>`;
     const on = x.run === S.run ? " on" : "";
-    const what = x.kind !== "tune" && x.headline && isNum(x.headline.n) ? ` · ${x.headline.n} cleared up` : "";
+    const what = x.kind !== "tune" && x.headline && isNum(x.headline.n) ? ` · ${x.headline.tests} separate tests, ${x.headline.n} clearly better` : "";
     return `<button class="rv-mark${x.folded ? " folded" : ""}${on}" data-rv="run" data-v="${esc(x.run)}" title="${esc(x.run)} · ${esc(x.state_words)}${esc(what)}">${inner}</button>`;
   }
   const LEGEND = { played: "played", "in play": "in play", paused: "paused", word: "waits for your word", later: "later" };
@@ -73,37 +74,67 @@
     const st = r.stands;
     const stands = !st ? "" : `<details class="rv-stands"><summary><span class="k">Where it stands · ${esc(st.date)}</span> ${esc(st.lines[0])}</summary><p class="sub">${esc(st.label)}</p><ul>${st.lines.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
     const legend = `<div class="rv-legend">${Object.keys(LEGEND).map((k) => `<span>${markShape(k)}${esc(LEGEND[k])}</span>`).join("")}<span class="rv-dim-key">dimmed: an engine live has left</span></div>`;
-    return `${stands}<section class="panel rv-road"><div class="rv-roadhead"><h2>The road</h2>${legend}<button class="rv-i" data-rv="about" aria-label="how to read this">i</button></div>
+    return `<p class="rv-knobline">${esc(r.knob_line)}</p>${stands}<section class="panel rv-road"><div class="rv-roadhead"><h2>The road</h2>${legend}<button class="rv-i" data-rv="about" aria-label="how to read this">i</button></div>
       <div class="rv-scroll"><div class="rv-grid" style="grid-template-columns: 104px repeat(${cols}, minmax(96px, 1fr))"><div></div>${head}${lanes}</div></div></section>`;
   }
 
   // ------------------------------------------------------------------ built
   function dots(n) {
     const k = Math.min(isNum(n) ? n : 0, 60), per = 10, out = [];
-    for (let i = 0; i < k; i++) out.push(`<circle class="rv-dot" style="animation-delay:${(i * 12)}ms" cx="${14 + (i % per) * 9}" cy="${40 + Math.floor(i / per) * 9}" r="3"/>`);
+    for (let i = 0; i < k; i++) out.push(`<circle class="rv-dot" style="animation-delay:${(i * 12)}ms" cx="${14 + (i % per) * 9}" cy="${30 + Math.floor(i / per) * 9}" r="3"/>`);
     return out.join("");
+  }
+  const stepOf = (m) => (m.values ? `${m.values.a} → ${m.values.b}` : m.nudge || "");
+  // The row a board shows as chosen: the one picked, else the pair in play, else the model's
+  // (the knob row with the largest change, else the first listed).
+  function chosenKey(b) {
+    if (S.pick && picked(S.pick)) return S.pick;
+    const live = S.views[b.folder];
+    if (live && live.in_play && live.in_play.key && picked(live.in_play.key)) return live.in_play.key;
+    return b.built.chosen || null;
+  }
+  // This test, in plain words: the knob, what it does, today's value and the test's.
+  function thisTest(b, m) {
+    if (!m) return "";
+    const P = b.played, sit = m.situation ? R().situation_words[m.situation] || m.situation : null;
+    const today = m.engine ? "on" : m.values ? m.values.a : null;
+    const test = m.engine ? "off" : m.values ? m.values.b : m.nudge;
+    const live = S.views[b.folder], playing = live && live.in_play && live.in_play.key === m.key;
+    const st = playing ? "in play" : m.state, means = playing ? (R().state_means || {})["in play"] : m.means;
+    const state = !isNum(m.mean) && means ? `<small class="rv-this-state">${esc(st)}: ${esc(means)}</small>` : "";
+    return `<div class="rv-this"><span class="k">This test${m.test ? ` · ${esc(m.test)} of ${esc(P.tests)}` : ""}</span>
+      <p class="rv-this-big"><b>${esc(m.label)}</b>${m.plain ? `: ${esc(m.plain)}` : ""}.</p>
+      <p class="rv-this-step">${today != null ? `Today <b>${esc(today)}</b>. ` : ""}In this test <b>${esc(test)}</b>${sit ? `, in the <b>${esc(sit)}</b> only` : ""}. Nothing else changed.</p>${state}</div>`;
+  }
+  // The screen's knobs as switches, all at today's setting but the one this test moves.
+  function switches(B, m) {
+    if (!B.knobs || !B.knobs.length) return "";
+    const lit = m ? (m.engine ? "engine" : m.knob) : null;
+    const sw = (k) => {
+      const on = k.knob === lit;
+      return `<span class="rv-sw${on ? " lit" : ""}" title="${esc(k.label)}: ${esc(k.plain || "")}${k.today != null ? ` · today ${esc(k.today)}` : ""}"><i></i>${esc(k.label)}${on ? ` <b>${esc(m.engine ? "on → off" : stepOf(m))}</b>` : ""}</span>`;
+    };
+    return `<div class="rv-switches"><span class="k">The knobs on this screen's list · each test moves one, the rest stay at today's</span><div class="rv-sws">${B.knobs.map(sw).join("")}</div></div>`;
   }
   function builtPanel(b) {
     const B = b.built;
-    const held = `<div class="rv-held"><span class="k">Held the same in both arms</span><div>${B.held.map((h) => `<span class="rv-hchip"><small>${esc(h.k)}</small> ${esc(h.v)}</span>`).join("")}</div></div>`;
+    const held = `<div class="rv-held"><span class="k">The same on both sides of every test</span><div>${B.held.map((h) => `<span class="rv-hchip${h.small ? " small" : ""}" title="${esc(h.code)}">${esc(h.text)}</span>`).join("")}</div></div>`;
     if (B.kind === "tune") {
       const step = (k, big, small) => `<div class="rv-flow-step"><span class="k">${esc(k)}</span><b>${big}</b><small>${small}</small></div>`;
-      return `<div class="rv-flow">${step("search", esc(B.search || "n/a"), B.levers.map(esc).join(" · ") || "no lever")}<span class="rv-arrow">→</span>${step("take", "one value a lever", `<span class="rv-q" data-rv="rule">${esc(B.takes)}</span>`)}<span class="rv-arrow">→</span>${step("test", esc(B.test || "n/a"), B.rivals.map(esc).join(" · "))}</div>${held}`;
+      return `<div class="rv-flow">${step("search", esc(B.search || "n/a"), B.levers.map(esc).join(" · ") || "no knob")}<span class="rv-arrow">→</span>${step("take", "one value a knob", `<span class="rv-q" data-rv="rule">${esc(B.takes)}</span>`)}<span class="rv-arrow">→</span>${step("test", esc(B.test || "n/a"), B.rivals.map(esc).join(" · "))}</div>${held}`;
     }
+    const m = picked(chosenKey(b));
     const W = 360;
-    const svg = `<svg class="rv-deal" viewBox="0 0 ${W} 150" role="img" aria-label="the seasons dealt to two arms">
-      <text x="14" y="22" class="rv-svgk">${esc(B.paths)} paths</text>${dots(B.paths)}
-      <path class="rv-wire" d="M106 60 C150 60, 156 40, 196 40"/><path class="rv-wire" d="M106 70 C150 70, 156 100, 196 100"/>
-      <rect class="rv-arm" x="196" y="22" width="156" height="36" rx="6"/><text x="210" y="38" class="rv-svgb">A</text><text x="224" y="38" class="rv-svgs">${esc(B.arms.a)}</text>
-      <rect class="rv-arm rv-arm-b" x="196" y="82" width="156" height="36" rx="6"/><text x="210" y="98" class="rv-svgb">B</text><text x="224" y="98" class="rv-svgs">${esc(B.arms.b)}</text></svg>`;
-    const sit = B.kind === "situation" ? situationStrip(B) : "";
-    const m = S.pick ? picked(S.pick) : null;
-    const chosen = !m ? `<small class="sub">Choose a row on the chart to name its step.</small>`
-      : `<div class="rv-chosen"><b>${esc(m.engine ? "Live's update" : m.label)}</b> ${esc(m.engine ? "on against off" : m.values ? m.values.a + " → " + m.values.b : m.nudge || m.key)}${m.situation ? ` <span class="rv-chip">in the ${esc(R().situation_words[m.situation] || m.situation)} only</span>` : ""}</div>`;
-    return `${svg}<div class="rv-moves"><span class="k">The one thing that moves</span><b>${esc(B.moves)}</b>${chosen}${sit}</div>${held}`;
+    const svg = `<svg class="rv-deal" viewBox="0 0 ${W} 100" role="img" aria-label="the same seasons played both ways">
+      <text x="14" y="16" class="rv-svgk">${esc(B.paths)} simulated seasons</text>${dots(B.paths)}
+      <path class="rv-wire" d="M106 45 C150 45, 156 27, 196 27"/><path class="rv-wire" d="M106 55 C150 55, 156 79, 196 79"/>
+      <rect class="rv-arm" x="196" y="10" width="156" height="34" rx="6"/><text x="206" y="31" class="rv-svgb">A</text><text x="222" y="31" class="rv-svgs">${esc(B.arms.a)}</text>
+      <rect class="rv-arm rv-arm-b" x="196" y="62" width="156" height="34" rx="6"/><text x="206" y="83" class="rv-svgb">B</text><text x="222" y="83" class="rv-svgs">${esc(B.arms.b)}</text></svg>`;
+    const sit = B.kind === "situation" ? situationStrip(B, m) : "";
+    return `${thisTest(b, m)}${switches(B, m)}${sit}${svg}${held}`;
   }
-  function situationStrip(B) {
-    const lit = S.pick && board().played.lines ? litOf(S.pick) : null;
+  function situationStrip(B, m) {
+    const lit = m && m.situation ? R().situation_words[m.situation] || m.situation : null;
     const seg = (w) => `<span class="rv-seg${lit === w ? " lit" : ""}">${esc(w)}</span>`;
     return `<div class="rv-sit"><small>season</small><div class="rv-segs">${B.phases.map(seg).join("")}</div><small>standing</small><div class="rv-segs">${B.bands.map(seg).join("")}</div></div>`;
   }
@@ -116,10 +147,6 @@
       if (ln.static && ln.static.key === key) return ln.static;
       for (const c of Object.values(ln.cells)) if (c.key === key) return c;
     }
-    return null;
-  }
-  function litOf(key) {
-    for (const ln of board().played.lines) for (const c of Object.values(ln.cells)) if (c.key === key) return R().situation_words[c.situation] || c.situation;
     return null;
   }
 
@@ -147,21 +174,29 @@
       : `<text class="rv-num" x="${Math.max(xa, xb) + 5}" y="${y + 4}">${esc(signed(m.mean, o))}</text>`;
     return `<line class="rv-whisk" x1="${xa}" y1="${y}" x2="${xb}" y2="${y}"/>${ring}${mk}${num}`;
   }
-  const tipOf = (m, o) => `${m.label || ""}${m.nudge ? " · " + m.nudge : ""}: ${isNum(m.mean) ? signed(m.mean, o) + " ± " + pm(m.se, o) + " · " + (m.words || "") : m.state || ""}`;
+  // A test's hover: that it moved alone, what the knob does, its number or what its state means,
+  // and the code's own words last.
+  function tipOf(m, o) {
+    const means = m.means || (R().state_means || {})[m.state];
+    const head = m.alone || `The fresh screen's test of ${m.label || ""}, ${stepOf(m)}, in every situation at once.`;
+    const got = isNum(m.mean) ? `Change: ${signed(m.mean, o)} ± ${pm(m.se, o)}${m.words ? " · " + m.words : ""}` : `${m.state || ""}${means ? ": " + means : ""}`;
+    return [head, `${m.label || ""}: ${m.plain || ""}`, got, m.code ? `(${m.code})` : ""].filter(Boolean).join("\n");
+  }
   // A screen's chart: a line a row, the knob's name on its first, the values beside, one axis,
   // and every row's difference with its SE in one column at the right.
-  const NUMX = 590, CHARTW = 700, TALL = 28;
+  const NUMX = 606, CHARTW = 720, TALL = 28;
   const figure = (m, o) => (isNum(m.mean) ? `${signed(m.mean, o)} ± ${pm(m.se, o)}` : m.state || "");
   function screenChart(P, live, only) {
     const rows = (only || P.groups).reduce((n, g) => n + g.marks.length, 0) + (P.engine && !only ? 1 : 0);
-    const o = P.measure, dom = P.domain || 1, x0 = 236, x1 = 570, H = rows > TALL ? 13 : 15;
+    const o = P.measure, dom = P.domain || 1, x0 = 262, x1 = 590, H = rows > TALL ? 13 : 15;
+    const pick = chosenKey(board());
     let y = 8;
     const parts = [];
     const ip = live && live.in_play ? live.in_play.key : null;
     const line = (m, first, label) => {
       const state = m.key === ip ? "in play" : m.state;
       const mm = state === "in play" ? Object.assign({}, m, { state }) : m;
-      const g = `<g class="rv-row${m.key === S.pick ? " on" : ""}" data-rv="row" data-v="${esc(m.key)}"><title>${esc(tipOf(mm, o))}</title><rect class="rv-hit" x="0" y="${y - 7}" width="${CHARTW}" height="${H}"/>${first ? `<text class="rv-svgl" x="4" y="${y + 3}">${esc(label)}</text>` : ""}<text class="rv-svgs" x="150" y="${y + 3}">${esc(m.engine ? "on against off" : m.values ? m.values.a + " → " + m.values.b : m.nudge || m.key)}</text>${whisker(mm, o, dom, x0, x1, y, { bare: true })}${state === "in play" && live ? progressBar(live, x0, x1, y) : ""}<text class="rv-fig${isNum(m.mean) ? "" : " rv-figw"}" x="${NUMX}" y="${y + 4}">${esc(state === "in play" ? "in play" : figure(m, o))}</text></g>`;
+      const g = `<g class="rv-row${m.key === pick ? " on" : ""}" data-rv="row" data-v="${esc(m.key)}"><title>${esc(tipOf(mm, o))}</title><rect class="rv-hit" x="0" y="${y - 7}" width="${CHARTW}" height="${H}"/><text class="rv-tnum" x="16" y="${y + 3}" text-anchor="end">${esc(m.test)}</text>${first ? `<text class="rv-svgl" x="24" y="${y + 3}">${esc(label)}</text>` : ""}<text class="rv-svgs" x="172" y="${y + 3}">${esc(m.engine ? "on against off" : stepOf(m))}</text>${whisker(mm, o, dom, x0, x1, y, { bare: true })}${state === "in play" && live ? progressBar(live, x0, x1, y) : ""}<text class="rv-fig${isNum(m.mean) ? "" : " rv-figw"}" x="${NUMX}" y="${y + 4}">${esc(state === "in play" ? "in play" : figure(m, o))}</text></g>`;
       y += H;
       return g;
     };
@@ -172,13 +207,13 @@
     }
     if (P.engine && !only) {
       y += 6;
-      parts.push(`<text class="rv-svgk" x="4" y="${y}">The engine's own update, on against off</text>`);
+      parts.push(`<text class="rv-svgk" x="24" y="${y}">Live's own update, taken whole: the number is on against off</text>`);
       y += 14;
-      parts.push(line(P.engine, true, "Live's update"));
+      parts.push(line(P.engine, true, P.engine.label));
     }
     // The header and the axis's ends stay in view; a long screen's rows scroll between them.
     const z = xOf(0, dom, x0, x1), box = `viewBox="0 0 ${CHARTW} 16" style="max-width:${CHARTW}px"`;
-    const head = `<svg class="rv-chart" ${box} aria-hidden="true"><text class="rv-svgk" x="${NUMX}" y="12">B less A ± SE</text><text class="rv-svgs" x="${z}" y="12" text-anchor="middle">0</text></svg>`;
+    const head = `<svg class="rv-chart" ${box} aria-hidden="true"><text class="rv-svgk" x="4" y="12">test</text><text class="rv-svgk" x="${NUMX}" y="12">change ± SE</text><text class="rv-svgs" x="${z}" y="12" text-anchor="middle">0</text></svg>`;
     const foot = `<svg class="rv-chart" ${box} aria-hidden="true"><line class="rv-zero" x1="${z}" y1="0" x2="${z}" y2="4"/><text class="rv-svgs" x="${x0}" y="13">◀ worse</text><text class="rv-svgs" x="${x1}" y="13" text-anchor="end">better ▶</text></svg>`;
     const body = `<svg class="rv-chart" viewBox="0 0 ${CHARTW} ${y}" style="max-width:${CHARTW}px" role="img" aria-label="each pair's difference on ${esc(P.measure_label)}"><line class="rv-zero" x1="${z}" y1="0" x2="${z}" y2="${y}"/>${parts.join("")}</svg>`;
     return `<div class="rv-chartwrap">${head}<div class="rv-chartbox">${body}</div>${foot}</div>`;
@@ -201,31 +236,31 @@
   }
   function gridChart(P, live) {
     const o = P.measure, dom = P.domain || 1, W = 80, x0 = 6, x1 = W - 6;
-    const ip = live && live.in_play ? live.in_play.key : null;
+    const ip = live && live.in_play ? live.in_play.key : null, pick = chosenKey(board());
     const cell = (m) => {
       if (!m) return `<td class="rv-gc none"></td>`;
       const play = m.key === ip, mm = play ? Object.assign({}, m, { state: "in play" }) : m;
-      return `<td class="rv-gc${m.key === S.pick ? " on" : ""}${play ? " play" : ""}" data-rv="row" data-v="${esc(m.key)}" title="${esc(tipOf(mm, o))}"><svg viewBox="0 0 ${W} ${play ? 40 : 34}"><line class="rv-zero" x1="${xOf(0, dom, x0, x1)}" y1="2" x2="${xOf(0, dom, x0, x1)}" y2="20"/>${whisker(mm, o, dom, x0, x1, 11, { number: isNum(m.mean), below: true })}${play ? progressBar(live, x0, x1, 35, true) : ""}</svg></td>`;
+      return `<td class="rv-gc${m.key === pick ? " on" : ""}${play ? " play" : ""}" data-rv="row" data-v="${esc(m.key)}" title="${esc(tipOf(mm, o))}"><svg viewBox="0 0 ${W} ${play ? 40 : 34}">${m.test ? `<text class="rv-tnum" x="1" y="7">${esc(m.test)}</text>` : ""}<line class="rv-zero" x1="${xOf(0, dom, x0, x1)}" y1="2" x2="${xOf(0, dom, x0, x1)}" y2="20"/>${whisker(mm, o, dom, x0, x1, 11, { number: isNum(m.mean), below: true })}${play ? progressBar(live, x0, x1, 35, true) : ""}</svg></td>`;
     };
-    const head = `<tr><th></th><th class="rv-ref">fresh screen</th>${P.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr>`;
-    const rows = P.lines.map((ln) => `<tr><th><b>${esc(ln.label)}</b><small>${esc(ln.tag)}</small></th>${cell(ln.static)}${P.columns.map((c) => cell(ln.cells[c.axis + "." + c.situation])).join("")}</tr>`).join("");
-    return `<div class="rv-gridwrap"><table class="rv-gridt">${head}${rows}</table></div><p class="sub">Each cell: B less A on ${esc(P.measure_label.toLowerCase())}, one SE either side${P.static_from ? `; the fresh screen's own step beside it (${esc(P.static_from)})` : ""}.</p>`;
+    const head = `<tr><th></th><th class="rv-ref">all situations</th>${P.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr>`;
+    const rows = P.lines.map((ln) => `<tr><th title="${esc(ln.label)}: ${esc(ln.plain || "")}"><b>${esc(ln.label)}</b><small>${esc(stepOf(Object.values(ln.cells)[0] || ln))}</small></th>${cell(ln.static)}${P.columns.map((c) => cell(ln.cells[c.axis + "." + c.situation])).join("")}</tr>`).join("");
+    return `<div class="rv-gridwrap"><table class="rv-gridt">${head}${rows}</table></div><p class="sub">Each numbered cell is one test.${P.static_from ? ` Beside each line, the same step tested in every situation at once, in the fresh screen (${esc(P.static_from)}).` : ""}</p>`;
   }
   function tuneChart(P) {
     const o = P.measure, dom = P.domain || 1, x0 = 236, x1 = 570, H = 18;
     const lad = P.ladders.map((ld) => {
       let y = 12;
-      const rows = ld.rungs.map((r) => { const g = `<text class="rv-svgs" x="150" y="${y + 3}">${esc(r.value != null ? r.value : r.nudge)}${r.taken ? " · taken" : ""}</text>${whisker(r, o, dom, x0, x1, y, { ring: r.taken, bare: true })}<text class="rv-fig" x="${NUMX}" y="${y + 4}">${esc(figure(r, o))}</text>`; y += H; return g; }).join("");
+      const rows = ld.rungs.map((r) => { const g = `<text class="rv-svgs" x="150" y="${y + 3}">${esc(r.value != null ? r.value : r.nudge)}${r.taken ? " · kept" : ""}</text>${whisker(r, o, dom, x0, x1, y, { ring: r.taken, bare: true })}<text class="rv-fig" x="${NUMX}" y="${y + 4}">${esc(figure(r, o))}</text>`; y += H; return g; }).join("");
       return `<div class="rv-ladder"><span class="k">${esc(ld.label)}${ld.from != null ? ` · from ${esc(ld.from)}` : ""}</span> <b class="${ld.searched ? "" : "rv-dimw"}">${esc(ld.words)}</b>
         ${ld.rungs.length ? `<svg class="rv-chart" viewBox="0 0 ${CHARTW} ${y}"><line class="rv-zero" x1="${xOf(0, dom, x0, x1)}" y1="2" x2="${xOf(0, dom, x0, x1)}" y2="${y - 6}"/>${rows}</svg>` : ""}</div>`;
     }).join("");
     const T = P.test, run = T.run;
     const tile = (label, d, oc) => `<div class="rv-tile"><b class="rv-${d.side === "better" ? "up" : d.side === "worse" ? "down" : "level"}">${SHAPE[d.side === "better" ? "up" : d.side === "worse" ? "down" : "level"]} ${esc(signed(d.mean, oc))}</b><small>± ${esc(pm(d.se, oc))} · ${esc(label)}</small></div>`;
     const test = !T.played || !run ? `<p class="empty">The test on ${esc(T.season || "its season")}: ${esc(T.status)}</p>`
-      : `<div class="rv-test"><span class="k">The test on ${esc(T.season)} · against ${esc(run.rivals)}</span>
-        <div class="rv-tiles">${tile("playoff odds, B less A", run.made_playoffs, "made_playoffs")}${tile("final rank, B less A", run.rank, "rank")}<div class="rv-tile rv-verdict"><span class="rv-chip big">${esc(T.verdict)}</span><small>finish: ${esc(run.finish)}</small></div></div>
+      : `<div class="rv-test"><span class="k">The test on ${esc(T.season)} · ${esc(T.against || run.rivals)}</span>
+        <div class="rv-tiles">${tile(`playoff odds, ${P.change}`, run.made_playoffs, "made_playoffs")}${tile(`final rank, ${P.change}`, run.rank, "rank")}<div class="rv-tile rv-verdict"><span class="rv-chip big">${esc(T.verdict)}</span><small>finish: ${esc(run.finish)}</small></div></div>
         <p class="rv-aside">${esc(T.aside)} · ${esc(signed(run.measure.mean, o))} ± ${esc(pm(run.measure.se, o))}</p></div>`;
-    return `<span class="k">The search, a lever a ladder · B less A on ${esc(P.measure_label.toLowerCase())}, the taken value ringed</span>${lad}${test}`;
+    return `<p class="rv-how">The search: each rung tests one value of one knob, the ${esc(P.change)} in ${esc(P.measure_label.toLowerCase())}; the value it kept is ringed.</p>${lad}${test}`;
   }
   // The Played panel when another panel is in focus: the counts and the few largest marks, at a
   // size that reads; the whole chart when it is in focus (2).
@@ -243,16 +278,23 @@
         ${run ? `<div class="rv-counts"><span class="rv-count">playoff odds <b>${esc(signed(run.made_playoffs.mean, "made_playoffs"))}</b> ± ${esc(pm(run.made_playoffs.se, "made_playoffs"))}</span><span class="rv-count">final rank <b>${esc(signed(run.rank.mean, "rank"))}</b> ± ${esc(pm(run.rank.se, "rank"))}</span></div><p><span class="rv-chip big">${esc(T.verdict)}</span></p>` : `<p class="empty">${esc(T.status)}</p>`}${more}`;
     }
     const top = all.filter((m) => isNum(m.mean)).sort((a, c) => Math.abs(c.mean) - Math.abs(a.mean)).slice(0, SUMMARY);
-    const rows = top.map((m) => `<li class="rv-sumrow"><span class="rv-${esc(m.look || "level")}">${SHAPE[m.look] || "●"}</span><span><b>${esc(m.label)}</b> ${esc(m.values ? m.values.a + " → " + m.values.b : m.nudge || "")}${m.situation ? " · " + esc(R().situation_words[m.situation] || m.situation) : ""}</span><span class="rv-sumfig">${esc(figure(m, o))}</span></li>`).join("");
-    const list = top.length ? `<span class="k">The ${top.length} largest, B less A on ${esc(P.measure_label.toLowerCase())}</span><ul class="rv-sum">${rows}</ul>` : `<p class="empty">No pair is written yet.</p>`;
-    return `<div class="rv-counts">${counts}</div>${list}${more}`;
+    const rows = top.map((m) => `<li class="rv-sumrow" title="${esc(tipOf(m, o))}"><span class="rv-${esc(m.look || "level")}">${SHAPE[m.look] || "●"}</span><span><b>${esc(m.label)}</b> ${esc(stepOf(m))}${m.situation ? " · " + esc(R().situation_words[m.situation] || m.situation) : ""}</span><span class="rv-sumfig">${esc(figure(m, o))}</span></li>`).join("");
+    const list = top.length ? `<span class="k">The ${top.length} largest changes against today's settings, in ${esc(P.measure_label.toLowerCase())}</span><ul class="rv-sum">${rows}</ul>` : `<p class="empty">No test is written yet.</p>`;
+    return `${testsHead(P)}<div class="rv-counts">${counts}</div>${list}${more}`;
+  }
+  // A screen's count of separate tests, and that each moves one knob alone: where the eye lands.
+  const testsHead = (P) => (isNum(P.tests) ? `<p class="rv-tests"><b>${esc(P.tests)}</b> separate tests · ${esc(P.alone)}</p>` : "");
+  function testLine(b) {
+    const m = picked(chosenKey(b));
+    return m && m.alone ? `<p class="rv-testline">${esc(m.alone)}</p>` : "";
   }
   function playedPanel(b) {
     const P = b.played, live = S.views[b.folder];
     if (S.panel !== "played") return playedSummary(b) + (b.kind === "tune" ? "" : piecesStrip(live));
     if (b.kind === "tune") return tuneChart(P);
-    if (b.kind === "situation") return gridChart(P, live) + piecesStrip(live);
-    return `<span class="k">B less A on ${esc(P.measure_label.toLowerCase())} · a mark a pair, its whisker one SE</span>${screenChart(P, live)}${piecesStrip(live)}`;
+    const how = `<p class="rv-how">The ${esc(P.change)}, in ${esc(P.measure_label.toLowerCase())}: ${esc(P.how)}.</p>`;
+    if (b.kind === "situation") return testsHead(P) + how + gridChart(P, live) + testLine(b) + piecesStrip(live);
+    return testsHead(P) + how + screenChart(P, live) + testLine(b) + piecesStrip(live);
   }
 
   // ------------------------------------------------------------------ read

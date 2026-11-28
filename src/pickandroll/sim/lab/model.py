@@ -80,35 +80,43 @@ LUCK = (
     "of 0.025 over the number of tries, is cleared by luck alone 0.05 times in all"
 )
 
-#: The levers by name: a label, and what the lever is in the README's own words. A lever not
-#: here shows its name.
+#: The levers by name: a label, what the lever does for the seat in plain words (``plain``, the
+#: Runs tab's line, PR runs view) and what it is in the README's own words (``words``, the hover).
+#: A lever not here shows its name.
 LEVERS: Mapping[str, Mapping[str, str]] = {
     "protection_floor": {
         "label": "Protection floor",
+        "plain": "how much better a free agent must be before a good player of the seat's, back this season, may be dropped",
         "words": "the engine's protection floor; its step is a game by scoring",
     },
     "daily_cap": {
         "label": "Daily add cap",
+        "plain": "the most adds the seat may make in a day",
         "words": "the moves a seat may queue in a day, a whole number from 1 to 3",
     },
     "plan_floor_cats": {
         "label": "Plan floor (categories)",
+        "plain": "how much a week's streaming plan must gain before the seat follows it, in a categories league",
         "words": "the gain a week plan must clear in a categories league, the gate a plan clears",
     },
     "plan_floor_points": {
         "label": "Plan floor (points)",
+        "plain": "how much a week's streaming plan must gain before the seat follows it, in a points league",
         "words": "the gain a week plan must clear in a points league",
     },
     "horizon_weight": {
         "label": "Horizon weight",
+        "plain": "how the seat's strategy weighs this week against the weeks after it and the season",
         "words": "the weighted search's mix of horizons: even, natural or season",
     },
     "three_weight": {
         "label": "Three weeks' weight",
+        "plain": "how much the next three weeks count beside this week when the seat picks a week's plan",
         "words": "under the queue's rule, the weight of the three weeks in the queue's score",
     },
     "stash_threshold": {
         "label": "Stash threshold",
+        "plain": "how much better a player must be before the seat drops an injured player of its own who is coming back",
         "words": (
             "by how much the player who keeps a spot must beat a returning player's value net "
             "of his return before the returning player may leave"
@@ -116,10 +124,12 @@ LEVERS: Mapping[str, Mapping[str, str]] = {
     },
     "faab_sizing": {
         "label": "FAAB bid sizing",
+        "plain": "how big the seat's waiver bids are, as a multiple of its usual bid",
         "words": "the live bid rule's multiplier, read in a FAAB run by a seat that bids",
     },
     "season_weight": {
         "label": "Rest-of-season weight",
+        "plain": "how much the rest of the season counts beside the next few weeks when the seat weighs a move",
         "words": (
             "the season term's weight: a set's score gains season_weight times its worth over "
             "the rest of the season; the baseline's is 0 and the nudges add a weight"
@@ -127,83 +137,103 @@ LEVERS: Mapping[str, Mapping[str, str]] = {
     },
     "playoff_weight": {
         "label": "Playoff weeks' weight",
+        "plain": "how much a game in the playoff weeks counts against a regular-season game, when the rest of the season counts",
         "words": "how many times a game in the bracket's weeks counts in the season term",
     },
     "pool": {
         "label": "Candidate pool size",
+        "plain": "how many free agents the seat looks at before it chooses its moves",
         "words": "the candidates the exact tier's set and week plan search, and the surrogate's",
     },
     "min_gain": {
         "label": "Minimum gain for a move",
+        "plain": "how much better a pickup must be before it moves",
         "words": "the least gain a candidate or a set must make, in the league's measure",
     },
     "weeks_ahead": {
         "label": "Weeks looked ahead",
+        "plain": "how far forward it plans, in weeks",
         "words": "the weeks a problem looks ahead, this one included",
     },
     "surrogate_days": {
         "label": "Decision days (fast tier)",
+        "plain": "the days of the week the quick version of the seat decides its moves",
         "words": "the days the surrogate solves",
     },
     "executes": {
         "label": "What the seat executes",
+        "plain": "which of the engine's answers the seat acts on: its recommended moves, its strategy's, or its queue",
         "words": "three (the recommended set), weighted (the strategy route) or queue",
     },
     "execute_plan": {
         "label": "Execute the week plan",
+        "plain": "whether the seat also makes the streaming plan's moves that fall due",
         "words": "whether the streaming plan's due steps are queued beside the set",
     },
     "system": {
         "label": "Projection source",
+        "plain": "whose player projections the seat reads: one source, the other, or a mix",
         "words": "which of the two stand-ins the seat's own forecast reads, or a mix",
     },
     "blend": {
         "label": "Projection mix",
+        "plain": "how much of each projection source the seat mixes, when it mixes",
         "words": "the mix of the two stand-ins when the system is blend",
     },
     "guard": {
         "label": "Season guard",
+        "plain": "whether the seat may make a move that helps now but hurts its rest of the season",
         "words": "block (the default, as live) or off: whether a set that loses on the rest of the season may be queued",
     },
     "stake": {
         "label": "Week's stake",
+        "plain": "how far a week that decides the playoffs makes the seat play for that week over the rest",
         "words": "how much the week's stake for the seat scales down the season term after this week",
     },
     "bid.week": {
         "label": "Bid: this week's weight",
+        "plain": "how much a pickup's help this week counts in its bid",
         "words": "the weight of the move's gain on the week",
     },
     "bid.season": {
         "label": "Bid: season's weight",
+        "plain": "how much a pickup's help over the rest of the season counts in its bid",
         "words": "the weight of the move's gain over the rest of the season",
     },
     "bid.pace.k": {
         "label": "Bid pacing strength",
+        "plain": "how hard the seat bids up when it has money to spare, and down when it is short",
         "words": "bid up when ahead of a spending path, down when behind: how hard",
     },
     "bid.pace.reserve": {
         "label": "Bid pacing reserve",
+        "plain": "how much of the budget the seat keeps back for later",
         "words": "the share of the budget the spending path keeps back",
     },
     "bid.routine": {
         "label": "Bid routine",
+        "plain": "what the seat bids on an ordinary pickup: 0 or 1 dollar",
         "words": "what a claim worth no more than a typical one bids: 0 or 1 dollars",
     },
     "bid.rival_cap": {
         "label": "Bid cap at rivals' level",
+        "plain": "never bid more than the richest other team could, plus one",
         "words": "never more than the richest other team's dollars left, plus one",
     },
     "bid.shade": {
         "label": "Bid shading",
+        "plain": "never bid more than the other teams' usual winning bids, plus one",
         "words": "never more than a quantile of the other teams' winning bids, plus one",
     },
     "guard_pool": {
         "label": "Guard's list size",
+        "plain": "how many more free agents the seat checks against the rest of its season, beside its best ones",
         "words": "the size of the guard's list the exact tier's pools take beside their best pool",
     },
     # The take-in's (PR take-in; labels since PR live screen): the odds calibration's knobs.
     "later_weeks": {
         "label": "Later weeks' roster",
+        "plain": "how the engine sees each team's later weeks: its whole roster with return dates, or its healthy players only",
         "words": (
             "the roster a team's later week is projected on: legal (live's: held slots, told "
             "return dates, each day's active spots) or uncapped (the simulator's rule before)"
@@ -211,18 +241,22 @@ LEVERS: Mapping[str, Mapping[str, str]] = {
     },
     "rate_shrink": {
         "label": "Recent-form weight",
+        "plain": "how much a player's recent games move his projection",
         "words": "the most weight a player's recent form takes in his per-game line; 0 blends none",
     },
     "rate_shrink_games": {
         "label": "Recent-form games",
+        "plain": "how many recent games it takes before recent form counts at half its weight",
         "words": "the games in the recent window at which recent form takes half its weight",
     },
     "rate_cv": {
         "label": "Line's error (spread)",
+        "plain": "how unsure the engine is of a player's per-game line, which widens a week's range",
         "words": "the per-game line's own error as a share of it, which widens the week's spread",
     },
     "miss_rate": {
         "label": "Missed games (spread)",
+        "plain": "how often the engine expects a healthy player to miss a game",
         "words": "the chance a healthy player misses a started game, which discounts the games",
     },
 }
@@ -689,6 +723,11 @@ def _shown(x: Any) -> str:
 
 def lever_label(name: str) -> str:
     return (LEVERS.get(name) or {}).get("label", name)
+
+
+def lever_plain(name: str) -> str | None:
+    """What a lever does for the seat, in plain words (PR runs view); None for a lever not here."""
+    return (LEVERS.get(name) or {}).get("plain")
 
 
 def screen_rows(
