@@ -431,13 +431,33 @@
   }
   function ruleHtml() {
     if (S.pop !== "rule" || !board() || !board().built.rule) return "";
-    return `<div class="rv-pop" role="dialog" aria-label="the search's rule"><button class="rv-x" data-rv="close" aria-label="close">×</button><h3>The search's rule</h3><ol class="rv-rule">${(board().built.rule_plain || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol><p class="sub" title="${esc(board().built.rule)}">The record's exact words: hover here.</p></div>`;
+    return `<div class="rv-pop" role="dialog" aria-label="the search's rule"><button class="rv-x" data-rv="close" aria-label="close">×</button><h3>The search's rule</h3><ol class="rv-rule">${(board().built.rule_plain || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol><details class="rv-exact"><summary>The record's exact words</summary><p class="sub">${esc(board().built.rule)}</p></details></div>`;
+  }
+  // The road scrolls sideways on a narrow page: the chosen run's mark is brought into view on
+  // load and on a jump (beside the lane names, which stay put), and kept where the reader left
+  // it on any other draw.
+  const roadBox = () => (S.el && typeof S.el.querySelector === "function" ? S.el.querySelector(".rv-scroll") : null);
+  function placeRoad() {
+    const box = roadBox();
+    if (!box) return;
+    if (S.centredFor === S.run) { box.scrollLeft = S.roadX || 0; }
+    else {
+      const mk = box.querySelector(".rv-mark.on"), lane = box.querySelector(".rv-lane");
+      if (mk && box.scrollWidth > box.clientWidth) {
+        const r = mk.getBoundingClientRect(), b = box.getBoundingClientRect(), lw = lane ? lane.getBoundingClientRect().width : 0;
+        box.scrollLeft += r.left + r.width / 2 - (b.left + lw + (b.width - lw) / 2);
+      }
+      S.centredFor = S.run;
+    }
+    S.roadX = box.scrollLeft;
+    box.addEventListener("scroll", () => { S.roadX = box.scrollLeft; }, { passive: true });
   }
   function draw() {
     if (!S.el) return;
     const keep = window.scrollY;
     S.el.innerHTML = road() + `<div id="rv-board">${boardHtml()}</div>` + aboutHtml() + ruleHtml() + testPop();
     S.tk = "";
+    placeRoad();
     window.scrollTo(0, keep);
   }
 

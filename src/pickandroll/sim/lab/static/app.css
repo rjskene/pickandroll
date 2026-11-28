@@ -392,7 +392,7 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-st b { font: 600 11px var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .rv-st small { display: block; color: var(--dim); font-size: 10.5px; }
 .rv-st-line b { color: var(--them); }
-.rv-lane { display: flex; align-items: center; padding-right: 8px; font: 600 12px var(--display); letter-spacing: 0.05em; text-transform: uppercase; }
+.rv-lane { position: sticky; left: 0; z-index: 1; background: var(--panel); display: flex; align-items: center; padding-right: 8px; font: 600 12px var(--display); letter-spacing: 0.05em; text-transform: uppercase; }
 .rv-lane.t0 { color: var(--accent); } .rv-lane.t1 { color: var(--them); } .rv-lane.t2 { color: var(--good); } .rv-lane.t3 { color: var(--muted); }
 .rv-cell { position: relative; display: flex; justify-content: center; align-items: center; gap: 6px; padding: 3px 2px; background: linear-gradient(var(--line-2), var(--line-2)) center / 100% 2px no-repeat; }
 .rv-cross { background: none; }
@@ -488,6 +488,7 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-tpop h3 { margin: 0 24px 4px 0; color: var(--text); }
 .rv-pop-plain { margin: 0 0 6px; color: var(--muted); }
 .rv-rule { margin: 6px 0; padding-left: 18px; } .rv-rule li { margin: 0 0 5px; }
+.rv-exact summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .rv-bars { width: 100%; display: block; margin: 4px 0; }
 .rv-bars rect.rv-up { fill: var(--good); } .rv-bars rect.rv-down { fill: var(--bad); } .rv-bars rect.rv-level { fill: var(--muted); }
 .rv-ptab { border-collapse: collapse; margin-top: 6px; font-size: 12px; }

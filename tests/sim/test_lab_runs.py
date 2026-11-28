@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 from datetime import UTC, datetime
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -168,7 +169,8 @@ CHIPS = {"rv-sw", "rv-hchip", "rv-chip", "rv-count", "badge"}
 
 class Blocks(HTMLParser):
     """The tab's text, block by block, as a reader sees it: no hover (a ``title`` attribute
-    is no text, an SVG ``<title>`` is skipped), and, with ``folds``, no pop-out (``rv-pop``),
+    is no text, an SVG ``<title>`` is skipped, and the record's exact words, folded under
+    ``rv-exact``, are the code's), and, with ``folds``, no pop-out (``rv-pop``),
     no "more" fold (a ``<details>`` beyond its summary) and no clamped preview of one
     (``rv-clamp``)."""
 
@@ -189,8 +191,8 @@ class Blocks(HTMLParser):
             return
         cls = dict(attrs).get("class") or ""
         flag = None
-        if tag == "title":
-            flag = "hover"
+        if tag == "title" or "rv-exact" in cls.split():
+            flag = "hover"  # a hover, or the record's exact words under their own fold
         elif tag == "details" or {"rv-pop", "rv-clamp"} & set(cls.split()):
             flag = "fold"
         elif tag == "summary":
@@ -312,9 +314,7 @@ def test_the_tab_keeps_its_words_budget_and_shows_no_shorthand(tmp_path):
     for where, html in out["pages"].items():
         for b in blocks_of(html):
             seen += 1
-            # The knob line is the lead's own words (item m, 2026-11-28), a little over.
-            if b != road.KNOB_LINE:
-                assert len(b) <= BUDGET, (where, len(b), b)
+            assert len(b) <= BUDGET, (where, len(b), b)
             # A result's figure stands in a tile, a mark or a row, never inside a sentence.
             if b.endswith("."):
                 assert not FIGURE.search(b), (where, b)
@@ -325,6 +325,9 @@ def test_the_tab_keeps_its_words_budget_and_shows_no_shorthand(tmp_path):
             assert not BANNED.search(b), (where, b)
     # The pop-outs did open (their words are the fold's, outside the budget).
     assert "rv-tpop" in out["pops"]["s-sit/test"] and "rv-tpop" in out["pops"]["s-fresh/test"]
+    # The rule's pop-out: the plain steps, and the record's exact words under a tap fold.
+    rule = out["pops"]["t-made/rule"]
+    assert all(x in unescape(rule) for x in road.RULE_PLAIN) and 'class="rv-exact"' in rule
 
 
 def test_the_budget_s_reader_skips_hovers_and_folds():

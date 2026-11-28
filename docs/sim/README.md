@@ -3652,7 +3652,9 @@ Every figure is a record's; the page types none.
   stage or a split knob is the dynamic stage, any other a short tune. A station with no run for
   a lane takes the notes' queue item that names it, else "later". The capability that took in
   live's update is the dashed line the road crosses, and a run of an engine live has left is
-  dimmed. The road scrolls sideways on a narrow page.
+  dimmed. The road scrolls sideways on a narrow page, its lane names kept in view: on load and
+  on a jump it brings the chosen run's mark into view, and otherwise stays where the reader left
+  it.
 - **A board**: one run in three panels, Built, Played and Read, the one in focus wider. Left
   and right walk the runs along the road (by station, then lane, then day), up and down (or 1, 2,
   3) the panels, Escape closes a pop-out, and every point has a hash (`#runs/<run>/<panel>`).
@@ -3665,7 +3667,8 @@ Every figure is a record's; the page types none.
     both sides of every test hold the same (the league, the season, the simulated seasons, the
     player projections, the opponents, the draft, the simulator's version and the seed). A
     tune's Built is its search, its taking rule and its test; the rule's pop-out gives the
-    search's rule in plain words (`road.RULE_PLAIN`), the record's exact words on hover.
+    search's rule in plain words (`road.RULE_PLAIN`), the record's exact words under a fold
+    of their own.
   - **Played**: how many separate tests, and that each moved one knob alone (in one situation
     only, for a situation screen); a screen's tests numbered in the chart's order, the knobs'
     groups first and live's update (on against off) last, each a dot and a bar of one SE either
@@ -3685,7 +3688,7 @@ Every figure is a record's; the page types none.
   and tests written) from the live view. At the playhead a test written later is drawn as
   waiting and the one then in play as in play, in every panel but Read.
 - **Words and layout.** Outside pop-outs and the "more" folds, no block of the tab's text runs
-  past about 140 characters (the knob line, the lead's words, a little over), no result's
+  past about 140 characters, no result's
   figure stands inside a sentence, and none of the simulator's shorthand (B less A, arm, paths,
   pair) shows outside a hover: a test renders the tab on made-up records and holds it to that.
   Each panel in focus fits a 1440 by 900 screen; at phone width the road, the chart and the grid

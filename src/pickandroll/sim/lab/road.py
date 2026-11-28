@@ -52,8 +52,8 @@ FROM_QUEUE = {"word": WORD, "running": NEXT, "later": LATER, "planned": LATER, "
 #: The tab's one line on what a knob is, always shown at its top (the lead's words, after the
 #: user's "like what is the knob????" of 2026-11-28).
 KNOB_LINE = (
-    "A knob is one setting of the in-season engine (the thing that decides adds, drops and the "
-    "lineup each day). A screen tests each knob on its list alone."
+    "A knob is one setting of the in-season engine, the thing that decides adds, drops and the "
+    "lineup each day. A screen tests each alone."
 )
 #: What a screen's tests are, after their count at the head of its Played panel.
 ALONE = {
@@ -84,7 +84,7 @@ ENGINE_PLAIN = (
 #: A tune's taking rule, short (the whole rule is ``tune.SEARCH_RULE``, behind its pop-out).
 TAKES = "Keeps a new value only when it is clearly better (past one SE); else keeps today's."
 #: The search's rule in plain words, step by step, for its pop-out; the record's exact words
-#: (``tune.SEARCH_RULE``) stay on hover.
+#: (``tune.SEARCH_RULE``) wait under a fold of their own, in the code's terms.
 RULE_PLAIN = (
     "One knob at a time, in an order set before anything is played.",
     (
@@ -97,9 +97,10 @@ RULE_PLAIN = (
         "projections the search names."
     ),
     (
-        "A value's change is its mean over those seasons and projections, on the measure the "
-        "league's standings count, with its SE over the simulated seasons; it counts only when "
-        "it is above zero in every one of those seasons and projections."
+        "A value's change is its mean over every season replayed and every set of projections, "
+        "on the measure the league's standings count, with its SE over the simulated seasons; it "
+        "counts only when it is above zero for every season replayed and every set of "
+        "projections, each taken alone."
     ),
     (
         "Of the values that count and are past one SE, the knob takes the one with the "
