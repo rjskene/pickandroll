@@ -399,7 +399,10 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-cross i { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: repeating-linear-gradient(to bottom, var(--them) 0 6px, transparent 6px 10px); }
 .rv-mark { display: flex; align-items: center; gap: 5px; background: var(--panel); border: 1px solid transparent; border-radius: 999px; padding: 1px 8px 1px 2px; color: var(--text); font: 12px var(--body); cursor: pointer; }
 .rv-mark.on { border-color: var(--accent); background: var(--panel-2); }
-.rv-mark.folded { opacity: 0.45; }
+/* Dimmed: the shape and the words fade, the pill stays solid so the lane's line stays behind it. */
+.rv-mark.folded > .rv-shape, .rv-mark.folded > .rv-hl { opacity: 0.45; }
+/* The pop-outs' holder makes no box: its pop-outs are fixed, and it takes no gap in the tab's column. */
+#rv-pops { display: contents; }
 .rv-mark.rv-empty { cursor: default; color: var(--dim); }
 .rv-mark:focus-visible { outline: 2px solid var(--accent); }
 .rv-shape { width: 22px; height: 22px; background: var(--panel); border-radius: 50%; }

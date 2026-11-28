@@ -46,7 +46,10 @@ from .. import tune as tn
 #: PR live screen: a screen's run names its folder and its state as played (:func:`live_state`),
 #: and the notes' ``state`` may name the planned pieces. 3 since PR results tab: the model's
 #: ``results`` (one card a screen or tune, :func:`results_of`), the Knobs page's line, and a
-#: tune's state as played (:func:`tune_state`) on its run.
+#: tune's state as played (:func:`tune_state`) on its run. 4 since PR runs view: the model's
+#: ``road`` (the Runs tab, ``road.of``: the road's stations, lanes and marks, and one board a
+#: run), a lever's plain line (``plain`` in :data:`LEVERS`), a screen row's ``override``, and a
+#: notes queue item's optional ``station``.
 LAB_VERSION = 4
 
 #: The outcomes a pair records, in the page's order, with their words and which way is better.
@@ -147,12 +150,12 @@ LEVERS: Mapping[str, Mapping[str, str]] = {
     },
     "min_gain": {
         "label": "Minimum gain for a move",
-        "plain": "how much better a pickup must be before it moves",
+        "plain": "how much better a pickup must be before the seat makes the move",
         "words": "the least gain a candidate or a set must make, in the league's measure",
     },
     "weeks_ahead": {
         "label": "Weeks looked ahead",
-        "plain": "how far forward it plans, in weeks",
+        "plain": "how far forward the seat plans, in weeks",
         "words": "the weeks a problem looks ahead, this one included",
     },
     "surrogate_days": {

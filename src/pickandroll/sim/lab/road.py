@@ -444,7 +444,7 @@ def _alone(m: dict[str, Any], k: int, paths: Any) -> None:
     n = m.get("paths") or paths
     tail = f" Same {n} seasons played with and without it." if n else ""
     if m["engine"]:
-        head = f"Test {k}: live's update taken whole, on against off (its five settings together)."
+        head = f"Test {k}: live's update taken whole, on against off (all its settings together)."
     else:
         where = f", in the {SITUATION_WORDS[m['situation']]} only" if m.get("situation") else ""
         head = f"Test {k}: only {m['label']} moved, {_step(m)}{where}."

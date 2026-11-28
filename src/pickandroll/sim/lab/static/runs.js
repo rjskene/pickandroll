@@ -4,7 +4,8 @@
 (function () {
   "use strict";
   const POLL = 15;
-  const S = { M: null, el: null, run: null, panel: "played", views: {}, poll: 0, about: false, pick: null, pop: null, t: null, playing: false, speed: 1, raf: 0, last: 0, tk: "" };
+  // open: the folds the reader opened, by name; parts: each part's last drawing (swap).
+  const S = { M: null, el: null, run: null, panel: "played", views: {}, poll: 0, about: false, pick: null, pop: null, t: null, playing: false, speed: 1, raf: 0, last: 0, tk: "", open: {}, parts: {}, drawnRun: null };
   // The transport (as the Screen tab's): the story plays in STORY seconds at 1x, a pause between
   // pieces RUSH times faster.
   const SPEEDS = [1, 3, 10], STORY = 40, RUSH = 6;
@@ -16,9 +17,13 @@
   const val = (v, o) => (!isNum(v) ? "n/a" : O(o).share ? fx(100 * v, 1) + "%" : fx(v, 2));
   const signed = (v, o) => (!isNum(v) ? "n/a" : (v > 0 ? "+" : v < 0 ? "−" : "") + pm(Math.abs(v), o));
   const R = () => S.M.road;
-  const board = () => R().boards[S.run];
+  const board = () => (S.M && S.M.road && S.M.road.boards ? S.M.road.boards[S.run] : undefined);
   const SHAPE = { up: "▲", down: "▼", level: "●" };
   const when = (t) => (t ? new Date(t).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " CT" : "n/a");
+  // A fold, drawn open when the reader left it open (S.open, by its name), so a redraw keeps it.
+  const fold = (k, cls, summary, body) => `<details${cls ? ` class="${cls}"` : ""} data-fold="${k}"${S.open[k] ? " open" : ""}><summary>${summary}</summary>${body}</details>`;
+  // A part of the tab that a poll may draw again alone (swap): its drawing is kept to compare.
+  const part = (id, html, attrs) => { S.parts[id] = html; return `<div id="${id}"${attrs ? " " + attrs : ""}>${html}</div>`; };
 
   // ------------------------------------------------------------------ the story at a moment
   // The screen in play's live view, and the board as it stood at the playhead (S.t; null is
@@ -67,14 +72,15 @@
   }
 
   // ------------------------------------------------------------------ the hash
-  // #runs/<run>/<panel>: a link opens on that run and panel; with none, the run in play, else
-  // the newest played.
+  // #runs/<run>/<panel>: a link opens on that run and panel; a run not on the road opens on the
+  // first (the run in play, else the newest played); no run named keeps the one in view, else
+  // the first.
   function readHash() {
     const parts = (location.hash || "").slice(1).split("/");
     const run = parts[1] ? decodeURIComponent(parts[1]) : null;
     const panel = parts[2];
     const was = S.run;
-    S.run = run && R().boards[run] ? run : S.run && R().boards[S.run] ? S.run : R().first;
+    S.run = run ? (R().boards[run] ? run : R().first) : S.run && R().boards[S.run] ? S.run : R().first;
     if (was !== S.run) { play(false); S.t = null; S.pick = null; S.pop = null; }
     if (R().panels.includes(panel)) S.panel = panel;
   }
@@ -124,7 +130,7 @@
       return `<div class="rv-cell">${here.map(mark).join("")}</div>`;
     }).join("")).join("");
     const st = r.stands;
-    const stands = !st ? "" : `<details class="rv-stands"><summary><span class="k">Where it stands · ${esc(st.date)}</span> ${esc(st.lines[0])}</summary><p class="sub">${esc(st.label)}</p><ul>${st.lines.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
+    const stands = !st ? "" : fold("stands", "rv-stands", `<span class="k">Where it stands · ${esc(st.date)}</span> ${esc(st.lines[0])}`, `<p class="sub">${esc(st.label)}</p><ul>${st.lines.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`);
     const legend = `<div class="rv-legend">${Object.keys(LEGEND).map((k) => `<span>${markShape(k)}${esc(LEGEND[k])}</span>`).join("")}<span class="rv-dim-key">dimmed: an engine live has left</span></div>`;
     return `<p class="rv-knobline">${esc(r.knob_line)}</p>${stands}<section class="panel rv-road"><div class="rv-roadhead"><h2>The road</h2>${legend}<button class="rv-i" data-rv="about" aria-label="how to read this">i</button></div>
       <div class="rv-scroll"><div class="rv-grid" style="grid-template-columns: 104px repeat(${cols}, minmax(96px, 1fr))"><div></div>${head}${lanes}</div></div></section>`;
@@ -275,22 +281,33 @@
     return `<div class="rv-chartwrap">${head}<div class="rv-chartbox">${body}</div>${foot}</div>`;
   }
   // The pair in play's share of its estimate: at a row's right, or across a grid cell (full).
+  // The fill's width is set in place (fills), so a poll that moves only the share redraws nothing.
   function progressBar(live, x0, x1, y, full) {
     const share = shareAt(live, ipKey(live));
     if (!isNum(share)) return "";
     const w = full ? x1 - x0 : (x1 - x0) * 0.4;
-    return `<rect class="rv-pbar" x="${x1 - w}" y="${y - 3}" width="${w}" height="6" rx="3"/><rect class="rv-pfill" x="${x1 - w}" y="${y - 3}" width="${w * Math.min(1, share)}" height="6" rx="3"/>`;
+    return `<rect class="rv-pbar" x="${x1 - w}" y="${y - 3}" width="${w}" height="6" rx="3"/><rect class="rv-pfill" data-w="${w}" x="${x1 - w}" y="${y - 3}" width="0" height="6" rx="3"/>`;
   }
-  function piecesStrip(live) {
-    if (!live || !live.story) return "";
+  function fills(v) {
+    if (!S.el || !v || typeof S.el.querySelectorAll !== "function") return;
+    const sh = shareAt(v, ipKey(v));
+    for (const e of S.el.querySelectorAll(".rv-pfill")) e.setAttribute("width", (Number(e.getAttribute("data-w")) * Math.min(1, isNum(sh) ? sh : 0)).toFixed(1));
+  }
+  // The track: the pieces, the pauses between them, each test written, now, and the playhead
+  // (drawT moves it).
+  function trackHtml(live) {
     const st = live.story, L = Math.max(st.length || 0, 1), x = (o) => (100 * Math.min(L, Math.max(0, o))) / L;
     const pcs = st.pieces.map((p) => `<i class="pc${p.to == null ? " open" : ""}" style="left:${x(p.from)}%;width:${Math.max(0.4, x(p.to == null ? L : p.to) - x(p.from))}%" title="piece ${p.index + 1}"></i>`).join("");
     const gaps = st.pauses.map((p) => `<i class="ps" style="left:${x(p.from)}%;width:${Math.max(0.4, x(p.to == null ? L : p.to) - x(p.from))}%"></i>`).join("");
     const lands = st.landings.map((l) => `<i class="ld" style="left:${x(l.t)}%"></i>`).join("");
     const now = st.now != null ? `<i class="hd" style="left:${x(st.now)}%"></i>` : "";
-    const t = tNow(live);
+    return `${gaps}${pcs}${lands}${now}<i class="rv-phd" id="rv-head" style="left:${x(tNow(live))}%"></i>`;
+  }
+  function piecesStrip(live) {
+    if (!live || !live.story) return "";
+    const L = Math.max(live.story.length || 0, 1), t = tNow(live);
     const bar = `<div class="rv-tbar"><button class="btn" id="rv-play" data-rv="play">${S.playing ? "Pause" : "Play"}</button><button class="btn ghost${S.t == null ? " on" : ""}" id="rv-now" data-rv="now" title="follow the screen as it is played">Now</button><span class="seg">${SPEEDS.map((k) => `<button data-rv="speed" data-v="${k}" class="${k === S.speed ? "on" : ""}">${k}×</button>`).join("")}</span><span class="k" id="rv-written">${esc(writtenWords(live, t))}</span><span class="rv-clock" id="rv-clock" title="the moment on the track">${esc(clockWords(live, t))}</span></div>`;
-    return `<div class="rv-strip" title="The screen's story: each block a piece of play, each tick a test written. Play it back, drag along it, or follow it now.">${bar}<div class="rv-trackw"><div class="sc-track">${gaps}${pcs}${lands}${now}<i class="rv-phd" id="rv-head" style="left:${x(t)}%"></i></div><input type="range" class="rv-scrub" id="rv-scrub" data-rv="scrub" min="0" max="${L}" step="any" value="${t}" aria-label="the moment of the screen's story: drag to play it back"></div></div>`;
+    return `<div class="rv-strip" title="The screen's story: each block a piece of play, each tick a test written. Play it back, drag along it, or follow it now.">${bar}<div class="rv-trackw">${part("rv-track", trackHtml(live), 'class="sc-track"')}<input type="range" class="rv-scrub" id="rv-scrub" data-rv="scrub" min="0" max="${L}" step="any" value="${t}" aria-label="the moment of the screen's story: drag to play it back"></div></div>`;
   }
   function writtenWords(v, t) {
     const all = v.rows.filter((r) => r.mark !== "not played").length;
@@ -359,9 +376,6 @@
     if (b.kind === "situation") return testsHead(P) + how + gridChart(P, live) + testLine(b);
     return testsHead(P) + how + screenChart(P, live) + testLine(b);
   }
-  function playedPanel(b) {
-    return `<div id="rv-pbody">${playedBody(b)}</div>`;
-  }
 
   // ------------------------------------------------------------------ read
   function readPanel(b) {
@@ -370,8 +384,8 @@
       ? `<div class="rv-tile"><b class="rv-${esc(t.look)}">${t.look && SHAPE[t.look] ? SHAPE[t.look] + " " : ""}${esc(t.n)}</b><small>${esc(t.label)}</small></div>`
       : `<div class="rv-tile"><b${t.look ? ` class="rv-${esc(t.look)}"` : ""}>${t.look ? esc(signed(t.mean, t.outcome)) : esc(val(t.mean, t.outcome))}</b><small>± ${esc(pm(t.se, t.outcome))} · ${esc(t.label)}</small></div>`).join("");
     const r = T.reading;
-    const reading = r ? `<div class="rv-reading"><span class="k"><span class="badge ${esc(r.level)}">${esc(r.level)}</span> the lead's reading · ${esc(r.date)}</span><p class="rv-clamp">${esc(r.text)}</p><details><summary>more</summary><p>${esc(r.text)}</p></details></div>` : `<p class="empty">${esc(T.no_reading)}</p>`;
-    return `<div class="rv-tiles">${tiles}</div><p><span class="rv-chip big">${esc(T.chip)}</span></p>${reading}<details class="rv-not"><summary>What this does not show</summary><ul>${T.not_shown.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
+    const reading = r ? `<div class="rv-reading"><span class="k"><span class="badge ${esc(r.level)}">${esc(r.level)}</span> the lead's reading · ${esc(r.date)}</span><p class="rv-clamp">${esc(r.text)}</p>${fold("reading", "", "more", `<p>${esc(r.text)}</p>`)}</div>` : `<p class="empty">${esc(T.no_reading)}</p>`;
+    return `<div class="rv-tiles">${tiles}</div><p><span class="rv-chip big">${esc(T.chip)}</span></p>${reading}${fold("not", "rv-not", "What this does not show", `<ul>${T.not_shown.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`)}`;
   }
 
   // ------------------------------------------------------------------ the board
@@ -380,7 +394,7 @@
     const b = board();
     if (!b) return `<section class="panel"><p class="empty">${esc(R().none)}</p></section>`;
     const panels = R().panels.map((p, i) => {
-      const body = p === "built" ? builtPanel(b) : p === "played" ? playedPanel(b) : readPanel(b);
+      const body = p === "built" ? part("rv-bbody", builtPanel(b)) : p === "played" ? part("rv-pbody", playedBody(b)) : readPanel(b);
       return `<section class="panel rv-p${p === S.panel ? " on" : ""}"><h3><button class="rv-ph" data-rv="panel" data-v="${p}"><span class="rv-num-k">${i + 1}</span> ${PANEL_NAMES[p]}</button></h3>${body}</section>`;
     }).join("");
     const where = R().walk.indexOf(b.run);
@@ -431,7 +445,7 @@
   }
   function ruleHtml() {
     if (S.pop !== "rule" || !board() || !board().built.rule) return "";
-    return `<div class="rv-pop" role="dialog" aria-label="the search's rule"><button class="rv-x" data-rv="close" aria-label="close">×</button><h3>The search's rule</h3><ol class="rv-rule">${(board().built.rule_plain || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol><details class="rv-exact"><summary>The record's exact words</summary><p class="sub">${esc(board().built.rule)}</p></details></div>`;
+    return `<div class="rv-pop" role="dialog" aria-label="the search's rule"><button class="rv-x" data-rv="close" aria-label="close">×</button><h3>The search's rule</h3><ol class="rv-rule">${(board().built.rule_plain || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol>${fold("exact", "rv-exact", "The record's exact words", `<p class="sub">${esc(board().built.rule)}</p>`)}</div>`;
   }
   // The road scrolls sideways on a narrow page: the chosen run's mark is brought into view on
   // load and on a jump (beside the lane names, which stay put), and kept where the reader left
@@ -452,13 +466,79 @@
     S.roadX = box.scrollLeft;
     box.addEventListener("scroll", () => { S.roadX = box.scrollLeft; }, { passive: true });
   }
+  const popsHtml = () => aboutHtml() + ruleHtml() + testPop();
+  // What a redraw would lose, carried across it: the folds the reader opened or shut (into
+  // S.open, which the drawing reads), the focus (found again by its tag, first class, id or
+  // data-rv and data-v, or its fold's summary) and, with scrolls, each box that scrolls on its
+  // own. Returns what puts them back once the new drawing is in.
+  const BOXES = [".rv-chartbox", ".rv-chartwrap", ".rv-gridwrap", ".rv-pop"];
+  const quoted = (x) => String(x).replace(/["\\]/g, "\\$&");
+  function focusOf(a) {
+    if (!a || typeof a.getAttribute !== "function") return null;
+    const tag = String(a.tagName || "").toLowerCase(), cls = a.classList && a.classList[0] ? "." + a.classList[0] : "";
+    if (a.id) return `${tag}[id="${quoted(a.id)}"]`;
+    const rv = a.getAttribute("data-rv"), v = a.getAttribute("data-v");
+    if (rv) return `${tag}${cls}[data-rv="${quoted(rv)}"]` + (v == null ? ":not([data-v])" : `[data-v="${quoted(v)}"]`);
+    const d = tag === "summary" ? a.parentElement : null;
+    return d && d.getAttribute("data-fold") ? `details[data-fold="${quoted(d.getAttribute("data-fold"))}"] > summary` : null;
+  }
+  function keep(root, scrolls) {
+    if (!root || typeof root.querySelectorAll !== "function") return () => {};
+    for (const d of root.querySelectorAll("details[data-fold]")) S.open[d.getAttribute("data-fold")] = d.open;
+    const a = document.activeElement, at = a && a !== root && root.contains(a) ? focusOf(a) : null;
+    const was = !scrolls ? [] : BOXES.map((q) => [q, [...root.querySelectorAll(q)].map((e) => [e.scrollTop, e.scrollLeft])]);
+    return () => {
+      for (const [q, xs] of was) root.querySelectorAll(q).forEach((e, i) => { if (xs[i]) { e.scrollTop = xs[i][0]; e.scrollLeft = xs[i][1]; } });
+      const f = at ? root.querySelector(at) : null;
+      if (f && typeof f.focus === "function") f.focus({ preventScroll: true });
+    };
+  }
+  // The whole tab drawn again: on a jump, a panel, a pick, a pop-out, a model built again. The
+  // same run keeps its folds, focus and scrolls; a new run's folds start shut (the road's stays).
   function draw() {
     if (!S.el) return;
-    const keep = window.scrollY;
-    S.el.innerHTML = road() + `<div id="rv-board">${boardHtml()}</div>` + aboutHtml() + ruleHtml() + testPop();
-    S.tk = "";
+    const same = S.drawnRun === S.run, y = window.scrollY, back = keep(S.el, same);
+    if (!same) S.open = { stands: !!S.open.stands };
+    S.parts = {};
+    S.el.innerHTML = road() + `<div id="rv-board">${boardHtml()}</div>` + part("rv-pops", popsHtml());
+    S.drawnRun = S.run;
+    S.tk = tkey(view());
     placeRoad();
-    window.scrollTo(0, keep);
+    back();
+    fills(view());
+    window.scrollTo(0, y);
+  }
+  // One part drawn again, and only when its drawing changed: an unchanged part keeps its nodes,
+  // so a hover, the focus and a scroll in it stay. False when the part is not on the page.
+  function swap(id, html) {
+    if (S.parts[id] === html) return true;
+    const e = S.el && typeof S.el.querySelector === "function" ? S.el.querySelector(`[id="${id}"]`) : null;
+    if (!e) return false;
+    const back = keep(e, true);
+    e.innerHTML = html;
+    S.parts[id] = html;
+    back();
+    return true;
+  }
+  // A poll (the screen's view read again) changes only what the view feeds: the strip's track
+  // and words, the test the board is on, the played body and an open test's pop-out. The road,
+  // the Read panel and every unchanged part stay as the reader left them. A page with no strip
+  // yet (the view's first answer), or a root that cannot be searched, is drawn whole.
+  function refresh() {
+    const b = board(), v = view();
+    if (!S.el || !b) return;
+    const ok = typeof S.el.querySelector === "function" && (!v || b.kind === "tune" || S.el.querySelector('[id="rv-track"]'));
+    if (!ok) { draw(); return; }
+    if (v && b.kind !== "tune") {
+      swap("rv-track", trackHtml(v));
+      const sc = S.el.querySelector('[id="rv-scrub"]');
+      if (sc) sc.max = String(Math.max(v.story.length || 0, 1));
+    }
+    swap("rv-bbody", builtPanel(b));
+    swap("rv-pbody", playedBody(b));
+    swap("rv-pops", popsHtml());
+    S.tk = tkey(v);
+    drawT();
   }
 
   function drawT() {
@@ -472,9 +552,16 @@
     set("rv-written", (e) => { e.textContent = writtenWords(v, t); });
     set("rv-play", (e) => { e.textContent = S.playing ? "Pause" : "Play"; });
     set("rv-now", (e) => { e.className = "btn ghost" + (S.t == null ? " on" : ""); });
-    const ip = ipKey(v), sh = ip ? shareAt(v, ip) : null;
-    const key = v.rows.map((r) => (rowAt(v, r.key, t) || "-")[0]).join("") + "|" + (isNum(sh) ? Math.floor(20 * sh) : "");
-    if (key !== S.tk) { S.tk = key; set("rv-pbody", (e) => { e.innerHTML = playedBody(b); }); }
+    const key = tkey(v);
+    if (key !== S.tk) { S.tk = key; swap("rv-bbody", builtPanel(b)); swap("rv-pbody", playedBody(b)); swap("rv-pops", popsHtml()); }
+    fills(v);
+  }
+  // What the board shows of the story at the playhead: each row's state, the pair in play, and
+  // whether its share is known (the share itself moves the fill in place).
+  function tkey(v) {
+    if (!v) return "";
+    const t = tNow(v), ip = ipKey(v);
+    return v.rows.map((r) => (rowAt(v, r.key, t) || "-")[0]).join("") + "|" + (ip || "") + "|" + (ip && isNum(shareAt(v, ip)) ? 1 : 0);
   }
   function tick(ts) {
     const v = view();
@@ -505,23 +592,40 @@
     clearInterval(S.poll); S.poll = 0;
     if (!b || b.kind === "tune" || !(b.state === "in play" || b.state === "paused")) return null;
     const get = () => fetch("/api/screen/" + encodeURIComponent(b.folder), { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null)).then((v) => { if (v) { S.views[b.folder] = v; if (board() && board().folder === b.folder) { if (S.t == null) draw(); else drawT(); } } }).catch(() => null);
+      .then((r) => (r.ok ? r.json() : null)).then((v) => { if (v) { S.views[b.folder] = v; if (board() && board().folder === b.folder) refresh(); } }).catch(() => null);
     S.poll = setInterval(() => { if (document.visibilityState === "visible") get(); }, POLL * 1000);
     return get();
   }
 
   // ------------------------------------------------------------------ the tab
   function page(M) { S.M = M; return `<div id="runs-view" class="rv"></div>`; }
+  // A model with no road, or a road with no run, says so (and draws the road when it has one).
+  function empty(el, M) {
+    clearInterval(S.poll); S.poll = 0;
+    el.innerHTML = (M.road ? road() : "") + `<section class="panel"><p class="empty">${esc(M.road ? M.road.none : "No road in this model.")}</p></section>`;
+    return null;
+  }
   function mount(el, M) {
     S.M = M; S.el = el;
-    if (!M.road || !Object.keys(M.road.boards).length) { el.innerHTML = road() + `<section class="panel"><p class="empty">${esc(M.road ? M.road.none : "No road in this model.")}</p></section>`; return null; }
+    // A fold the reader opens or shuts is kept by name, for the next drawing.
+    if (typeof el.addEventListener === "function") el.addEventListener("toggle", (e) => { const d = e.target; if (d && typeof d.getAttribute === "function" && d.getAttribute("data-fold")) S.open[d.getAttribute("data-fold")] = d.open; }, true);
+    if (!M.road || !Object.keys(M.road.boards || {}).length) return empty(el, M);
+    readHash(); writeHash(); draw();
+    return fetchLive();
+  }
+  // The model built again (about once a minute, when a record changed): the tab is drawn again
+  // in place, keeping the run, the panel, the folds, the focus and the scrolls.
+  function renew(M) {
+    S.M = M;
+    if (!S.el) return null;
+    if (!M.road || !Object.keys(M.road.boards || {}).length) return empty(S.el, M);
     readHash(); writeHash(); draw();
     return fetchLive();
   }
   function go(run) { if (!R().boards[run]) return; play(false); S.t = null; S.run = run; S.pick = null; S.pop = null; writeHash(); draw(); fetchLive(); }
   function act(what, v) {
     if (what === "run") go(v);
-    else if (what === "step") { const w = R().walk, i = w.indexOf(S.run) + Number(v); if (i >= 0 && i < w.length) go(w[i]); }
+    else if (what === "step") { const w = R().walk, i = w.indexOf(S.run) + Number(v); if (i >= 0 && i < w.length && i !== w.indexOf(S.run)) { go(w[i]); return true; } return false; }
     else if (what === "panel") { if (S.panel !== v) { S.panel = v; writeHash(); draw(); } }
     else if (what === "row") { if (S.pick === v && S.pop === "test") S.pop = null; else { S.pick = v; S.pop = "test"; } draw(); }
     else if (what === "play") play(!S.playing);
@@ -530,23 +634,26 @@
     else if (what === "scrub") { const w = view(), x = Number(v); if (w && v != null && v !== "" && isFinite(x)) { play(false); S.t = Math.max(0, Math.min(w.story.length, x)); drawT(); } }
     else if (what === "about") { S.about = !S.about; draw(); }
     else if (what === "rule") { S.pop = "rule"; draw(); }
-    else if (what === "close") { S.pop = null; S.about = false; draw(); }
+    else if (what === "close") { if (!S.pop && !S.about) return false; S.pop = null; S.about = false; draw(); }
+    return true;
   }
   // Left and right: the runs along the road. Up and down, or 1, 2, 3: the panels. Escape: a pop-out.
+  // True only when it did something; never with a modifier held (the browser's own shortcuts,
+  // such as Alt+Left for back) nor in a field.
   function key(e) {
-    if (!S.el || !S.M || !S.M.road) return false;
+    if (!S.el || !S.M || !S.M.road || !S.run) return false;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
     const t = e.target && e.target.tagName;
     if (t === "INPUT" || t === "SELECT" || t === "TEXTAREA") return false;
     const P = R().panels, i = P.indexOf(S.panel);
-    if (e.key === "ArrowLeft") act("step", -1);
-    else if (e.key === "ArrowRight") act("step", 1);
-    else if (e.key === "ArrowUp" && i > 0) act("panel", P[i - 1]);
-    else if (e.key === "ArrowDown" && i < P.length - 1) act("panel", P[i + 1]);
-    else if (["1", "2", "3"].includes(e.key)) act("panel", P[Number(e.key) - 1]);
-    else if (e.key === "Escape") act("close");
-    else return false;
-    return true;
+    if (e.key === "ArrowLeft") return act("step", -1);
+    if (e.key === "ArrowRight") return act("step", 1);
+    if (e.key === "ArrowUp" && i > 0) return act("panel", P[i - 1]);
+    if (e.key === "ArrowDown" && i < P.length - 1) return act("panel", P[i + 1]);
+    if (["1", "2", "3"].includes(e.key) && P[Number(e.key) - 1]) return act("panel", P[Number(e.key) - 1]);
+    if (e.key === "Escape") return act("close");
+    return false;
   }
   function stop() { play(false); clearInterval(S.poll); S.poll = 0; S.el = null; }
-  window.RunsView = { page, mount, act, key, stop, state: () => ({ run: S.run, panel: S.panel, pick: S.pick, pop: S.pop, about: S.about, polling: !!S.poll, t: S.t, playing: S.playing, speed: S.speed }) };
+  window.RunsView = { page, mount, renew, act, key, stop, state: () => ({ run: S.run, panel: S.panel, pick: S.pick, pop: S.pop, about: S.about, polling: !!S.poll, t: S.t, playing: S.playing, speed: S.speed }) };
 })();

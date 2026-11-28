@@ -17,11 +17,12 @@ from pathlib import Path
 import pytest
 
 from pickandroll.sim import screen as sc
+from pickandroll.sim import tune as tn
 from pickandroll.sim.lab import model as md
 from pickandroll.sim.lab import road
 from pickandroll.sim.lab import server as sv
-from tests.sim.test_lab import ONE_WIN, built, row, screen, tune
-from tests.sim.test_lab_results import made_screen
+from tests.sim.test_lab import EACH, ENGINE, ONE_WIN, built, on_version, row, screen, tune
+from tests.sim.test_lab_results import _second_lever, made_screen
 
 STATIC = Path(md.__file__).with_name("static")
 
@@ -40,6 +41,9 @@ def test_every_knob_has_one_plain_line():
         assert lv["words"] != plain, name  # the code's words stay, for the hover
     assert md.lever_plain("daily_cap") == md.LEVERS["daily_cap"]["plain"]
     assert md.lever_plain("no-such-knob") is None
+    # Each line says who acts: these two once had no subject (the lead's review of 409e2dd).
+    for name in ("min_gain", "weeks_ahead"):
+        assert "the seat" in md.LEVERS[name]["plain"], name
 
 
 def test_a_screen_s_board_numbers_each_test_and_says_it_moved_one_knob_alone():
@@ -61,7 +65,10 @@ def test_a_screen_s_board_numbers_each_test_and_says_it_moved_one_knob_alone():
     assert up["plain"] == md.LEVERS["pool"]["plain"] and up["code"] == md.LEVERS["pool"]["words"]
     eng = P["engine"]
     assert eng["label"] == road.ENGINE_LABEL and eng["plain"] == road.ENGINE_PLAIN
-    assert eng["alone"].startswith("Test 10: live's update taken whole, on against off")
+    assert eng["alone"] == (
+        "Test 10: live's update taken whole, on against off (all its settings together). Same 8 "
+        "seasons played with and without it."
+    )
     # A row with no number says what its state means, in plain words.
     never = next(x for x in order if x["key"] == "never")
     assert (never["state"], never["means"]) == ("not played", road.STATE_MEANS["not played"])
@@ -239,8 +246,9 @@ def put(root: Path, kind: str, s: dict) -> None:
 
 def made_root(root: Path) -> Path:
     """A data root of made-up records (a fresh screen with every kind of row; a situation
-    screen in play, its piece open and tests left; a tune) and made-up notes: the road's
-    stations, the stands and a long reading of the lead's. Returns the notes' path."""
+    screen in play, its piece open and tests left; a tune; a tune stopped between pieces) and
+    made-up notes: the road's stations, the stands, a long reading of the lead's and a short
+    one. Returns the notes' path."""
     fresh = made_screen("s-fresh")
     fresh["pairs"]["up-a.json"]["by_path"] = seasons_of([6.0, 4.0, 5.0, 7.0])
     put(root, "screens", fresh)
@@ -264,6 +272,9 @@ def made_root(root: Path) -> Path:
     side["prior"]["b"] |= {f"days_{w}": {"mean": 30.0} for w in ("run_in", "bracket")}
     put(root, "screens", sit)
     put(root, "tunes", tune("t-made", ONE_WIN))
+    paused = _second_lever(tune("t-paused", ONE_WIN))
+    paused["record"]["left"] = {"next": "p1-min_gain-up", "stopped": "the piece's minutes ran out"}
+    put(root, "tunes", paused)
     notes = root / "notes.json"
     long = "A reading of the lead's, long enough to need its fold: " + "it says more. " * 12
     notes.write_text(
@@ -277,7 +288,9 @@ def made_root(root: Path) -> Path:
                 ],
                 "stands": {"date": "2026-01-03", "lines": ["the lead's first line", "a second"]},
                 "assessments": [
-                    {"date": "2026-01-03", "level": "ok", "text": long, "run": "s-fresh"}
+                    {"date": "2026-01-03", "level": "ok", "text": long, "run": "s-fresh"},
+                    {"date": "2026-01-03", "level": "watch", "text": "A short reading.",
+                     "run": "s-sit"},
                 ],
             }
         )
@@ -285,24 +298,30 @@ def made_root(root: Path) -> Path:
     return notes
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_tab_keeps_its_words_budget_and_shows_no_shorthand(tmp_path):
+def harness(tmp_path: Path, *more: str) -> tuple[dict, dict]:
+    """The made-up root's model and the situation screen's live view, through the node harness
+    (``more``: its mode)."""
     notes = made_root(tmp_path / "data")
     lab = sv.Lab(tmp_path / "data", notes=notes, now=lambda: datetime(2026, 1, 3, 11, tzinfo=UTC))
     m = lab.model()
-    assert set(m["road"]["boards"]) == {"s-fresh", "s-sit", "t-made"}
     code, view = lab.screen("s-sit")
     assert code == 200 and view["state"]["state"] == "in play"
     (tmp_path / "model.json").write_text(json.dumps(m, default=str))
     (tmp_path / "views.json").write_text(json.dumps({"s-sit": view}, default=str))
     got = subprocess.run(
         ["node", str(Path(__file__).with_name("lab_runs_harness.js")), str(STATIC / "runs.js"),
-         str(tmp_path / "model.json"), str(tmp_path / "views.json")],
+         str(tmp_path / "model.json"), str(tmp_path / "views.json"), *more],
         capture_output=True, text=True, timeout=120, check=True,
     )  # fmt: skip
-    out = json.loads(got.stdout)
+    return m, json.loads(got.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_tab_keeps_its_words_budget_and_shows_no_shorthand(tmp_path):
+    m, out = harness(tmp_path)
+    assert set(m["road"]["boards"]) == {"s-fresh", "s-sit", "t-made", "t-paused"}
     assert out["problems"] == []
-    assert len(out["pages"]) == 9 and set(out["pops"]) >= {
+    assert len(out["pages"]) == 12 and set(out["pops"]) >= {
         "s-fresh/test",
         "s-sit/test",
         "t-made/rule",
@@ -340,3 +359,295 @@ def test_the_budget_s_reader_skips_hovers_and_folds():
     assert blocks_of(html, folds=False) == [
         "seen bold", "mark", "more", "folded", "clamped", "popped", "tail",
     ]  # fmt: skip
+
+
+# --------------------------------------------------------------------------- the road
+def screened(name: str, rules: dict, started: str, **kw) -> dict:
+    """A finished fresh screen of two rows, started at ``started`` (an hour's piece)."""
+    measure = "matchup_wins" if rules is ONE_WIN else "category_wins"
+    rows = [
+        row("up", "pool", 1.2, 0.5, values=(10, 20), measure=measure),
+        row("down", "min_gain", -0.9, 0.4, measure=measure),
+    ]
+    end = started.replace("T10:", "T11:")
+    return screen(name, rules, rows, started=started, finished=end, measure=measure, **kw)
+
+
+def marks_at(m: dict, station: str, ruleset: str) -> list[dict]:
+    return [x for x in m["road"]["marks"] if (x["station"], x["ruleset"]) == (station, ruleset)]
+
+
+def test_the_road_s_stations_lanes_marks_walk_and_first():
+    one = screened("s-one-a", ONE_WIN, "2026-01-02T10:00:00+00:00")
+    two = screened("s-one-b", ONE_WIN, "2026-01-04T10:00:00+00:00")
+    each = screened("s-each", EACH, "2026-01-01T10:00:00+00:00")
+    m = built([two, each, one], [tune("t-one", ONE_WIN)])
+    R = m["road"]
+    # The stations in the programme's order; "first" left out with no run on it.
+    assert [s["key"] for s in R["stations"]] == [k for k, _ in md.ROAD_STATIONS if k != "first"]
+    assert [s["label"] for s in R["stations"]] == [v for k, v in md.ROAD_STATIONS if k != "first"]
+    # A lane a listed ruleset, in the model's order (here by first run: the EACH one first).
+    lanes = [{"ruleset": r["key"], "name": r["name"], "tone": r["tone"]} for r in m["rulesets"]]
+    assert R["lanes"] == lanes and len(lanes) == 2
+    one_rs, each_rs = (
+        m["road"]["boards"]["s-one-a"]["ruleset"],
+        m["road"]["boards"]["s-each"]["ruleset"],
+    )
+    assert [x["ruleset"] for x in lanes] == [each_rs, one_rs]
+    # Each run a mark on its station with its state, and its board.
+    (t,) = marks_at(m, "tunes", one_rs)
+    assert (t["run"], t["state"], t["state_words"], t["kind"]) == (
+        "t-one",
+        "played",
+        "played",
+        "tune",
+    )
+    assert [x["run"] for x in marks_at(m, "fresh", one_rs)] == ["s-one-a", "s-one-b"]
+    # An empty mark where a ruleset has no run, later with no queue item naming its station.
+    for station in ("tunes", "situation", "dynamic", "exact", "many"):
+        (e,) = marks_at(m, station, each_rs)
+        assert (e["run"], e["kind"], e["headline"], e["folded"]) == (None, None, None, False)
+        assert (e["state"], e["state_words"]) == (road.LATER, road.MARK_WORDS[road.LATER])
+    assert not [x for x in R["marks"] if x["station"] == "engine"]  # the line, not a mark
+    # The walk: by station, then lane, then start; the tab opens on the newest played.
+    assert R["walk"] == ["s-each", "s-one-a", "s-one-b", "t-one"]
+    assert R["first"] == "s-one-b"
+    # The line the road crosses: the capability log's mark that took in live's update.
+    # The notes may order the lanes: the walk follows them within a station.
+    order = {one_rs: {"name": "One", "order": 1, "flags": []},
+             each_rs: {"name": "Each", "order": 2, "flags": []}}  # fmt: skip
+    n = built([two, each, one], [tune("t-one", ONE_WIN)], notes=md.notes_of({"rulesets": order}))
+    assert [x["ruleset"] for x in n["road"]["lanes"]] == [one_rs, each_rs]
+    assert n["road"]["walk"] == ["s-one-a", "s-one-b", "s-each", "t-one"]
+    (mark,) = [c for c in md.cap.LOG if c.id == md.ENGINE_MARK]
+    assert R["line"] == {
+        "id": md.ENGINE_MARK, "title": mark.title, "date": mark.date,
+        "takes_in": list(mark.takes_in),
+    }  # fmt: skip
+
+
+def test_the_road_opens_on_the_run_in_play_else_the_paused_else_the_newest():
+    played = screened("s-played", ONE_WIN, "2026-01-09T10:00:00+00:00")
+    paused = screened("s-paused", ONE_WIN, "2026-01-02T10:00:00+00:00", left=["down"])
+    live = screened("s-live", ONE_WIN, "2026-01-01T10:00:00+00:00", left=["down"])
+    live["record"]["timing"]["pieces"][0]["finished_at"] = None
+    assert built([played, paused, live])["road"]["first"] == "s-live"
+    assert built([played, paused])["road"]["first"] == "s-paused"
+    assert built([played])["road"]["first"] == "s-played"
+    states = {x["run"]: x["state"] for x in built([played, paused, live])["road"]["marks"]}
+    assert (states["s-live"], states["s-paused"]) == (road.IN_PLAY, road.PAUSED)
+
+
+def test_a_dimmed_mark_keeps_its_pill_solid():
+    # The lane's line runs behind the marks: a dimmed mark fades its shape and words, never
+    # the pill itself (the lead's review of 409e2dd).
+    css = (STATIC / "app.css").read_text()
+    rules = re.findall(r"([^{}]*\.rv-mark\.folded[^{}]*)\{([^}]*)\}", css)
+    assert rules and all("opacity" not in body or ">" in sel for sel, body in rules), rules
+
+
+def test_the_road_draws_first_screens_only_when_a_run_stands_there():
+    old = on_version(screened("s-old", ONE_WIN, "2026-01-02T10:00:00+00:00"), 21)
+    m = built([old], notes=md.notes_of({"engine": ENGINE[3:]}))
+    assert m["road"]["stations"][0] == {"key": "first", "label": "First screens"}
+    (x,) = [x for x in m["road"]["marks"] if x["run"] == "s-old"]
+    assert (x["station"], x["folded"]) == ("first", True)
+
+
+@pytest.mark.parametrize("state", list(road.FROM_QUEUE))
+def test_a_queue_item_s_station_gives_an_empty_mark_its_state(state):
+    item = {"title": "t", "what": "w", "state": state, "station": "tunes"}
+    other = {"title": "t2", "what": "w", "state": "word"}  # names no station: no mark's
+    m = built([screened("s-one", ONE_WIN, "2026-01-02T10:00:00+00:00")],
+              notes=md.notes_of({"queue": [item, other]}))  # fmt: skip
+    rs = m["road"]["boards"]["s-one"]["ruleset"]
+    (e,) = marks_at(m, "tunes", rs)
+    assert (e["run"], e["state"]) == (None, road.FROM_QUEUE[state])
+    assert e["state_words"] == road.MARK_WORDS[road.FROM_QUEUE[state]]
+    (d,) = marks_at(m, "dynamic", rs)
+    assert d["state"] == road.LATER
+    assert road.FROM_QUEUE == {
+        "word": road.WORD, "running": road.NEXT, "later": road.LATER, "planned": road.LATER,
+        "done": road.NONE,
+    }  # fmt: skip
+
+
+def test_the_road_has_no_line_when_the_log_has_no_engine_mark(monkeypatch):
+    monkeypatch.setattr(md.cap, "LOG", tuple(c for c in md.cap.LOG if c.id != md.ENGINE_MARK))
+    m = built([screened("s-one", ONE_WIN, "2026-01-02T10:00:00+00:00")])
+    assert m["road"]["line"] is None
+
+
+def split(key: str, mean: float | None, **kw) -> dict:
+    axis, where = key.split("@", 1)[1].split("-", 1)[0].split(".")
+    r = row(key, f"daily_cap@{axis}", mean, values=(2, 3), **kw)
+    r["override"] = f"daily_cap@{axis}.{where}"
+    return r
+
+
+def test_station_of_each_kind_of_run():
+    sc_ = {"kind": "screen"}
+    surrogate = [{"lever": "pool", "key": "up", "tier": "surrogate", "played": True}]
+    exact = [{"lever": "pool", "key": "up", "tier": "exact", "played": True}]
+    both = exact + [{"lever": "min_gain", "key": "dn", "tier": "surrogate", "played": True}]
+    unplayed = exact + [{"lever": "min_gain", "key": "dn", "tier": "surrogate", "played": False}]
+    sit = [{"lever": "daily_cap@phase", "key": "daily_cap@phase.opening-plus", "tier": "exact",
+            "played": True}]  # fmt: skip
+    assert road.station_of(sc_ | {"rows": surrogate}, {"folded": False}) == "fresh"
+    assert road.station_of(sc_ | {"rows": surrogate}, {"folded": True}) == "first"
+    assert road.station_of(sc_ | {"rows": exact}, {"folded": False}) == "exact"
+    assert road.station_of(sc_ | {"rows": exact}, {"folded": True}) == "exact"
+    assert road.station_of(sc_ | {"rows": both}, {"folded": False}) == "fresh"
+    assert road.station_of(sc_ | {"rows": unplayed}, {"folded": False}) == "exact"
+    # A split row puts a screen on the situation station, before any other rule.
+    assert road.station_of(sc_ | {"rows": sit}, {"folded": True}) == "situation"
+    # A lever that is not a split (no situation after its axis) is not one.
+    odd = [{"lever": "daily_cap@nowhere", "key": "daily_cap@nowhere.x-plus", "played": True}]
+    assert road.station_of(sc_ | {"rows": odd}, {"folded": False}) == "fresh"
+    tune_ = {"kind": "tune"}
+    static = {"steps": [{"stage": "static"}], "order": [{"lever": "pool"}]}
+    assert road.station_of(tune_ | {"record": static}, {}) == "tunes"
+    dyn = {"steps": [{"stage": tn.DYNAMIC_STAGE}], "order": [{"lever": "pool"}]}
+    assert road.station_of(tune_ | {"record": dyn}, {}) == "dynamic"
+    named = {"steps": [], "order": [{"lever": "daily_cap@phase"}]}
+    assert road.station_of(tune_ | {"record": named}, {}) == "dynamic"
+    assert road.station_of(tune_ | {"record": None}, {}) == "tunes"
+
+
+def test_a_situation_line_sits_beside_its_ruleset_s_newest_fresh_screen():
+    older = screen(
+        "s-fresh-old",
+        ONE_WIN,
+        [row("daily_cap-plus", "daily_cap", 0.2, values=(2, 3))],
+        started="2026-01-01T10:00:00+00:00",
+        finished="2026-01-01T11:00:00+00:00",
+    )
+    newer = screen(
+        "s-fresh-new",
+        ONE_WIN,
+        [row("daily_cap-plus", "daily_cap", 4.0, values=(2, 3))],
+        started="2026-01-02T10:00:00+00:00",
+        finished="2026-01-02T11:00:00+00:00",
+    )
+    sit = screen(
+        "s-sit",
+        ONE_WIN,
+        [split("daily_cap@phase.opening-plus", 0.4), split("daily_cap@standing.line-plus", -0.3)],
+        started="2026-01-03T10:00:00+00:00",
+        finished="2026-01-03T11:00:00+00:00",
+    )
+    alone = screen("s-sit-each", EACH, [split("daily_cap@phase.opening-plus", 0.4,
+                                              measure="category_wins")],
+                   started="2026-01-03T12:00:00+00:00", finished="2026-01-03T13:00:00+00:00",
+                   measure="category_wins")  # fmt: skip
+    m = built([newer, sit, older, alone])
+    B = m["road"]["boards"]
+    P = B["s-sit"]["played"]
+    assert B["s-sit"]["station"] == "situation" and B["s-sit"]["kind"] == "situation"
+    (line,) = P["lines"]
+    # The static reference is the same step's row in the newest fresh screen of the ruleset.
+    assert P["static_from"] == "s-fresh-new"
+    assert line["static"]["key"] == "daily_cap-plus" and line["static"]["mean"] == 4.0
+    # The one axis takes the reference in: its reach (4.0 and its SE) is the widest.
+    assert P["domain"] == 4.0 + 0.5
+    # The columns: the situations the screen split, the phases first.
+    assert [(c["axis"], c["situation"]) for c in P["columns"]] == [
+        ("phase", "opening"), ("standing", "line"),
+    ]  # fmt: skip
+    assert set(line["cells"]) == {"phase.opening", "standing.line"}
+    # A ruleset with no fresh screen of its own has no reference (never another ruleset's).
+    Q = B["s-sit-each"]["played"]
+    assert Q["static_from"] is None and all(ln["static"] is None for ln in Q["lines"])
+    assert Q["domain"] == 0.4 + 0.5
+
+
+def test_a_tune_stopped_between_pieces_on_the_road_and_its_board():
+    t = _second_lever(tune("t-paused", ONE_WIN))
+    t["record"]["left"] = {"next": "p1-min_gain-up", "stopped": "the piece's minutes ran out"}
+    m = built([screened("s-one", ONE_WIN, "2026-01-09T10:00:00+00:00")], [t])
+    R = m["road"]
+    (x,) = [x for x in R["marks"] if x["run"] == "t-paused"]
+    assert (x["station"], x["state"], x["state_words"]) == ("tunes", road.PAUSED,
+                                                            "paused between pieces")  # fmt: skip
+    assert x["headline"]["done"] == 1 and x["headline"]["listed"] == 2
+    # Paused comes before a newer run that is played.
+    assert R["first"] == "t-paused"
+    b = R["boards"]["t-paused"]
+    assert (b["kind"], b["state"], b["state_words"]) == (
+        "tune",
+        road.PAUSED,
+        "paused between pieces",
+    )
+    assert b["next"].startswith("Searching: 1 of 2 levers searched")
+    B = b["built"]
+    assert B["levers"] == ["Candidate pool size", "Minimum gain for a move"]
+    assert B["rule_plain"] == list(road.RULE_PLAIN) and B["rule"] == tn.SEARCH_RULE
+    assert B["takes"] == road.TAKES and B["test"] is not None
+    done, now = b["played"]["ladders"]
+    assert done["searched"] and not now["searched"] and now["rungs"] == []
+    assert any(r["taken"] for r in done["rungs"])
+    # The test is not played: no tile, its status instead.
+    assert not b["played"]["test"]["played"] and b["read"]["tiles"] == []
+    assert b["played"]["test"]["status"] and b["played"]["test"]["verdict"] is None
+
+
+# --------------------------------------------------------------------------- the jumping
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_keys_the_hash_a_poll_and_a_model_with_no_road(tmp_path):
+    m, out = harness(tmp_path, "jumps")
+    assert out["problems"] == []
+    R = m["road"]
+    W = R["walk"]
+    assert W == ["s-fresh", "t-made", "t-paused", "s-sit"] and R["first"] == "s-sit"
+    st = {s["name"]: s for s in out["jumps"]}
+    # With no run named the tab opens on the run in play; a hash opens on its run and panel.
+    assert (st["no run named"]["run"], st["no run named"]["panel"]) == ("s-sit", "played")
+    assert (st["a hash"]["run"], st["a hash"]["panel"]) == ("s-fresh", "built")
+    # Left and right along the walk, stopping at its ends (where the key is the browser's).
+    assert (st["left at the start"]["did"], st["left at the start"]["run"]) == (False, "s-fresh")
+    assert [st[f"right {i}"]["run"] for i in range(1, len(W))] == W[1:]
+    assert all(st[f"right {i}"]["did"] for i in range(1, len(W)))
+    assert st[f"right {len(W) - 1}"]["hash"] == f"#runs/{W[-1]}/built"
+    assert (st["right at the end"]["did"], st["right at the end"]["run"]) == (False, W[-1])
+    assert (st["left"]["did"], st["left"]["run"]) == (True, W[-2])
+    # Nothing with a modifier held, nor from a field.
+    for k in ("altKey", "ctrlKey", "metaKey", "shiftKey"):
+        assert (st[f"left with {k}"]["did"], st[f"left with {k}"]["run"]) == (False, W[-2]), k
+    assert (st["left from a field"]["did"], st["left from a field"]["run"]) == (False, W[-2])
+    # Up and down, and 1, 2, 3: the panels.
+    panels = [(st[n]["did"], st[n]["panel"]) for n in ("down", "down again", "down at the last",
+                                                       "up", "1", "3", "2")]  # fmt: skip
+    assert panels == [(True, "played"), (True, "read"), (False, "read"), (True, "played"),
+                      (True, "built"), (True, "read"), (True, "played")]  # fmt: skip
+    # Escape closes a pop-out, and answers only when it closed one.
+    assert st["escape, nothing open"]["did"] is False
+    assert (st["escape, the i open"]["did"], st["escape, the i open"]["about"]) == (True, False)
+    assert st["a test picked"]["pop"] == "test"
+    assert (st["escape, a test open"]["did"], st["escape, a test open"]["pop"]) == (True, None)
+    # A hash to a run and a panel; an unknown run falls back to the first; no run named keeps
+    # the one in view.
+    assert (st["a hash to a run and panel"]["run"], st["a hash to a run and panel"]["panel"]) == (
+        W[1], "read")  # fmt: skip
+    assert (st["an unknown run"]["run"], st["an unknown run"]["panel"]) == ("s-sit", "played")
+    assert st["an unknown run"]["hash"] == "#runs/s-sit/played"
+    assert st["no run named again"]["run"] == W[-1]
+    # A poll while following live redraws only what the view feeds: the folds the reader
+    # opened stay open, the road and the Read panel are not drawn again.
+    f = out["folds"]
+    assert f["live"] == "s-sit"
+    assert f["poll"] == {"polls": 1, "root_drawn": 0, "track_drawn": True, "reading": True,
+                         "not": True, "stands": True}  # fmt: skip
+    # A redraw, a model built again: still open. Shut by the reader: drawn shut. A jump to
+    # another run: its folds start shut, the road's stays open.
+    assert f["redraw"] == {"root_drawn": True, "reading": True, "not": True, "stands": True}
+    assert f["renew"] == {"reading": True, "not": True, "stands": True, "run": "s-sit",
+                          "panel": "played"}  # fmt: skip
+    assert f["shut"] == {"not": False, "drawn": True}
+    assert (f["jump"]["not"], f["jump"]["stands"], f["jump"]["reading"]) == (False, True, False)
+    # A model with no road says so; a road with no run draws the road and says so; no key acts.
+    nr = out["no_road"]
+    assert "error" not in nr["no road"] and "No road in this model." in nr["no road"]["html"]
+    assert (nr["no road"]["key"], nr["no road"]["escape"]) == (False, False)
+    assert "error" not in nr["no run"] and road.KNOB_LINE in unescape(nr["no run"]["html"])
+    assert unescape(R["none"]) in unescape(nr["no run"]["html"])
+    assert (nr["no run"]["key"], nr["no run"]["escape"]) == (False, False)

@@ -3640,6 +3640,14 @@ the capability log. For a screen in play or paused between pieces it also asks
 `/api/screen/<folder>` (the Screen tab's view) every fifteen seconds while the tab is visible.
 Every figure is a record's; the page types none.
 
+A poll draws again only what the view feeds (the track and its words, the test in view, the
+Played panel and an open test's pop-out), and each only when its drawing changed; the bar of the
+pair in play fills in place. So the road, the Read panel, the folds the reader opened, a hover,
+the focus and a box's scroll stay as the reader left them. A model built again (read about once
+a minute) redraws the tab in place and keeps the same; any whole redraw (a jump, a panel, a
+pick) keeps the folds, the focus and the scrolls of the run in view, and a new run's folds
+start shut but for "where it stands".
+
 - **At the top**: one line on what a knob is (`road.KNOB_LINE`), then the lead's "where it
   stands" as one line that opens to the rest.
 - **The road**: the stations left to right in the order of work (`model.ROAD_STATIONS`), a lane
@@ -3652,13 +3660,17 @@ Every figure is a record's; the page types none.
   stage or a split knob is the dynamic stage, any other a short tune. A station with no run for
   a lane takes the notes' queue item that names it, else "later". The capability that took in
   live's update is the dashed line the road crosses, and a run of an engine live has left is
-  dimmed. The road scrolls sideways on a narrow page, its lane names kept in view: on load and
+  dimmed (its shape and words fade; the pill stays solid over the lane's line). The road scrolls sideways on a narrow page, its lane names kept in view: on load and
   on a jump it brings the chosen run's mark into view, and otherwise stays where the reader left
   it.
 - **A board**: one run in three panels, Built, Played and Read, the one in focus wider. Left
   and right walk the runs along the road (by station, then lane, then day), up and down (or 1, 2,
   3) the panels, Escape closes a pop-out, and every point has a hash (`#runs/<run>/<panel>`).
-  With none given the tab opens on the run in play, else the one paused, else the newest.
+  A key with Alt, Ctrl, Cmd or Shift held, a key in a field, a step past either end of the
+  walk and an Escape with nothing open are left to the browser. A hash that names no run keeps
+  the run in view; with none in view, or for a run not on the road, the tab opens on the run in
+  play, else the one paused, else the newest. A model with no road, or a road with no run, says
+  so.
   - **Built**: "This test": the test in view (the one picked, else the one in play, else the
     knob row with the largest change), the knob's label and its plain line, today's value and
     the test's, the situation it is changed in, and that nothing else changed; the knobs on the
@@ -3695,7 +3707,9 @@ Every figure is a record's; the page types none.
   scroll sideways in their own boxes, the panels stack, the transport wraps and a pop-out fills
   the screen.
 
-The Results and Screen tabs stay as they were. The lab's version is 4 since this PR.
+The Results and Screen tabs stay as they were. The lab's version is 4 since this PR (the
+model's `road`, a lever's plain line, a screen row's `override`, and a queue item's optional
+`station`).
 
 **The Results tab** (PR results tab) says what each run found, in plain words, for a reader who
 has never seen the simulator: one card a screen or tune under the data root, newest first (a

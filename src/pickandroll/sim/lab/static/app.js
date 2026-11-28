@@ -449,6 +449,9 @@
         if (!first && pageKey() === "season" && window.SeasonView) { header(); window.SeasonView.list(M); return; }
         // On the Screen tab likewise: the picker's lines change; the screen's own poll moves it.
         if (!first && pageKey() === "screen" && window.ScreenView) { header(); window.ScreenView.list(M); return; }
+        // On the Runs tab the tab draws itself again in place, keeping the reader's folds,
+        // focus and scrolls.
+        if (!first && pageKey() === "runs" && window.RunsView && window.RunsView.renew) { header(); window.RunsView.renew(M); return; }
         render(!first);
       })
       .catch((e) => {
