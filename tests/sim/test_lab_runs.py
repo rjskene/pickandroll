@@ -309,14 +309,20 @@ def made_root(root: Path) -> Path:
     return notes
 
 
-def harness(tmp_path: Path, *more: str) -> tuple[dict, dict]:
-    """The made-up root's model and the situation screen's live view, through the node harness
-    (``more``: its mode)."""
+def made_lab(tmp_path: Path) -> tuple[dict, dict]:
+    """The made-up root's model and the situation screen's live view (in play)."""
     notes = made_root(tmp_path / "data")
     lab = sv.Lab(tmp_path / "data", notes=notes, now=lambda: datetime(2026, 1, 3, 11, tzinfo=UTC))
     m = lab.model()
     code, view = lab.screen("s-sit")
     assert code == 200 and view["state"]["state"] == "in play"
+    return m, view
+
+
+def harness(tmp_path: Path, *more: str) -> tuple[dict, dict]:
+    """The made-up root's model and the situation screen's live view, through the node harness
+    (``more``: its mode and the mode's arguments)."""
+    m, view = made_lab(tmp_path)
     (tmp_path / "model.json").write_text(json.dumps(m, default=str))
     (tmp_path / "views.json").write_text(json.dumps({"s-sit": view}, default=str))
     got = subprocess.run(
@@ -740,6 +746,325 @@ def test_a_tune_stopped_between_pieces_on_the_road_and_its_board():
     # The test is not played: no tile, its status instead.
     assert not b["played"]["test"]["played"] and b["read"]["tiles"] == []
     assert b["played"]["test"]["status"] and b["played"]["test"]["verdict"] is None
+
+
+# --------------------------------------------------------------------------- the statistics
+def test_the_census_multiplies_out_a_screen_s_tests_seasons_and_plays():
+    m = built([made_screen()])
+    b = m["road"]["boards"]["s-made"]
+    C = b["census"]
+    (line,) = C["lines"]
+    # Ten tests listed and one not played: nine play (live's update among them), each on the
+    # record's 8 simulated seasons, each season played twice.
+    assert [(f["n"], f["label"]) for f in line["factors"]] == [
+        (9, road.CENSUS["tests"]), (8, road.CENSUS["seasons"]), (2, road.CENSUS["plays"]),
+    ]  # fmt: skip
+    assert line["product"] == {"n": 9 * 8 * 2, "label": road.CENSUS["played"]}
+    assert (C["not_played"], C["not_played_words"]) == (1, road.CENSUS["not_played"])
+    # One season, from the pairs' league: its teams, how many make the playoffs, the weeks.
+    assert [(f["n"], f["label"]) for f in C["season"]] == [
+        (10, road.CENSUS["teams"]), (4, road.CENSUS["playoff_teams"]),
+        (3, road.CENSUS["playoff_weeks"]),
+    ]  # fmt: skip
+    # Played whole: every test that plays is written, its seasons played (not "so far").
+    assert C["so_far"] == {
+        "written": {"n": 9, "label": road.CENSUS["written"]}, "of": 9,
+        "seasons": {"n": 144, "label": road.CENSUS["played"]},
+    }  # fmt: skip
+    assert (C["live"], C["per_test"]) == (False, 8)
+    # Built's picture draws the same seasons twice; the road's headline carries the product.
+    assert (b["built"]["seasons"], b["built"]["plays"]) == (8, 2)
+    (mark,) = [x for x in m["road"]["marks"] if x["run"] == "s-made"]
+    assert mark["headline"]["seasons"] == 144
+    # A test of two cells (two seasons): the cells are a factor of their own.
+    rows = [row("a", "pool", 0.4), row("b", "min_gain", -0.2)]
+    for r in rows:
+        r["result"]["cells"]["2024"] = r["result"]["cells"]["2023"]
+    two = built([screen("s-two", ONE_WIN, rows, seasons=(2023, 2024))])["road"]["boards"]["s-two"]
+    (line,) = two["census"]["lines"]
+    assert [f["n"] for f in line["factors"]] == [2, 8, 2, 2]
+    assert line["factors"][2]["label"] == road.CENSUS["cells"]
+    assert (line["product"]["n"], two["census"]["per_test"]) == (64, 16)
+
+
+def test_the_census_of_a_screen_in_play_says_how_far_it_has_come(tmp_path):
+    m, _ = made_lab(tmp_path)
+    C = m["road"]["boards"]["s-sit"]["census"]
+    (line,) = C["lines"]
+    # Six tests listed, all to play; three written so far, their seasons played so far.
+    assert [f["n"] for f in line["factors"]] == [6, 8, 2] and line["product"]["n"] == 96
+    assert C["live"] is True and C["not_played"] == 0
+    assert C["so_far"] == {
+        "written": {"n": 3, "label": road.CENSUS["written"]}, "of": 6,
+        "seasons": {"n": 3 * 8 * 2, "label": road.CENSUS["so_far"]},
+    }  # fmt: skip
+
+
+def test_the_census_of_a_tune_multiplies_out_its_search_then_its_test():
+    t = tune("t-made", ONE_WIN)
+    for by in t["record"]["confirmation"]["cells"].values():
+        for c in by.values():
+            c["paths"] = 8
+    bare = tune("t-bare", ONE_WIN)  # its test's cells keep no count of seasons
+    paused = _second_lever(tune("t-paused", ONE_WIN))
+    paused["record"]["left"] = {"next": "p1-min_gain-up", "stopped": "the piece's minutes ran out"}
+    m = built([], [t, bare, paused])
+    R = m["road"]["boards"]
+    search, test = R["t-made"]["census"]["lines"]
+    # The search: the values it tried, each on 8 seasons, each season played twice.
+    assert search["head"] == road.CENSUS_HEADS["search"]
+    assert [(f["n"], f["label"]) for f in search["factors"]] == [
+        (2, road.CENSUS["values"]), (8, road.CENSUS["value_seasons"]),
+        (2, road.CENSUS["value_plays"]),
+    ]  # fmt: skip
+    assert search["product"]["n"] == 32
+    # Its test: a test a kind of rivals (the record's two), on 8 seasons, played twice.
+    assert test["head"] == road.CENSUS_HEADS["test"] and test["pending"] is None
+    assert [(f["n"], f["label"]) for f in test["factors"]] == [
+        (2, road.CENSUS["checks"]), (8, road.CENSUS["seasons"]), (2, road.CENSUS["check_plays"]),
+    ]  # fmt: skip
+    assert test["product"]["n"] == 32
+    # A record that keeps no count of its test's seasons: no product made up.
+    _, none = R["t-bare"]["census"]["lines"]
+    assert (none["factors"][1]["n"], none["product"]["n"]) == (None, None)
+    # Stopped between pieces: the search so far, and the test's status in place of a product.
+    now, waiting = R["t-paused"]["census"]["lines"]
+    played = sum(v["status"] == "played" for st in paused["record"]["steps"] for v in st["values"])
+    assert now["head"] == road.CENSUS_HEADS["search_now"] and now["factors"][0]["n"] == played
+    (card,) = [c for c in m["results"]["cards"] if c["name"] == "t-paused"]
+    assert (waiting["factors"], waiting["product"]) == ([], None)
+    assert waiting["pending"] == card["tune"]["confirmation"]["status"] and waiting["pending"]
+
+
+def with_rank(s: dict, key: str, mean: float, se: float) -> None:
+    """A screen's row whose final rank moved by ``mean`` (SE ``se``); its pair's side with the
+    change moved with it."""
+    (r,) = [r for r in s["record"]["rows"] if r["key"] == key]
+    r["result"]["cells"]["2023"]["prior"]["difference"]["rank"] = {"mean": mean, "se": se, "n": 8}
+    s["pairs"][r["file"]]["results"]["2023"]["prior"]["b"]["rank"]["mean"] = 5.0 + mean
+
+
+def test_a_test_s_statistics_hold_both_plays_on_every_outcome():
+    s = made_screen()
+    with_rank(s, "up-a", 1.0, 0.2)  # one place further down the table: worse
+    with_rank(s, "down-1", -1.0, 0.2)  # one place up: better
+    no_title(s, "up-b")
+    P = built([s])["road"]["boards"]["s-made"]["played"]
+    marks = {x["key"]: x for g in P["groups"] for x in g["marks"]}
+    up = marks["up-a"]
+    # A row an outcome, in their order: today's side, the test's, the change and its SE; the
+    # outcome the screen reads on marked.
+    assert [r["outcome"] for r in up["stats"]] == list(md.OUTCOMES)
+    st = {r["outcome"]: r for r in up["stats"]}
+    assert st["matchup_wins"] == {
+        "outcome": "matchup_wins", "label": "Matchup wins", "lower": None, "reads": True,
+        "today": 5.0, "test": 6.2, "change": {"mean": 1.2, "se": 0.5, "look": "up"},
+        "state": None,
+    }  # fmt: skip
+    # Final rank: lower is better, so a rank one place higher reads worse, one lower better.
+    assert (st["rank"]["lower"], st["rank"]["reads"]) == (road.LOWER, False)
+    assert (st["rank"]["today"], st["rank"]["test"]) == (5.0, 6.0)
+    assert st["rank"]["change"] == {"mean": 1.0, "se": 0.2, "look": "down"}
+    assert marks["down-1"]["by"]["rank"] == {"mean": -1.0, "se": 0.2, "look": "up"}
+    assert st["category_wins"]["change"]["look"] == "level"  # inside its SE
+    # The columns, what the screen reads on, what the seat did (today's side and the test's).
+    assert (up["columns"], up["reads_on"]) == (road.COLUMNS, road.READS_ON["screen"])
+    assert up["did"] == [{"what": "adds a week", "today": 1.5, "test": 2.5}]
+    assert up["split_head"] == "season by season, on matchup wins"
+    # Live's update reads on against off, and its columns say so.
+    assert P["engine"]["columns"] == road.ENGINE_COLUMNS
+    # An outcome the record does not hold is said by name, never a 0.
+    title = {r["outcome"]: r for r in marks["up-b"]["stats"]}["title"]
+    assert (title["change"], title["state"]) == (None, road.NOT_RECORDED)
+    assert marks["up-b"]["by"]["title"] == {"mean": None, "se": None, "look": None}
+    # The chart's one axis on each outcome, over the tests that read on it.
+    assert P["domains"]["matchup_wins"] == 3.0 + 0.5
+    assert P["domains"]["rank"] == pytest.approx(1.0 + 0.2)
+
+
+def test_a_bracket_test_s_statistics_say_it_cannot_move_the_standings(tmp_path):
+    m, _ = made_lab(tmp_path)
+    b = m["road"]["boards"]["s-sit"]
+    P = b["played"]
+    cells = {c["key"]: c for ln in P["lines"] for c in ln["cells"].values()}
+    brk = cells["daily_cap@phase.bracket-plus"]
+    # On the title odds, its change; on every outcome the standings decide, nothing (never 0).
+    assert brk["by"]["title"] == {"mean": 0.04, "se": 0.01, "look": "up"}
+    others = [o for o in md.OUTCOMES if o != "title"]
+    assert all(brk["by"][o] is None for o in others)
+    st = {r["outcome"]: r for r in brk["stats"]}
+    assert all((st[o]["change"], st[o]["state"]) == (None, road.CANNOT) for o in others)
+    assert st["title"]["reads"] and st["title"]["change"]["mean"] == 0.04
+    assert brk["reads_on"] == road.READS_ON["bracket"]
+    assert "bracket" in road.STATE_MEANS[road.CANNOT]
+    # The title odds' axis holds the bracket test; the measure's does not.
+    assert P["domains"]["title"] == pytest.approx(0.04 + 0.01)
+    assert P["domains"]["matchup_wins"] == pytest.approx(0.9 + 0.5)
+    # The largest gain is a knob's test the measure sees, never the bracket's.
+    X = b["read"]["extremes"]
+    assert (X["gain"]["key"], X["gain"]["situation"]) == (
+        "daily_cap@standing.line-plus", road.SITUATION_WORDS["line"])  # fmt: skip
+    assert X["loss"] == {"label": road.EXTREMES["loss"], "none": road.NO_EXTREME["loss"]}
+
+
+def test_read_gives_today_on_every_outcome_the_largest_gain_and_loss_and_the_rule():
+    T = built([made_screen()])["road"]["boards"]["s-made"]["read"]
+    # Today's settings on every outcome: the baseline play's mean and SE.
+    assert [(t["outcome"], t["mean"], t["se"]) for t in T["today"]] == [
+        (o, 5.0, 0.3) for o in md.OUTCOMES
+    ]
+    assert [t["lower"] for t in T["today"]] == [
+        road.LOWER if md.OUTCOMES[o]["better"] < 0 else None for o in md.OUTCOMES
+    ]
+    assert (T["today_head"], T["no_today"]) == (road.TODAY_HEAD, None)
+    # The largest gain and loss on the measure: the test's number, name, step and figure.
+    g, x = T["extremes"]["gain"], T["extremes"]["loss"]
+    assert (g["key"], g["test"], g["name"], g["step"]) == (
+        "up-b", 3, "Minimum gain for a move", "0 → 1")  # fmt: skip
+    assert (g["mean"], g["se"], g["look"], g["outcome"]) == (2.0, 0.5, "up", "matchup_wins")
+    assert (x["key"], x["test"], x["mean"], x["look"]) == ("down-4", 8, -3.0, "down")
+    # The rule behind "clearly", and which outcome the counts are on.
+    assert T["clearly"] == road.CLEARLY and T["tally_on"] == "the counts, on matchup wins"
+    # Live's update is not a knob's test: never the largest gain, even when it is the largest.
+    eng = [row("a", "pool", 0.2), row(md.ENGINE_ROW, "later_weeks", -3.0, 0.3)]
+    X = built([screen("s-eng", ONE_WIN, eng)])["road"]["boards"]["s-eng"]["read"]["extremes"]
+    assert X["gain"]["key"] == "a"
+    # None moved it the better way: the tile says so.
+    down = [row("d", "pool", -0.4), row("e", "min_gain", -0.1)]
+    X = built([screen("s-down", ONE_WIN, down)])["road"]["boards"]["s-down"]["read"]["extremes"]
+    assert X["gain"] == {"label": road.EXTREMES["gain"], "none": road.NO_EXTREME["gain"]}
+    assert X["loss"]["key"] == "d"
+    # A baseline that does not hold an outcome leaves it blank (never a 0).
+    s = made_screen()
+    for p in s["pairs"].values():
+        for by in p["results"].values():
+            for c in by.values():
+                del c["a"]["title"]
+    T = built([s])["road"]["boards"]["s-made"]["read"]
+    assert {t["outcome"]: t["mean"] for t in T["today"]}["title"] is None
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_outcome_switch_its_hash_and_a_test_s_statistics_card(tmp_path):
+    brk, opening = "daily_cap@phase.bracket-plus", "daily_cap@phase.opening-plus"
+    picks = ("s-fresh/up-a", "s-fresh/up-b", f"s-sit/{brk}", f"s-sit/{opening}")
+    _, out = harness(tmp_path, "outcomes", *picks)
+    assert out["problems"] == []
+    O = out["outcomes"]
+
+    def td(page: str, key: str) -> str:
+        (got,) = re.findall(
+            rf'<td class="rv-gc[^"]*" data-rv="row" data-v="{re.escape(key)}".*?</td>', page,
+            flags=re.DOTALL,
+        )  # fmt: skip
+        return got
+
+    for o, spec in md.OUTCOMES.items():
+        page = unescape(O["pages"][f"s-sit/{o}"])
+        # The switch: a button an outcome, the chosen one on; lower is better said for rank.
+        (sw,) = re.findall(r'<div class="rv-switch".*?</div>', page, flags=re.DOTALL)
+        assert re.findall(r'data-v="([^"]+)" class="on', sw) == [o]
+        assert (road.LOWER in sw) == (spec["better"] < 0)
+        # The hash keeps the outcome; the screen's own measure needs none.
+        want = "#runs/s-sit/played" + ("" if o == "matchup_wins" else f"/{o}")
+        assert O["hashes"][f"s-sit/{o}"] == {"hash": want, "outcome": o}
+        # The bracket test: on the measure, on its title odds apart; on the title odds, on the
+        # shared axis; on an outcome the standings decide, "cannot move", never a 0.
+        (head,) = re.findall(r'<th class="rv-brk"[^>]*>.*?</th>', page, flags=re.DOTALL)
+        cell, other = td(page, brk), td(page, opening)
+        if o in ("matchup_wins", "title"):
+            assert "+4.0 pts" in cell
+            assert ("<small>title odds</small>" in head) == (o == "matchup_wins")
+        else:
+            assert f"<small>{road.CANNOT}</small>" in head and road.CANNOT in cell
+            assert not re.search(r"\d\.\d", cell), (o, cell)
+        # Another test reads on the outcome chosen: its own figure there.
+        want = "+0.30" if o == "matchup_wins" else "+1.0 pts" if spec["share"] else "+0.01"
+        assert want in other, (o, other)
+    # A fresh screen's chart says the outcome it is on, and each test's figure is on it.
+    for o, spec in md.OUTCOMES.items():
+        page = unescape(O["pages"][f"s-fresh/{o}"])
+        assert f"each test's change on {spec['label']}" in page
+        (g,) = re.findall(r'<g class="rv-row[^"]*" data-rv="row" data-v="up-a">.*?</g>', page,
+                          flags=re.DOTALL)  # fmt: skip
+        (fig,) = re.findall(r'<text class="rv-fig[^"]*"[^>]*>([^<]*)</text>', g)
+        want = (
+            "+1.20 ± 0.50"
+            if o == "matchup_wins"
+            else "+1.0 pts ± 2.0 pts"
+            if spec["share"]
+            else "+0.01 ± 0.02"
+        )
+        assert fig == want, (o, fig)
+    # The switch and the hash: a jump and a panel keep the outcome; the measure drops it; an
+    # unknown outcome changes nothing.
+    st = {s["name"]: s for s in O["steps"]}
+    assert (st["opened"]["hash"], st["opened"]["outcome"]) == ("#runs/s-fresh/played",
+                                                               "matchup_wins")  # fmt: skip
+    assert st["title chosen"]["hash"] == "#runs/s-fresh/played/title"
+    assert st["rank chosen"]["hash"] == "#runs/s-fresh/played/rank"
+    assert (st["a jump to another screen"]["run"], st["a jump to another screen"]["hash"]) == (
+        "s-sit", "#runs/s-sit/played/rank")  # fmt: skip
+    assert st["a panel"]["hash"] == "#runs/s-sit/read/rank"
+    assert (st["the measure chosen"]["hash"], st["the measure chosen"]["outcome"]) == (
+        "#runs/s-sit/read", "matchup_wins")  # fmt: skip
+    assert (st["an unknown outcome"]["hash"], st["an unknown outcome"]["outcome"]) == (
+        "#runs/s-sit/read", "matchup_wins")  # fmt: skip
+    u = st["an unknown outcome in the hash"]
+    assert (u["run"], u["outcome"]) == ("s-fresh", "matchup_wins")
+    # The census on the board's head: the multiplication, one season, so far while in play.
+    sit, fresh = unescape(O["pages"]["s-sit/title"]), unescape(O["pages"]["s-fresh/title"])
+    (census,) = re.findall(r'<div class="rv-census">.*?</div></div>', sit, flags=re.DOTALL)
+    assert "<b>96</b> <small>seasons played</small>" in census
+    assert "<b>3</b> <small>of 6 tests written</small>" in census
+    assert "<b>48</b> <small>seasons played so far</small>" in census
+    assert "<b>144</b> <small>seasons played</small>" in fresh
+    assert "<b>1</b> <small>more listed, not played</small>" in fresh
+    assert "<b>10</b> <small>teams</small>" in fresh
+    # The statistics card, no click needed: a row an outcome (both plays, the change and its
+    # SE), the seasons' split, what the seat did.
+    up = unescape(O["cards"]["s-fresh/up-a"])
+    assert "Test 2's numbers · 8 seasons both ways" in up
+    assert "Matchup wins ◆" in up and "5.00 → 6.20" in up and "+1.20 ± 0.50" in up
+    assert "<b>2</b> better" in up and "<b>1</b> the same" in up and "<b>1</b> worse" in up
+    assert "adds a week <b>1.5 → 2.5</b>" in up and road.NO_SEASONS not in up
+    # A record with no season-by-season results says so by name.
+    assert road.NO_SEASONS in unescape(O["cards"]["s-fresh/up-b"])
+    # A bracket test: "cannot move" on the four outcomes the standings decide, never a 0.
+    card = unescape(O["cards"][f"s-sit/{brk}"])
+    card = card[card.index('<div class="rv-stats">') :]
+    card = card[: card.index("</table>")]
+    assert card.count('<td class="rv-cannot"') == 4 and "Title odds ◆" in card
+    assert "+4.0 ± 1.0 pts" in card and not re.search(r"[+−]0\.0", card)
+    # A situation test: the share of the seat's days it was in force, with what the seat did.
+    days = "in force on <b>25%</b> of the seat's days (the opening)"
+    assert days in unescape(O["cards"][f"s-sit/{opening}"])
+    # The words' budget and the shorthand rule hold on every outcome and card.
+    for where, html in {**O["pages"], **O["cards"]}.items():
+        for b in blocks_of(html):
+            assert len(b) <= BUDGET, (where, len(b), b)
+            if b.endswith("."):
+                assert not FIGURE.search(b), (where, b)
+        for b in blocks_of(html, folds=False):
+            assert not BANNED.search(b), (where, b)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_read_draws_today_the_largest_changes_and_the_rule(tmp_path):
+    _, out = harness(tmp_path)
+    read = unescape(out["pages"]["s-fresh/read"])
+    # In focus: the counts on the measure, the rule as its own tile, the largest gain and loss
+    # by test, today's settings on every outcome, the tests written and their seasons.
+    assert "the counts, on matchup wins" in read
+    assert f'<div class="rv-tile rv-rule"><b>1 SE</b><small>{road.CLEARLY["label"]}</small>' in read
+    assert "+2.00</b><small>± 0.50 · largest gain: test 3, Minimum gain for a move 0 → 1" in read
+    assert "−3.00</b><small>± 0.50 · largest loss: test 8, Stash threshold 0 → 1" in read
+    assert "<b>5.00</b><small>± 0.30 · Final rank, lower is better</small>" in read
+    assert "<b>9</b> of 9 tests written" in read and "<b>144</b> seasons played" in read
+    # Out of focus: the same numbers, as counts.
+    built_ = unescape(out["pages"]["s-fresh/built"])
+    assert "<b>1 SE</b> the line for clearly" in built_
+    assert "largest gain: test 3, Minimum gain for a move" in built_
 
 
 # --------------------------------------------------------------------------- the jumping

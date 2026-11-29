@@ -5,7 +5,8 @@
   "use strict";
   const POLL = 15;
   // open: the folds the reader opened, by name; parts: each part's last drawing (swap).
-  const S = { M: null, el: null, run: null, panel: "played", views: {}, poll: 0, about: false, pick: null, pop: null, t: null, playing: false, speed: 1, raf: 0, last: 0, tk: "", open: {}, parts: {}, drawnRun: null };
+  // outcome: the outcome the chart reads on (S5), null for the board's own measure.
+  const S = { M: null, el: null, run: null, panel: "played", views: {}, poll: 0, about: false, pick: null, pop: null, t: null, playing: false, speed: 1, raf: 0, last: 0, tk: "", open: {}, parts: {}, drawnRun: null, outcome: null };
   // The transport (as the Screen tab's): the story plays in STORY seconds at 1x, a pause between
   // pieces RUSH times faster.
   const SPEEDS = [1, 3, 10], STORY = 40, RUSH = 6;
@@ -15,10 +16,31 @@
   const fx = (v, d) => (isNum(v) ? v.toFixed(d) : "n/a");
   const pm = (v, o) => (!isNum(v) ? "n/a" : O(o).share ? fx(100 * v, 1) + " pts" : fx(v, 2));
   const val = (v, o) => (!isNum(v) ? "n/a" : O(o).share ? fx(100 * v, 1) + "%" : fx(v, 2));
+  const change = (d, o) => (!isNum(d.mean) ? "n/a" : O(o).share ? `${signed(d.mean, o).replace(" pts", "")} ± ${pm(d.se, o)}` : `${signed(d.mean, o)} ± ${pm(d.se, o)}`);
   const signed = (v, o) => (!isNum(v) ? "n/a" : (v > 0 ? "+" : v < 0 ? "−" : "") + pm(Math.abs(v), o));
   const R = () => S.M.road;
   const board = () => (S.M && S.M.road && S.M.road.boards ? S.M.road.boards[S.run] : undefined);
   const SHAPE = { up: "▲", down: "▼", level: "●" };
+  const num = (x) => (isNum(x) ? x.toLocaleString("en-US") : "n/a");
+  // The outcome the chart reads on: the one chosen (S5), else the board's own measure. A tune's
+  // ladders hold its measure only.
+  function outcome() {
+    const b = board();
+    if (!b || b.kind === "tune") return b ? b.played.measure : null;
+    return S.outcome && (R().outcomes || []).includes(S.outcome) ? S.outcome : b.played.measure;
+  }
+  // A test as the chart reads it on the outcome o: on the screen's measure as it is (a bracket
+  // test on the title odds, apart); on another, its change on that outcome, judged as there; a
+  // bracket test on one the standings decide cannot move. A test with no number keeps its state.
+  function onOutcome(m, o) {
+    const P = board().played;
+    if (!m || o === P.measure || m.state !== "played" || !m.by) return m;
+    const blank = { mean: null, se: null, look: null, outcome: o };
+    if (m.bracket && o !== (P.bracket ? P.bracket.outcome : "title")) return Object.assign({}, m, blank, { state: R().cannot });
+    const d = m.by[o];
+    if (!d || !isNum(d.mean)) return Object.assign({}, m, blank, { state: R().not_recorded });
+    return Object.assign({}, m, { mean: d.mean, se: d.se, look: d.look, outcome: o, words: (R().looks || {})[d.look] || "" });
+  }
   const when = (t) => (t ? new Date(t).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " CT" : "n/a");
   // A fold, drawn open when the reader left it open (S.open, by its name), so a redraw keeps it.
   const fold = (k, cls, summary, body) => `<details${cls ? ` class="${cls}"` : ""} data-fold="${k}"${S.open[k] ? " open" : ""}><summary>${summary}</summary>${body}</details>`;
@@ -72,20 +94,22 @@
   }
 
   // ------------------------------------------------------------------ the hash
-  // #runs/<run>/<panel>: a link opens on that run and panel; a run not on the road opens on the
-  // first (the run in play, else the newest played); no run named keeps the one in view, else
-  // the first.
+  // #runs/<run>/<panel>[/<outcome>]: a link opens on that run, panel and outcome (none: the
+  // board's own measure); a run not on the road opens on the first (the run in play, else the
+  // newest played); no run named keeps the one in view, else the first.
   function readHash() {
     const parts = (location.hash || "").slice(1).split("/");
     const run = parts[1] ? decodeURIComponent(parts[1]) : null;
     const panel = parts[2];
+    if (run) S.outcome = parts[3] && (R().outcomes || []).includes(parts[3]) ? parts[3] : null;
     const was = S.run;
     S.run = run ? (R().boards[run] ? run : R().first) : S.run && R().boards[S.run] ? S.run : R().first;
     if (was !== S.run) { play(false); S.t = null; S.pick = null; S.pop = null; }
     if (R().panels.includes(panel)) S.panel = panel;
   }
   function writeHash() {
-    const h = "#runs/" + encodeURIComponent(S.run || "") + "/" + S.panel;
+    const o = board() && board().kind !== "tune" && S.outcome && S.outcome !== board().played.measure ? "/" + S.outcome : "";
+    const h = "#runs/" + encodeURIComponent(S.run || "") + "/" + S.panel + o;
     if (location.hash !== h) { try { history.replaceState(null, "", h); } catch (e) { /* a page with no history keeps its hash */ } }
   }
 
@@ -114,7 +138,8 @@
     if (!x.run) return `<span class="rv-mark rv-empty" title="${esc(x.state_words)}">${inner}</span>`;
     const on = x.run === S.run ? " on" : "";
     const h = x.headline, brk = h && h.bracket ? `, ${h.bracket} bracket tests read on title odds` : "";
-    const what = x.kind !== "tune" && h && isNum(h.n) ? ` · ${h.tests} separate tests, ${h.n} clearly better${brk}` : "";
+    const all = h && isNum(h.seasons) ? `, ${num(h.seasons)} simulated seasons in all` : "";
+    const what = x.kind !== "tune" && h && isNum(h.n) ? ` · ${h.tests} separate tests, ${h.n} clearly better${brk}${all}` : "";
     return `<button class="rv-mark${x.folded ? " folded" : ""}${on}" data-rv="run" data-v="${esc(x.run)}" title="${esc(x.run)} · ${esc(x.state_words)}${esc(what)}">${inner}</button>`;
   }
   const LEGEND = { played: "played", "in play": "in play", paused: "paused", word: "waits for your word", later: "later" };
@@ -133,16 +158,12 @@
     const st = r.stands;
     const stands = !st ? "" : fold("stands", "rv-stands", `<span class="k">Where it stands · ${esc(st.date)}</span> ${esc(st.lines[0])}`, `<p class="sub">${esc(st.label)}</p><ul>${st.lines.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`);
     const legend = `<div class="rv-legend">${Object.keys(LEGEND).map((k) => `<span>${markShape(k)}${esc(LEGEND[k])}</span>`).join("")}<span class="rv-dim-key">dimmed: an engine live has left</span></div>`;
-    return `<p class="rv-knobline">${esc(r.knob_line)}</p>${stands}<section class="panel rv-road"><div class="rv-roadhead"><h2>The road</h2>${legend}<button class="rv-i" data-rv="about" aria-label="how to read this">i</button></div>
+    const knob = fold("knob", "rv-knobq", "What is a knob?", `<p class="rv-knobline">${esc(r.knob_line)}</p>`);
+    return `${stands}<section class="panel rv-road"><div class="rv-roadhead"><h2>The road</h2>${knob}${legend}<button class="rv-i" data-rv="about" aria-label="how to read this">i</button></div>
       <div class="rv-scroll"><div class="rv-grid" style="grid-template-columns: 104px repeat(${cols}, minmax(96px, 1fr))"><div></div>${head}${lanes}</div></div></section>`;
   }
 
   // ------------------------------------------------------------------ built
-  function dots(n) {
-    const k = Math.min(isNum(n) ? n : 0, 60), per = 10, out = [];
-    for (let i = 0; i < k; i++) out.push(`<circle class="rv-dot" style="animation-delay:${(i * 12)}ms" cx="${14 + (i % per) * 9}" cy="${30 + Math.floor(i / per) * 9}" r="3"/>`);
-    return out.join("");
-  }
   const stepOf = (m) => (m.values ? `${m.values.a} → ${m.values.b}` : m.nudge || "");
   // The row a board shows as chosen: the one picked, else the pair in play, else the model's
   // (the knob row with the largest change, else the first listed).
@@ -154,7 +175,8 @@
     return b.built.chosen || null;
   }
   // This test, in plain words: the knob, what it does, today's value and the test's.
-  function thisTest(b, m0) {
+  // Out of focus (compact) the knob's plain line goes to the name's hover: the numbers come first.
+  function thisTest(b, m0, compact) {
     if (!m0) return "";
     const m = atT(m0);
     const P = b.played, sit = m.situation ? R().situation_words[m.situation] || m.situation : null;
@@ -165,18 +187,68 @@
     const state = !isNum(m.mean) && means ? `<small class="rv-this-state">${esc(st)}: ${esc(means)}</small>` : "";
     const brk = m.bracket && P.bracket ? `<p class="sub">${esc(P.bracket.line)}</p>` : "";
     return `<div class="rv-this"><span class="k">This test${m.test ? ` · ${esc(m.test)} of ${esc(P.tests)}` : ""}</span>
-      <p class="rv-this-big"><b>${esc(m.label)}</b>${m.plain ? `: ${esc(m.plain)}` : ""}.</p>
+      <p class="rv-this-big"${compact && m.plain ? ` title="${esc(m.plain)}"` : ""}><b>${esc(m.label)}</b>${m.plain && !compact ? `: ${esc(m.plain)}` : ""}.</p>
       <p class="rv-this-step">${today != null ? `Today <b>${esc(today)}</b>. ` : ""}In this test <b>${esc(test)}</b>${sit ? `, in the <b>${esc(sit)}</b> only` : ""}. Nothing else changed.</p>${state}${brk}</div>`;
   }
-  // The screen's knobs as switches, all at today's setting but the one this test moves.
-  function switches(B, m) {
+  // The screen's knobs as switches, all at today's setting but the one this test moves; out of
+  // focus they fold (the test's numbers and its picture come first).
+  function switches(B, m, folded) {
     if (!B.knobs || !B.knobs.length) return "";
     const lit = m ? (m.engine ? "engine" : m.knob) : null;
     const sw = (k) => {
       const on = k.knob === lit;
       return `<span class="rv-sw${on ? " lit" : ""}" title="${esc(k.label)}: ${esc(k.plain || "")}${k.today != null ? ` · today ${esc(k.today)}` : ""}"><i></i>${esc(k.label)}${on ? ` <b>${esc(m.engine ? "on → off" : stepOf(m))}</b>` : ""}</span>`;
     };
-    return `<div class="rv-switches"><span class="k">The knobs on this screen's list · each test moves one, the rest stay at today's</span><div class="rv-sws">${B.knobs.map(sw).join("")}</div></div>`;
+    const head = "The knobs on this screen's list · each test moves one, the rest stay at today's";
+    const body = `<div class="rv-sws">${B.knobs.map(sw).join("")}</div>`;
+    if (folded) return fold("knobs", "rv-switches rv-kfold", `<span class="k">The ${esc(B.knobs.length)} knobs on this screen's list</span>`, `<p class="sub">${esc(head)}</p>${body}`);
+    return `<div class="rv-switches"><span class="k">${esc(head)}</span>${body}</div>`;
+  }
+  // S2: a test's size as a picture: its simulated seasons as a block of dots, drawn twice (today's
+  // settings, with the one change), each row of the one linked to the same row of the other: the
+  // same seasons in both. The count large over each.
+  function sizePic(B) {
+    const n = isNum(B.seasons) ? B.seasons : 0, k = Math.min(n, 96);
+    const per = k <= 16 ? 4 : k <= 32 ? 8 : 12, rows = Math.max(1, Math.ceil(k / per)), gap = 9, bw = (per - 1) * gap;
+    const W = 300, xa = 14, xb = W - 14 - bw, y0 = 34, yl = y0 + (rows - 1) * gap + 18;
+    const block = (x0, d) => Array.from({ length: k }, (_, i) => `<circle class="rv-dot" style="animation-delay:${(d + i * 8)}ms" cx="${x0 + (i % per) * gap}" cy="${y0 + Math.floor(i / per) * gap}" r="3"/>`).join("");
+    const links = Array.from({ length: rows }, (_, r) => { const y = y0 + r * gap; return `<line class="rv-link" x1="${xa + bw + 7}" y1="${y}" x2="${xb - 7}" y2="${y}"/>`; }).join("");
+    const big = (x, t) => `<text class="rv-svgn" x="${x + bw / 2}" y="20" text-anchor="middle">${esc(t)}</text>`;
+    const lab = (x, t, end) => `<text class="rv-svgs" x="${end ? x + bw : x}" y="${yl}" text-anchor="${end ? "end" : "start"}">${esc(t)}</text>`;
+    return `<svg class="rv-size" viewBox="0 0 ${W} ${yl + 6}" role="img" aria-label="${esc(num(n))} simulated seasons, played with today's settings and again with the one change">
+      ${big(xa, num(n))}${big(xb, num(n))}${links}${block(xa, 0)}${block(xb, 120)}${lab(xa, B.arms.a)}${lab(xb, B.arms.b, true)}</svg>`;
+  }
+  // S3: the test in view's numbers, no click needed: every outcome its record holds (today's
+  // settings, with the change, the change and its SE; the one it reads on marked), the seasons'
+  // split and their strip, and what the seat did.
+  function statCard(b, m0) {
+    if (!m0) return "";
+    const m = atT(m0), live = view(), playing = live && ipKey(live) === m.key, R0 = R();
+    const sit = m.situation ? R0.situation_words[m.situation] || m.situation : null;
+    const head = `<span class="k">${m.test ? `Test ${esc(m.test)}'s numbers` : "Its numbers"}${isNum(m.paths) ? ` · ${esc(num(m.paths))} seasons both ways` : ""}</span>`;
+    if (playing || m.state !== "played" || !m.stats) {
+      const st = playing ? "in play" : m.state, means = playing ? (R0.state_means || {})["in play"] : meansOf(m);
+      const sf = playing && S.t == null && live.in_play ? live.in_play.so_far : null;
+      const prog = sf && isNum(sf.done) && isNum(sf.total) ? `<p class="rv-sofar"><b>${esc(sf.done)}</b> of ${esc(sf.total)} seasons played so far</p>` : "";
+      return `<div class="rv-stats">${head}<p class="sub">${esc(st || "")}${means ? ": " + esc(means) : ""}</p>${prog}</div>`;
+    }
+    const C = m.columns, ways = `${C.today} → ${C.test}`;
+    const row = (r) => {
+      const d = r.change, mark = d ? `<span class="rv-${esc(d.look || "level")}">${SHAPE[d.look] || SHAPE.level}</span> ` : "";
+      const ch = d ? `<td>${mark}${esc(change(d, r.outcome))}</td>` : `<td class="rv-cannot" title="${esc((R0.state_means || {})[r.state] || "")}">${esc(r.state)}</td>`;
+      return `<tr${r.reads ? ' class="rv-reads"' : ""}><td${r.reads ? ` title="${esc(m.reads_on)}"` : ""}>${esc(r.label)}${r.reads ? " ◆" : r.lower ? " ↓" : ""}</td><td>${esc(val(r.today, r.outcome))} → ${esc(val(r.test, r.outcome))}</td>${ch}</tr>`;
+    };
+    const lower = m.stats.find((r) => r.lower);
+    const legend = `<p class="rv-slegend">◆ ${esc(m.reads_on)}${lower ? ` · ↓ ${esc(lower.label.toLowerCase())}: ${esc(lower.lower)}` : ""}</p>`;
+    const table = `<table class="rv-stab"><tr><th colspan="2">${esc(ways)}</th><th>${esc(C.change)}</th></tr>${m.stats.map(row).join("")}</table>${legend}`;
+    const se = m.seasons, sp = R0.split;
+    const way = (k, shape, cls) => `<span><span class="${cls}">${shape}</span> <b>${esc(se[k])}</b> ${esc(sp.words[k])}</span>`;
+    const split = se ? `<div class="rv-split"><div class="rv-shead"><span class="k">${esc(m.split_head)}</span><div class="rv-snums">${way("better", SHAPE.up, "rv-up")}${way("same", SHAPE.level, "rv-level")}${way("worse", SHAPE.down, "rv-down")}</div></div><div class="rv-sbar" aria-hidden="true">${["better", "same", "worse"].map((k) => (se[k] ? `<i class="rv-s-${k}" style="flex-grow:${se[k]}"></i>` : "")).join("")}</div>${seasonBars(se, m.outcome)}</div>` : `<p class="sub">${esc(sp.none)}</p>`;
+    // What the seat did, today's side → the test's; a situation test's share of the seat's days.
+    const days = isNum(m.days) && sit ? `<span class="rv-count">in force on <b>${esc(Math.round(100 * m.days))}%</b> of the seat's days (the ${esc(sit)})</span>` : "";
+    const counts = (m.did || []).map((c) => `<span class="rv-count">${esc(c.what)} <b>${esc(fx(c.today, 1))} → ${esc(fx(c.test, 1))}</b></span>`).join("");
+    const did = counts || days ? `<div class="rv-did"><span class="k">${esc(R0.seat_head)}</span><div class="rv-counts">${counts}${days}</div></div>` : "";
+    return `<div class="rv-stats">${head}${table}${split}${did}</div>`;
   }
   function builtPanel(b) {
     const B = b.built;
@@ -186,16 +258,13 @@
       return `<div class="rv-flow">${step("search", esc(B.search || "n/a"), B.levers.map(esc).join(" · ") || "no knob")}<span class="rv-arrow">→</span>${step("take", "one value a knob", `<span class="rv-q" data-rv="rule">${esc(B.takes)}</span>`)}<span class="rv-arrow">→</span>${step("test", esc(B.test || "n/a"), B.rivals.map(esc).join(" · "))}</div>${S.panel === "built" ? held : ""}`;
     }
     const m = picked(chosenKey(b));
-    const W = 360;
-    const svg = `<svg class="rv-deal" viewBox="0 0 ${W} 100" role="img" aria-label="the same seasons played both ways">
-      <text x="14" y="16" class="rv-svgk">${esc(B.paths)} simulated seasons</text>${dots(B.paths)}
-      <path class="rv-wire" d="M106 45 C150 45, 156 27, 196 27"/><path class="rv-wire" d="M106 55 C150 55, 156 79, 196 79"/>
-      <rect class="rv-arm" x="196" y="10" width="156" height="34" rx="6"/><text x="206" y="31" class="rv-svgb">A</text><text x="222" y="31" class="rv-svgs">${esc(B.arms.a)}</text>
-      <rect class="rv-arm rv-arm-b" x="196" y="62" width="156" height="34" rx="6"/><text x="206" y="83" class="rv-svgb">B</text><text x="222" y="83" class="rv-svgs">${esc(B.arms.b)}</text></svg>`;
     const sit = B.kind === "situation" ? situationStrip(B, m) : "";
-    // Out of focus: the test and its switches; the seasons and what stays the same wait for focus.
-    if (S.panel !== "built") return `${thisTest(b, m)}${switches(B, m)}${sit}`;
-    return `${thisTest(b, m)}<div class="rv-bgrid"><div>${switches(B, m)}${sit}</div>${svg}</div>${held}`;
+    // Out of focus: the test and its numbers; the knobs fold, and the situations (the test
+    // names its own), the picture and what stays the same wait for focus.
+    if (S.panel !== "built") return `${thisTest(b, m, true)}${statCard(b, m)}${switches(B, m, true)}`;
+    // A situation screen's strip takes the room of what stays the same, which folds under its head.
+    const same = sit ? fold("held", "rv-kfold", "The same on both sides of every test", held) : held;
+    return `${thisTest(b, m)}<div class="rv-bcols"><div>${statCard(b, m)}</div><div>${sit}${sizePic(B)}${same}${switches(B, m, true)}</div></div>`;
   }
   function situationStrip(B, m) {
     const lit = m && m.situation ? R().situation_words[m.situation] || m.situation : null;
@@ -242,9 +311,10 @@
   // and the code's own words last. A bracket test's number is on the title odds (its own
   // outcome), and its hover says why.
   function tipOf(m, o) {
-    const means = meansOf(m), oc = m.outcome || o, brk = m.bracket ? board().played.bracket : null;
+    const P = board().played, means = meansOf(m), oc = m.outcome || o, brk = m.bracket ? P.bracket : null;
     const head = m.alone || `The fresh screen's test of ${m.label || ""}, ${stepOf(m)}, in every situation at once.`;
-    const got = isNum(m.mean) ? `Change${brk ? " in " + brk.label.toLowerCase() : ""}: ${signed(m.mean, oc)} ± ${pm(m.se, oc)}${m.words ? " · " + m.words : ""}` : `${m.state || ""}${means ? ": " + means : ""}`;
+    const named = oc !== P.measure ? " in " + O(oc).label.toLowerCase() : "";
+    const got = isNum(m.mean) ? `Change${named}: ${signed(m.mean, oc)} ± ${pm(m.se, oc)}${m.words ? " · " + m.words : ""}` : `${m.state || ""}${means ? ": " + means : ""}`;
     return [head, `${m.label || ""}: ${m.plain || ""}`, got, brk ? brk.line : "", m.code ? `(${m.code})` : ""].filter(Boolean).join("\n");
   }
   // A screen's chart: a line a row, the knob's name on its first, the values beside, one axis,
@@ -253,13 +323,13 @@
   const figure = (m, o) => (isNum(m.mean) ? `${signed(m.mean, o)} ± ${pm(m.se, o)}` : m.state || "");
   function screenChart(P, live, only) {
     const rows = (only || P.groups).reduce((n, g) => n + g.marks.length, 0) + (P.engine && !only ? 1 : 0);
-    const o = P.measure, dom = P.domain || 1, x0 = 262, x1 = 590, H = rows > TALL ? 13 : 15;
+    const o = outcome(), dom = (P.domains || {})[o] || P.domain || 1, x0 = 262, x1 = 590, H = rows > TALL ? 13 : 15;
     const pick = chosenKey(board());
     let y = 8;
     const parts = [];
     const ip = ipKey(live);
     const line = (m0, first, label) => {
-      const m = atT(m0), state = m.key === ip ? "in play" : m.state;
+      const m = onOutcome(atT(m0), o), state = m.key === ip ? "in play" : m.state;
       const mm = state === "in play" ? Object.assign({}, m, { state, mean: null }) : m;
       const g = `<g class="rv-row${m.key === pick ? " on" : ""}" data-rv="row" data-v="${esc(m.key)}"><title>${esc(tipOf(mm, o))}</title><rect class="rv-hit" x="0" y="${y - 7}" width="${CHARTW}" height="${H}"/><text class="rv-tnum" x="16" y="${y + 3}" text-anchor="end">${esc(m.test)}</text>${first ? `<text class="rv-svgl" x="24" y="${y + 3}">${esc(label)}</text>` : ""}<text class="rv-svgs" x="172" y="${y + 3}">${esc(m.engine ? "on against off" : stepOf(m))}</text>${whisker(mm, o, dom, x0, x1, y, { bare: true })}${state === "in play" && live ? progressBar(live, x0, x1, y) : ""}<text class="rv-fig${isNum(m.mean) ? "" : " rv-figw"}" x="${NUMX}" y="${y + 4}">${esc(state === "in play" ? "in play" : figure(m, o))}</text></g>`;
       y += H;
@@ -280,7 +350,7 @@
     const z = xOf(0, dom, x0, x1), box = `viewBox="0 0 ${CHARTW} 16" style="max-width:${CHARTW}px"`;
     const head = `<svg class="rv-chart" ${box} aria-hidden="true"><text class="rv-svgk" x="4" y="12">test</text><text class="rv-svgk" x="${NUMX}" y="12">change ± SE</text><text class="rv-svgs" x="${z}" y="12" text-anchor="middle">0</text></svg>`;
     const foot = `<svg class="rv-chart" ${box} aria-hidden="true"><line class="rv-zero" x1="${z}" y1="0" x2="${z}" y2="4"/><text class="rv-svgs" x="${x0}" y="13">◀ worse</text><text class="rv-svgs" x="${x1}" y="13" text-anchor="end">better ▶</text></svg>`;
-    const body = `<svg class="rv-chart" viewBox="0 0 ${CHARTW} ${y}" style="max-width:${CHARTW}px" role="img" aria-label="each pair's difference on ${esc(P.measure_label)}"><line class="rv-zero" x1="${z}" y1="0" x2="${z}" y2="${y}"/>${parts.join("")}</svg>`;
+    const body = `<svg class="rv-chart" viewBox="0 0 ${CHARTW} ${y}" style="max-width:${CHARTW}px" role="img" aria-label="each test's change on ${esc(O(o).label)}"><line class="rv-zero" x1="${z}" y1="0" x2="${z}" y2="${y}"/>${parts.join("")}</svg>`;
     return `<div class="rv-chartwrap">${head}<div class="rv-chartbox">${body}</div>${foot}</div>`;
   }
   // The pair in play's share of its estimate: at a row's right, or across a grid cell (full).
@@ -315,21 +385,28 @@
   function writtenWords(v, t) {
     const all = v.rows.filter((r) => r.mark !== "not played").length;
     const done = v.rows.filter((r) => isNum(r.landed) && r.landed <= t).length;
-    return `${done} of ${all} tests written${S.t == null ? "" : " by then"}`;
+    // Now, the test in play's seasons from the run's progress file: as many as it says, never
+    // a guess (with no file, nothing).
+    const sf = S.t == null && v.in_play ? v.in_play.so_far : null, ip = sf ? picked(v.in_play.key) : null;
+    const now = sf && isNum(sf.done) && isNum(sf.total) ? ` · ${ip && ip.test ? `test ${ip.test}` : "the test in play"}: ${sf.done} of ${sf.total} seasons played` : "";
+    return `${done} of ${all} tests written${S.t == null ? "" : " by then"}${now}`;
   }
   // The bracket's column (c.bracket) reads on the title odds, on its own axis (P.bracket): the
   // standings are final before the bracket, so the shared axis is the other cells'.
   function gridChart(P, live) {
-    const W = 80, x0 = 6, x1 = W - 6, B = P.bracket;
+    const W = 80, x0 = 6, x1 = W - 6, B = P.bracket, oc = outcome(), apart = oc === P.measure;
     const ip = ipKey(live), pick = chosenKey(board());
     const cell = (m0, c, none) => {
       const brk = !!(c && c.bracket && B), cls = brk ? " rv-brk" : "";
       if (!m0) return `<td class="rv-gc none${cls}"${none ? ` title="${esc(none)}"` : ""}></td>`;
-      const o = brk ? B.outcome : P.measure, dom = (brk ? B.domain : P.domain) || 1;
-      const m = atT(m0), play = m.key === ip, mm = play ? Object.assign({}, m, { state: "in play", mean: null }) : m;
-      return `<td class="rv-gc${cls}${m.key === pick ? " on" : ""}${play ? " play" : ""}" data-rv="row" data-v="${esc(m.key)}" title="${esc(tipOf(mm, P.measure))}"><svg viewBox="0 0 ${W} ${play ? 33 : 27}">${m.test ? `<text class="rv-tnum" x="1" y="7">${esc(m.test)}</text>` : ""}<line class="rv-zero" x1="${xOf(0, dom, x0, x1)}" y1="2" x2="${xOf(0, dom, x0, x1)}" y2="14"/>${whisker(mm, o, dom, x0, x1, 8, { number: isNum(m.mean), below: true, gap: 14 })}${play ? progressBar(live, x0, x1, 29, true) : ""}</svg></td>`;
+      const o = brk && apart ? B.outcome : oc, dom = (brk && apart ? B.domain : (P.domains || {})[oc] || P.domain) || 1;
+      const m = onOutcome(atT(m0), oc), play = m.key === ip, mm = play ? Object.assign({}, m, { state: "in play", mean: null }) : m;
+      return `<td class="rv-gc${cls}${m.key === pick ? " on" : ""}${play ? " play" : ""}" data-rv="row" data-v="${esc(m.key)}" title="${esc(tipOf(mm, oc))}"><svg viewBox="0 0 ${W} ${play ? 33 : 27}">${m.test ? `<text class="rv-tnum" x="1" y="7">${esc(m.test)}</text>` : ""}<line class="rv-zero" x1="${xOf(0, dom, x0, x1)}" y1="2" x2="${xOf(0, dom, x0, x1)}" y2="14"/>${whisker(mm, o, dom, x0, x1, 8, { number: isNum(m.mean), below: true, gap: 14 })}${play ? progressBar(live, x0, x1, 29, true) : ""}</svg></td>`;
     };
-    const th = (c) => (c.bracket && B ? `<th class="rv-brk" title="${esc(B.line)}">${esc(c.label)}<small>${esc(B.label.toLowerCase())}</small></th>` : `<th>${esc(c.label)}</th>`);
+    // The bracket's column says what it reads on: the title odds on the measure, nothing more on
+    // the title odds (every cell reads on them), and that it cannot move another outcome.
+    const tag = !B ? "" : apart ? B.label.toLowerCase() : oc === B.outcome ? "" : R().cannot;
+    const th = (c) => (c.bracket && B ? `<th class="rv-brk" title="${esc(B.line)}">${esc(c.label)}${tag ? `<small>${esc(tag)}</small>` : ""}</th>` : `<th>${esc(c.label)}</th>`);
     const head = `<tr><th></th><th class="rv-ref">all situations</th>${P.columns.map(th).join("")}</tr>`;
     const rows = P.lines.map((ln) => `<tr><th title="${esc(ln.label)}: ${esc(ln.plain || "")}"><b>${esc(ln.label)}</b><small>${esc(stepOf(Object.values(ln.cells)[0] || ln))}</small></th>${cell(ln.static, null, ln.no_static)}${P.columns.map((c) => cell(ln.cells[c.axis + "." + c.situation], c)).join("")}</tr>`).join("");
     const brk = B ? `<p class="sub rv-brkline">${esc(B.line)}</p>` : "";
@@ -355,7 +432,7 @@
   // size that reads; the whole chart when it is in focus (2).
   const SUMMARY = 5;
   function playedSummary(b) {
-    const P = b.played, o = P.measure;
+    const P = b.played;
     const all = b.kind === "tune" ? [] : b.kind === "situation"
       ? P.lines.flatMap((ln) => Object.values(ln.cells).map((c) => Object.assign({}, c, { label: ln.label })))
       : P.groups.flatMap((g) => g.marks);
@@ -366,27 +443,35 @@
       return `<ul class="rv-sum">${P.ladders.map((ld) => `<li><b>${esc(ld.label)}</b> ${esc(ld.words)}</li>`).join("")}</ul>
         ${run ? `<div class="rv-counts"><span class="rv-count">playoff odds <b>${esc(signed(run.made_playoffs.mean, "made_playoffs"))}</b> ± ${esc(pm(run.made_playoffs.se, "made_playoffs"))}</span><span class="rv-count">final rank <b>${esc(signed(run.rank.mean, "rank"))}</b> ± ${esc(pm(run.rank.se, "rank"))}</span></div><p><span class="rv-chip big">${esc(T.verdict)}</span></p>` : `<p class="empty">${esc(T.status)}</p>`}${more}`;
     }
-    const top = all.filter((m) => isNum(m.mean) && !m.bracket).sort((a, c) => Math.abs(c.mean) - Math.abs(a.mean)).slice(0, SUMMARY);
-    const rows = top.map((m) => `<li class="rv-sumrow" title="${esc(tipOf(m, o))}"><span class="rv-${esc(m.look || "level")}">${SHAPE[m.look] || "●"}</span><span><b>${esc(m.label)}</b> ${esc(stepOf(m))}${m.situation ? " · " + esc(R().situation_words[m.situation] || m.situation) : ""}</span><span class="rv-sumfig">${esc(figure(m, o))}</span></li>`).join("");
-    const list = top.length ? `<span class="k">The ${top.length} largest changes against today's settings, in ${esc(P.measure_label.toLowerCase())}</span><ul class="rv-sum">${rows}</ul>` : `<p class="empty">No test is written yet.</p>`;
-    return `${testsHead(P)}<div class="rv-counts">${counts}</div>${list}${more}`;
+    const oc = outcome(), seen = all.map((m) => onOutcome(m, oc));
+    const top = seen.filter((m) => isNum(m.mean) && !(m.bracket && oc === P.measure)).sort((a, c) => Math.abs(c.mean) - Math.abs(a.mean)).slice(0, SUMMARY);
+    const rows = top.map((m) => `<li class="rv-sumrow" title="${esc(tipOf(m, oc))}"><span class="rv-${esc(m.look || "level")}">${SHAPE[m.look] || "●"}</span><span><b>${esc(m.label)}</b> ${esc(stepOf(m))}${m.situation ? " · " + esc(R().situation_words[m.situation] || m.situation) : ""}</span><span class="rv-sumfig">${esc(figure(m, oc))}</span></li>`).join("");
+    const list = top.length ? `<span class="k">The ${top.length} largest changes against today's settings, in ${esc(O(oc).label.toLowerCase())}</span><ul class="rv-sum">${rows}</ul>` : `<p class="empty">No test is written yet.</p>`;
+    const on = b.read.tally_on ? `<span class="k">${esc(b.read.tally_on)}</span>` : "";
+    return `${testsHead(P)}${on}<div class="rv-counts rv-sumc">${counts}</div>${list}${more}`;
   }
   // A screen's count of separate tests, and that each moves one knob alone: where the eye lands.
   const testsHead = (P) => (isNum(P.tests) ? `<p class="rv-tests"><b>${esc(P.tests)}</b> separate tests · ${esc(P.alone)}</p>` : "");
-  function testLine(b) {
-    const m = picked(chosenKey(b));
-    return m && m.alone ? `<p class="rv-testline">${esc(m.alone)}</p>` : "";
+  // S5: one control over the chart, an outcome at a time on one axis; the screen's own measure
+  // marked, and final rank's direction said when it is chosen.
+  function outcomeSwitch(P) {
+    const o = outcome(), own = (k) => (k === P.measure ? " rv-own" : "");
+    const btn = (k) => `<button data-rv="outcome" data-v="${esc(k)}" class="${k === o ? "on" : ""}${own(k)}"${k === P.measure ? ` title="${esc(R().reads_on)}"` : ""}>${esc(O(k).label)}</button>`;
+    const lower = O(o).better < 0 ? `<small>${esc(R().lower)}</small>` : "";
+    return `<div class="rv-switch" title="${esc(P.how)}"><span class="k">${esc(R().switch_head)}</span><span class="seg">${(R().outcomes || []).map(btn).join("")}</span>${lower}</div>`;
   }
   function playedBody(b) {
     const P = b.played, live = S.views[b.folder];
     if (S.panel !== "played") return playedSummary(b);
     if (b.kind === "tune") return tuneChart(P);
-    const how = `<p class="rv-how">The ${esc(P.change)}, in ${esc(P.measure_label.toLowerCase())}: ${esc(P.how)}.</p>`;
-    if (b.kind === "situation") return testsHead(P) + how + gridChart(P, live) + testLine(b);
-    return testsHead(P) + how + screenChart(P, live) + testLine(b);
+    if (b.kind === "situation") return testsHead(P) + outcomeSwitch(P) + gridChart(P, live);
+    return testsHead(P) + outcomeSwitch(P) + screenChart(P, live);
   }
 
   // ------------------------------------------------------------------ read
+  // The Read panel. A screen's (S4): the tally on its own measure, said, beside the rule behind
+  // "clearly"; the largest gain and loss; today's settings on every outcome; the tests written
+  // and the seasons played. A tune's: its test's two numbers.
   function readPanel(b) {
     const T = b.read;
     const tiles = T.tiles.map((t) => isNum(t.n)
@@ -394,11 +479,44 @@
       : `<div class="rv-tile"><b${t.look ? ` class="rv-${esc(t.look)}"` : ""}>${t.look ? esc(signed(t.mean, t.outcome)) : esc(val(t.mean, t.outcome))}</b><small>± ${esc(pm(t.se, t.outcome))} · ${esc(t.label)}</small></div>`).join("");
     const r = T.reading;
     const reading = r ? `<div class="rv-reading"><span class="k"><span class="badge ${esc(r.level)}">${esc(r.level)}</span> the lead's reading · ${esc(r.date)}</span><p class="rv-clamp">${esc(r.text)}</p>${fold("reading", "", "more", `<p>${esc(r.text)}</p>`)}</div>` : `<p class="empty">${esc(T.no_reading)}</p>`;
-    return `<div class="rv-tiles">${tiles}</div><p><span class="rv-chip big">${esc(T.chip)}</span></p>${reading}${fold("not", "rv-not", "What this does not show", `<ul>${T.not_shown.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`)}`;
+    const tail = `<p><span class="rv-chip big">${esc(T.chip)}</span></p>${reading}${fold("not", "rv-not", "What this does not show", `<ul>${T.not_shown.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`)}`;
+    if (b.kind === "tune") return `<div class="rv-tiles">${tiles}</div>${tail}`;
+    const sf = b.census && b.census.so_far, on = T.tally_on ? `<span class="k">${esc(T.tally_on)}</span>` : "";
+    const done = sf ? `<div class="rv-counts"><span class="rv-count"><b>${esc(num(sf.written.n))}</b> of ${esc(num(sf.of))} ${esc(sf.written.label)}</span><span class="rv-count"><b>${esc(num(sf.seasons.n))}</b> ${esc(sf.seasons.label)}</span></div>` : "";
+    if (S.panel !== "read") {
+      // Out of focus: the same numbers as counts, a line each (the tiles wait for focus).
+      const counts = T.tiles.filter((t) => isNum(t.n)).map((t) => `<span class="rv-count"><b${t.look ? ` class="rv-${esc(t.look)}"` : ""}>${t.look && SHAPE[t.look] ? SHAPE[t.look] + " " : ""}${esc(t.n)}</b> ${esc(t.label)}</span>`).join("");
+      const rule = T.clearly ? `<span class="rv-count rv-rulec" title="${esc(T.clearly.label)}"><b>${esc(T.clearly.big)}</b> the line for clearly</span>` : "";
+      const ex1 = (x) => (x.none ? `<span>${esc(x.label)}: ${esc(x.none)}</span>` : `<span><span class="rv-${esc(x.look || "level")}">${SHAPE[x.look] || SHAPE.level}</span> <b>${esc(change(x, x.outcome))}</b> ${esc(x.label)}: test ${esc(x.test)}, ${esc(x.name)}</span>`);
+      const exs = T.extremes ? `<div class="rv-exts">${ex1(T.extremes.gain)}${ex1(T.extremes.loss)}</div>` : "";
+      const today1 = T.today ? `<span class="k">${esc(T.today_head)}</span><div class="rv-counts rv-todayc">${T.today.map((t) => `<span class="rv-count"><b>${esc(val(t.mean, t.outcome))}</b> ${esc(t.label)}</span>`).join("")}</div>` : T.no_today ? `<p class="sub">${esc(T.no_today)}</p>` : "";
+      return `${on}<div class="rv-counts rv-sumc">${counts}${rule}</div>${exs}${today1}${done}${tail}`;
+    }
+    const rule = T.clearly ? `<div class="rv-tile rv-rule"><b>${esc(T.clearly.big)}</b><small>${esc(T.clearly.label)}</small></div>` : "";
+    const tally = `${on}<div class="rv-tiles">${tiles}${rule}</div>`;
+    const ex = (x) => (x.none ? `<div class="rv-tile"><small>${esc(x.label)}: ${esc(x.none)}</small></div>`
+      : `<div class="rv-tile rv-ext"><b><span class="rv-${esc(x.look || "level")}">${SHAPE[x.look] || SHAPE.level}</span> ${esc(signed(x.mean, x.outcome))}</b><small>± ${esc(pm(x.se, x.outcome))} · ${esc(x.label)}: test ${esc(x.test)}, ${esc(x.name)} ${esc(x.step)}${x.situation ? ", " + esc(x.situation) : ""}</small></div>`);
+    const extremes = T.extremes ? `<div class="rv-tiles">${ex(T.extremes.gain)}${ex(T.extremes.loss)}</div>` : "";
+    const today = T.today ? `<span class="k">${esc(T.today_head)}</span><div class="rv-tiles">${T.today.map((t) => `<div class="rv-tile sm"><b>${esc(val(t.mean, t.outcome))}</b><small>± ${esc(pm(t.se, t.outcome))} · ${esc(t.label)}${t.lower ? ", " + esc(t.lower) : ""}</small></div>`).join("")}</div>`
+      : T.no_today ? `<p class="sub">${esc(T.no_today)}</p>` : "";
+    return `<div class="rv-rcols"><div>${tally}${extremes}</div><div>${today}${done}${tail}</div></div>`;
   }
 
   // ------------------------------------------------------------------ the board
   const PANEL_NAMES = { built: "Built", played: "Played", read: "Read" };
+  // S1: the run's census, a drawn multiplication a line (each factor its number and label, the
+  // product large), what one season is, and so far while it plays.
+  function censusHtml(b) {
+    const C = b.census;
+    if (!C) return "";
+    const fac = (f, cls) => `<span class="rv-fac${cls ? " " + cls : ""}"><b>${esc(num(f.n))}</b> <small>${esc(f.label)}</small></span>`;
+    const head = (h) => (h ? `<span class="k">${esc(h)}</span> ` : "");
+    const line = (ln) => `<div class="rv-cline">${head(ln.head)}${ln.pending ? `<small>${esc(ln.pending)}</small>` : ln.factors.map((f) => fac(f)).join(' <i class="rv-op">×</i> ') + ' <i class="rv-op">=</i> ' + fac(ln.product, "rv-prod")}</div>`;
+    const season = C.season && C.season.length ? `<div class="rv-cline">${head(C.season_head)}${C.season.map((f) => fac(f)).join(" ")}</div>` : "";
+    const sf = C.live && C.so_far ? `<div class="rv-cline">${head(C.so_far_head)}${fac({ n: C.so_far.written.n, label: `of ${num(C.so_far.of)} ${C.so_far.written.label}` })} ${fac(C.so_far.seasons)}</div>` : "";
+    const np = C.not_played ? `<div class="rv-cline">${fac({ n: C.not_played, label: C.not_played_words })}</div>` : "";
+    return `<div class="rv-census">${C.lines.map(line).join("")}${season}${sf}${np}</div>`;
+  }
   function boardHtml() {
     const b = board();
     if (!b) return `<section class="panel"><p class="empty">${esc(R().none)}</p></section>`;
@@ -406,12 +524,12 @@
       const body = p === "built" ? part("rv-bbody", builtPanel(b)) : p === "played" ? part("rv-pbody", playedBody(b)) : readPanel(b);
       return `<section class="panel rv-p${p === S.panel ? " on" : ""}"><h3><button class="rv-ph" data-rv="panel" data-v="${p}"><span class="rv-num-k">${i + 1}</span> ${PANEL_NAMES[p]}</button></h3>${body}</section>`;
     }).join("");
-    const where = R().walk.indexOf(b.run);
+    const where = R().walk.indexOf(b.run), strip = b.kind === "tune" ? "" : piecesStrip(S.views[b.folder]);
     return `<div class="rv-bhead"><button class="btn ghost" data-rv="step" data-v="-1"${where <= 0 ? " disabled" : ""} aria-label="the run before">◀</button>
-      <div class="rv-btitle"><h2>${esc(b.title)}</h2><span class="sub"><code>${esc(b.run)}</code> · ${esc(b.days || "no piece yet")} · <span class="rv-chip">${esc(b.state_words)}</span>${b.folded ? ` · <span class="rv-chip dim">an engine live has left</span>` : ""}${b.next ? ` · ${esc(b.next)}` : ""}</span></div>
-      ${b.kind === "tune" ? "" : piecesStrip(S.views[b.folder])}
+      <div class="rv-btitle"><div class="rv-bname"><h2>${esc(b.title)}</h2><span class="sub"><code>${esc(b.run)}</code> · ${esc(b.days || "no piece yet")} · <span class="rv-chip">${esc(b.state_words)}</span>${b.folded ? ` · <span class="rv-chip dim">an engine live has left</span>` : ""}${b.next ? ` · ${esc(b.next)}` : ""}</span></div>${strip ? "" : censusHtml(b)}</div>
+      ${strip}
       <button class="btn ghost" data-rv="step" data-v="1"${where >= R().walk.length - 1 ? " disabled" : ""} aria-label="the run after">▶</button></div>
-      <div class="rv-panels">${panels}</div>`;
+      ${strip ? censusHtml(b) : ""}<div class="rv-panels">${panels}</div>`;
   }
   function aboutHtml() {
     if (!S.about) return "";
@@ -443,11 +561,9 @@
       const tile = (v, se, oc, label, look) => `<div class="rv-tile"><b class="rv-${esc(look || "level")}">${SHAPE[look] || "●"} ${esc(signed(v, oc))}</b><small>± ${esc(pm(se, oc))} · ${esc(label)}</small></div>`;
       const looks = R().looks || {};
       const tiles = `<div class="rv-tiles">${tile(m.mean, m.se, o, `${label.toLowerCase()}, ${looks[m.look] || ""}`, m.look)}${m.odds ? tile(m.odds.mean, m.odds.se, "made_playoffs", `playoff odds, ${looks[m.odds.look] || ""}`, m.odds.look) : ""}</div>`;
-      const se = m.seasons;
-      const seasons = se ? `<span class="k">Season by season · each bar one simulated season's change</span>${seasonBars(se, o)}<p class="sub">${esc(se.better)} of ${esc(se.diffs.length)} seasons better with the change, ${esc(se.worse)} worse, ${esc(se.same)} the same.</p>` : `<p class="sub">This record keeps no season-by-season changes.</p>`;
       const days = isNum(m.days) && sit ? `<p>The seat spent <b>${esc(Math.round(100 * m.days))}%</b> of its days in the ${esc(sit)}: the change was in force only then.</p>` : "";
       const counts = m.counts && m.counts.length ? `<table class="rv-ptab"><tr><th></th><th>today</th><th>this test</th></tr>${m.counts.map((c) => `<tr><td>${esc(c.what)}</td><td>${esc(fx(c.today, 1))}</td><td>${esc(fx(c.test, 1))}</td></tr>`).join("")}</table>` : "";
-      body = tiles + days + seasons + counts;
+      body = tiles + days + counts;
     }
     const rec = m.record ? `<p class="sub">Its record: <code>${esc(m.record)}</code></p>` : "";
     return `<div class="rv-pop rv-tpop" role="dialog" aria-label="one test"><button class="rv-x" data-rv="close" aria-label="close">×</button>${head}${body}${rec}</div>`;
@@ -636,6 +752,7 @@
     if (what === "run") go(v);
     else if (what === "step") { const w = R().walk, i = w.indexOf(S.run) + Number(v); if (i >= 0 && i < w.length && i !== w.indexOf(S.run)) { go(w[i]); return true; } return false; }
     else if (what === "panel") { if (S.panel !== v) { S.panel = v; writeHash(); draw(); } }
+    else if (what === "outcome") { const b = board(); if (b && (R().outcomes || []).includes(v)) { S.outcome = v === b.played.measure ? null : v; writeHash(); draw(); } }
     else if (what === "row") { if (S.pick === v && S.pop === "test") S.pop = null; else { S.pick = v; S.pop = "test"; } draw(); }
     else if (what === "play") play(!S.playing);
     else if (what === "now") follow();
@@ -664,5 +781,5 @@
     return false;
   }
   function stop() { play(false); clearInterval(S.poll); S.poll = 0; S.el = null; }
-  window.RunsView = { page, mount, renew, act, key, stop, state: () => ({ run: S.run, panel: S.panel, pick: S.pick, pop: S.pop, about: S.about, polling: !!S.poll, t: S.t, playing: S.playing, speed: S.speed }) };
+  window.RunsView = { page, mount, renew, act, key, stop, state: () => ({ run: S.run, panel: S.panel, outcome: outcome(), pick: S.pick, pop: S.pop, about: S.about, polling: !!S.poll, t: S.t, playing: S.playing, speed: S.speed }) };
 })();

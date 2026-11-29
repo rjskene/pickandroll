@@ -168,6 +168,66 @@ COUNT_WORDS = {
     "claims_lost": "claims lost",
     "weeks_at_cap": "weeks at the add cap",
 }
+#: The statistics pass (the lead's second brief, on the user's "how many simulations are run
+#: per knob test" of 2026-11-29). S1, a run's census on its board's head: what is in it as a
+#: drawn multiplication, each factor with its label, the product computed here.
+CENSUS = {
+    "tests": "tests",
+    "seasons": "simulated seasons a test",
+    "cells": "seasons and projections a test",
+    "plays": "plays: today's settings, then with the one change",
+    "played": "seasons played",
+    "values": "values tried",
+    "value_seasons": "simulated seasons a value",
+    "value_plays": "plays: the current settings, then with the value",
+    "checks": "tests on a season no search played",
+    "check_plays": "plays: today's, then the set it took",
+    "teams": "teams",
+    "playoff_teams": "make the playoffs",
+    "playoff_weeks": "playoff weeks",
+    "written": "tests written",
+    "so_far": "seasons played so far",
+    "not_played": "more listed, not played",
+}
+#: The census's line heads.
+CENSUS_HEADS = {
+    "screen": None,
+    "search": "the search",
+    "search_now": "the search, so far",
+    "test": "the test",
+    "season": "one season",
+    "so_far": "so far",
+}
+#: A test's state counted as written (its seasons played) in the census.
+WRITTEN = ("played", "did nothing", NO_TITLE)
+#: S3, the test in view: its card's column heads (live's update reads on against off), the
+#: outcome the card's test reads on, and what an outcome a bracket test cannot move reads.
+COLUMNS = {"today": "today's settings", "test": "with the change", "change": "change ± SE"}
+ENGINE_COLUMNS = {"today": "update on", "test": "update off", "change": "on against off"}
+READS_ON = {"screen": "the screen reads on this", "bracket": "a bracket test reads on this"}
+LOWER = "lower is better"
+CANNOT = "cannot move"
+STATE_MEANS[CANNOT] = "the standings are final before the bracket starts"
+NOT_RECORDED = "not in its record"
+STATE_MEANS[NOT_RECORDED] = "its record holds no result on this"
+#: What the seat did: the few counts that explain a change (the pop-out keeps them all).
+SEAT_DID = ("adds_per_week", "claims_won", "weeks_at_cap")
+SEAT_HEAD = "what the seat did"
+#: The seasons' split, season by season, on the outcome the test reads on.
+SPLIT = {"better": "better", "same": "the same", "worse": "worse"}
+SPLIT_HEAD = "season by season, on {outcome}"
+NO_SEASONS = "Its record keeps no season-by-season results, so the split cannot be drawn."
+#: S4, the Read panel: the rule behind "clearly", its own tile so the tally is not a verdict.
+CLEARLY = {
+    "big": "1 SE",
+    "label": "clearly: a change more than one SE from 0; inside it, no clear difference",
+}
+TALLY_ON = "the counts, on {outcome}"
+EXTREMES = {"gain": "largest gain", "loss": "largest loss"}
+NO_EXTREME = {"gain": "no test moved it the better way", "loss": "no test moved it the worse way"}
+TODAY_HEAD = "today's settings, on every outcome"
+#: S5, the outcome switch over the chart: the outcomes in the page's order.
+SWITCH_HEAD = "change against today's settings, in"
 #: The board's three panels, in order.
 PANELS = ("built", "played", "read")
 #: The few largest marks of a screen's chart that carry their number on the page.
@@ -274,6 +334,7 @@ def _headline(card: Mapping[str, Any], run: Mapping[str, Any], board: Mapping[st
             "words": "better",
             "done": live.get("played"),
             "listed": (live.get("played") or 0) + (live.get("left") or 0),
+            "seasons": board["census"]["lines"][0]["product"]["n"],
         }
     left = card["tune"].get("left") or {}
     return {
@@ -376,15 +437,70 @@ def _days(pair: Mapping[str, Any] | None, cell: Any, axis: str, where: str) -> f
     return days[where] / sum(days.values())
 
 
-def _counts(first: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """A test's counts in plain words: today's side and the test's (the row's own counts)."""
+def _counts(first: Mapping[str, Any], keys: Sequence[str] = md.COUNTS) -> list[dict[str, Any]]:
+    """A test's counts in plain words: today's side and the test's (the row's own counts), of
+    ``keys`` in their order."""
     c = first.get("counts") or {}
     a, b = c.get("a") or {}, c.get("b") or {}
     return [
         {"what": COUNT_WORDS[k], "today": a.get(k), "test": b.get(k)}
-        for k in md.COUNTS
+        for k in keys
         if k in COUNT_WORDS and _num(a.get(k)) and _num(b.get(k))
     ]
+
+
+def _by_outcome(
+    first: Mapping[str, Any], measure: str, flip: bool, bracket: bool
+) -> dict[str, dict[str, Any] | None]:
+    """A played test's change on every outcome (S5's switch), the way the chart reads it: its
+    mean, SE and look, the screen's measure by the record's own rule (``survives``), any other
+    by its size above its SE; None on an outcome a bracket test cannot move (:data:`CANNOT`). A
+    mean or SE the record does not hold stays None (:data:`NOT_RECORDED`)."""
+    out: dict[str, dict[str, Any] | None] = {}
+    for o in md.OUTCOMES:
+        if bracket and o != BRACKET_OUTCOME:
+            out[o] = None
+            continue
+        rule = first.get("survives") if o == measure and not bracket else None
+        d = md._judged(first.get("diff") or {}, o, cleared=rule, flip=flip)
+        known = d["mean"] is not None and d["se"] is not None
+        out[o] = {
+            "mean": d["mean"] if known else None,
+            "se": d["se"] if known else None,
+            "look": _look(d) if known else None,
+        }
+    return out
+
+
+def _stats(
+    first: Mapping[str, Any], by: Mapping[str, Any], reads: str, bracket: bool
+) -> list[dict[str, Any]]:
+    """S3's table: a row an outcome, today's side, the test's and the change (``by``), the
+    outcome the test reads on marked, final rank's direction said, and an outcome a bracket
+    test cannot move said so (never a 0)."""
+    a, b = first.get("a") or {}, first.get("b") or {}
+    out = []
+    for o, spec in md.OUTCOMES.items():
+        today, test = (a.get(o) or {}).get("mean"), (b.get(o) or {}).get("mean")
+        cannot = bracket and o != BRACKET_OUTCOME
+        change = by.get(o)
+        out.append(
+            {
+                "outcome": o,
+                "label": spec["label"],
+                "lower": LOWER if spec["better"] < 0 else None,
+                "reads": o == reads,
+                "today": today if _num(today) else None,
+                "test": test if _num(test) else None,
+                "change": None if cannot or not change or change["mean"] is None else change,
+                "state": CANNOT
+                if cannot
+                else None
+                if change and change["mean"] is not None
+                else NOT_RECORDED,
+            }
+        )
+    return out
 
 
 def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
@@ -445,6 +561,7 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
                 d = (first.get("diff") or {}).get(BRACKET_OUTCOME) or {}
                 got = md.judged(d | {"better": md.OUTCOMES[BRACKET_OUTCOME]["better"]})
             pair = pairs.get(files.get(key, f"{key}.json"))
+            by = _by_outcome(first, measure, flip, bracket)
             mark |= {
                 "state": "played",
                 "mean": got["mean"],
@@ -459,6 +576,14 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
                 "seasons": _seasons(pair, mark["outcome"], flip),
                 "counts": _counts(first),
                 "record": files.get(key),
+                "by": by,
+                "stats": _stats(first, by, mark["outcome"], bracket),
+                "columns": ENGINE_COLUMNS if flip else COLUMNS,
+                "reads_on": READS_ON["bracket" if bracket else "screen"],
+                "did": _counts(first, SEAT_DID),
+                "split_head": SPLIT_HEAD.format(
+                    outcome=md.OUTCOMES[mark["outcome"]]["label"].lower()
+                ),
             }
             if bracket and (got["mean"] is None or got["se"] is None):
                 mark |= {
@@ -526,6 +651,182 @@ def _domain(marks: Sequence[Mapping[str, Any]]) -> float | None:
     return max(reach) if reach else None
 
 
+def _domains(marks: Sequence[Mapping[str, Any]]) -> dict[str, float | None]:
+    """S5: the chart's one axis on each outcome, over the marks that read on it (``by``): on the
+    title odds every cell, a bracket one too; on another outcome only those it can move."""
+    out: dict[str, float | None] = {}
+    for o in md.OUTCOMES:
+        on = [(m.get("by") or {}).get(o) for m in marks]
+        out[o] = _domain([d for d in on if d])
+    return out
+
+
+def _extremes(marks: Sequence[Mapping[str, Any]], measure: str) -> dict[str, dict[str, Any]]:
+    """S4: the largest gain and the largest loss on the screen's measure, of the knob tests the
+    measure can see (not live's update, read the other way round, nor a bracket test); each its
+    test's number, name, step and situation, its number and SE; or the words that none moved it
+    that way."""
+    better = md.OUTCOMES[measure]["better"]
+    seen = [m for m in marks if m.get("mean") is not None and not m["engine"] and not m["bracket"]]
+
+    def tile(which: str, m: Mapping[str, Any] | None) -> dict[str, Any]:
+        if m is None:
+            return {"label": EXTREMES[which], "none": NO_EXTREME[which]}
+        return {
+            "label": EXTREMES[which],
+            "key": m["key"],
+            "test": m.get("test"),
+            "name": m["label"],
+            "step": _step(m),
+            "situation": SITUATION_WORDS[m["situation"]] if m.get("situation") else None,
+            "mean": m["mean"],
+            "se": m["se"],
+            "look": m["look"],
+            "outcome": measure,
+        }
+
+    up = max(seen, key=lambda m: m["mean"] * better, default=None)
+    down = min(seen, key=lambda m: m["mean"] * better, default=None)
+    return {
+        "gain": tile("gain", up if up is not None and up["mean"] * better > 0 else None),
+        "loss": tile("loss", down if down is not None and down["mean"] * better < 0 else None),
+    }
+
+
+def _cells_n(src: Mapping[str, Any], run: Mapping[str, Any]) -> int:
+    """How many cells (a season and a set of projections each) one test plays: the first played
+    row's (a screen's row, a tune's value) result's, else the world's seasons times its
+    projections."""
+    rec = src.get("record") or {}
+    results = [r.get("result") for r in rec.get("rows") or []]
+    results += [v.get("result") for st in rec.get("steps") or [] for v in st.get("values") or []]
+    for res in results:
+        cells = res.get("cells") if isinstance(res, Mapping) else None
+        if isinstance(cells, Mapping):
+            n = sum(len(by) for by in cells.values() if isinstance(by, Mapping))
+            if n:
+                return n
+    fc = [x for x in str(run.get("forecasters") or "").split(", ") if x]
+    return max(1, len(run.get("seasons") or [])) * max(1, len(fc))
+
+
+def _factor(n: Any, label: str) -> dict[str, Any]:
+    return {"n": n if _num(n) else None, "label": label}
+
+
+def _line(head: str | None, factors: list[dict[str, Any]]) -> dict[str, Any]:
+    """One multiplication of the census: its factors and their product (None when the record
+    does not hold a factor)."""
+    ns = [f["n"] for f in factors]
+    product = math.prod(ns) if all(n is not None for n in ns) else None
+    return {
+        "head": head,
+        "factors": factors,
+        "product": _factor(product, CENSUS["played"]),
+        "pending": None,
+    }
+
+
+def _season_shape(src: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What one simulated season is, from a pair's league shape: the teams, how many make the
+    playoffs, the playoff weeks; none when its pairs played more than one shape (a grid)."""
+    for p in (src.get("pairs") or {}).values():
+        shapes = (p.get("league") or {}).get("shapes") if isinstance(p, Mapping) else None
+        if not shapes:
+            continue
+        if len(shapes) != 1:
+            return []
+        sh = shapes[0]
+        return [
+            _factor(sh.get(k), CENSUS[k])
+            for k in ("teams", "playoff_teams", "playoff_weeks")
+            if _num(sh.get(k))
+        ]
+    return []
+
+
+def _census(lines: list[dict[str, Any]], src: Mapping[str, Any], state: str) -> dict[str, Any]:
+    return {
+        "lines": lines,
+        "season": _season_shape(src),
+        "season_head": CENSUS_HEADS["season"],
+        "so_far": None,
+        "so_far_head": CENSUS_HEADS["so_far"],
+        "not_played": 0,
+        "live": state in (IN_PLAY, PAUSED),
+    }
+
+
+def _screen_census(
+    src: Mapping[str, Any], run: Mapping[str, Any], marks: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """S1 for a screen: its tests (those that play: written, in play or waiting) × the
+    simulated seasons a test (× its cells, when more than one) × the two plays = the seasons
+    played; what one season is; and so far, the tests written and their seasons."""
+    per, cells = run.get("paths"), _cells_n(src, run)
+    to_play = [m for m in marks if m["state"] != "not played"]
+    written = [m for m in marks if m["state"] in WRITTEN]
+    factors = [_factor(len(to_play), CENSUS["tests"]), _factor(per, CENSUS["seasons"])]
+    if cells > 1:
+        factors.append(_factor(cells, CENSUS["cells"]))
+    factors.append(_factor(len(ARMS), CENSUS["plays"]))
+    each = per * cells * len(ARMS) if _num(per) else None
+    state = FROM_STATE.get(((run.get("live") or {}).get("state")), NEXT)
+    out = _census([_line(CENSUS_HEADS["screen"], factors)], src, state)
+    out["so_far"] = {
+        "written": _factor(len(written), CENSUS["written"]),
+        "of": len(to_play),
+        "seasons": _factor(
+            None if each is None else len(written) * each,
+            CENSUS["so_far" if out["live"] else "played"],
+        ),
+    }
+    out["not_played"] = len(marks) - len(to_play)
+    out["not_played_words"] = CENSUS["not_played"]
+    out["per_test"] = per * cells if _num(per) else None
+    return out
+
+
+def _tune_census(
+    src: Mapping[str, Any], card: Mapping[str, Any], run: Mapping[str, Any]
+) -> dict[str, Any]:
+    """S1 for a tune: the values tried (so far, while it plays) × the simulated seasons a value
+    × the two plays; then its test: the tests on a season no search played (a kind of rivals
+    and a set of projections each, the record's) × their seasons × the two plays, or the test's
+    status while it is not played."""
+    t = card["tune"]
+    per, cells = run.get("paths"), _cells_n(src, run)
+    values = sum(1 for lv in t["levers"] for v in lv["values"] if v.get("status") == sc.PLAYED)
+    factors = [_factor(values, CENSUS["values"]), _factor(per, CENSUS["value_seasons"])]
+    if cells > 1:
+        factors.append(_factor(cells, CENSUS["cells"]))
+    factors.append(_factor(len(ARMS), CENSUS["value_plays"]))
+    state = FROM_STATE.get(card["state"], NEXT)
+    live = state in (IN_PLAY, PAUSED)
+    lines = [_line(CENSUS_HEADS["search_now" if live else "search"], factors)]
+    cf = t["confirmation"]
+    if cf["played"]:
+        rec_cells = ((src.get("record") or {}).get("confirmation") or {}).get("cells") or {}
+        got = [
+            c.get("paths")
+            for by in rec_cells.values()
+            if isinstance(by, Mapping)
+            for c in by.values()
+            if isinstance(c, Mapping)
+        ]
+        each = got[0] if got and all(g == got[0] for g in got) else None
+        test = [
+            _factor(len(got), CENSUS["checks"]),
+            _factor(each, CENSUS["seasons"]),
+            _factor(len(ARMS), CENSUS["check_plays"]),
+        ]
+        lines.append(_line(CENSUS_HEADS["test"], test))
+    else:
+        lines.append({"head": CENSUS_HEADS["test"], "factors": [], "product": None,
+                      "pending": cf["status"]})  # fmt: skip
+    return _census(lines, src, state)
+
+
 def _tally(src: Mapping[str, Any], measure: str, marks: Sequence[Mapping[str, Any]]) -> dict:
     """A screen's tests by their look on the measure, as the Results tab counts them
     (``model.screen_result``: the record's own rule, over every cell of a row), of the tests
@@ -552,8 +853,10 @@ def _bracket(marks: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     }
 
 
-def _screen_played(src: Mapping[str, Any], card: Mapping[str, Any], paths: Any) -> dict[str, Any]:
-    measure = card["measure"]
+def _screen_played(
+    src: Mapping[str, Any], card: Mapping[str, Any], run: Mapping[str, Any]
+) -> dict[str, Any]:
+    measure, paths = card["measure"], run.get("paths")
     marks = _row_marks(src, measure)
     engine = next((m for m in marks if m["engine"]), None)
     rest = [m for m in marks if not m["engine"]]
@@ -579,6 +882,7 @@ def _screen_played(src: Mapping[str, Any], card: Mapping[str, Any], paths: Any) 
         "groups": list(groups.values()),
         "engine": engine,
         "domain": _domain([m for m in marks if not m["bracket"]]),
+        "domains": _domains(marks),
         "bracket": _bracket(marks),
         "counts": _tally(src, measure, marks),
         "tests": len(order),
@@ -587,11 +891,16 @@ def _screen_played(src: Mapping[str, Any], card: Mapping[str, Any], paths: Any) 
         "change": CHANGE,
         "knobs": _knobs(order),
         "chosen": _chosen(order),
+        "census": _screen_census(src, run, marks),
+        "extremes": _extremes(marks, measure),
     }
 
 
 def _situation_played(
-    src: Mapping[str, Any], card: Mapping[str, Any], fresh: Mapping[str, Any] | None, paths: Any
+    src: Mapping[str, Any],
+    card: Mapping[str, Any],
+    fresh: Mapping[str, Any] | None,
+    run: Mapping[str, Any],
 ) -> dict[str, Any]:
     """A situation screen as a grid: a knob's nudge a line, the situations across (the phases,
     then the standing's bands), each cell a mark; beside each line the same knob's static row
@@ -599,7 +908,7 @@ def _situation_played(
     not the bracket's (a line of bracket cells alone has none, :data:`NO_REFERENCE`). The
     bracket's column reads on the title odds, on an axis of its own (``bracket``); the shared
     axis is the other cells' and the references'."""
-    measure = card["measure"]
+    measure, paths = card["measure"], run.get("paths")
     marks = _row_marks(src, measure)
     statics = {}
     if fresh is not None:
@@ -645,6 +954,7 @@ def _situation_played(
         "lines": list(lines.values()),
         "static_from": None if fresh is None else fresh["name"],
         "domain": _domain(every),
+        "domains": _domains([*marks, *(x["static"] for x in lines.values() if x["static"])]),
         "bracket": _bracket(marks),
         "counts": _tally(src, measure, marks),
         "tests": len(order),
@@ -653,6 +963,8 @@ def _situation_played(
         "change": CHANGE,
         "knobs": _knobs(order),
         "chosen": _chosen(order),
+        "census": _screen_census(src, run, marks),
+        "extremes": _extremes(marks, measure),
     }
 
 
@@ -720,7 +1032,6 @@ def _tiles(card: Mapping[str, Any], played: Mapping[str, Any]) -> list[dict[str,
     bracket tests counted apart in a tile of their own."""
     if card["kind"] == "screen":
         c = played["counts"]
-        b = (card["screen"]["baseline"] or [None])[0]
         out = [
             {"label": LOOKS["up"], "n": c["up"], "look": "up"},
             {"label": LOOKS["down"], "n": c["down"], "look": "down"},
@@ -728,15 +1039,6 @@ def _tiles(card: Mapping[str, Any], played: Mapping[str, Any]) -> list[dict[str,
         ]
         if c["bracket"]:
             out.append({"label": BRACKET_COUNT, "n": c["bracket"], "look": None})
-        if b is not None:
-            out.append(
-                {
-                    "label": f"today's settings, {card['measure_words']}",
-                    "mean": b["measure"]["mean"],
-                    "se": b["measure"]["se"],
-                    "outcome": card["measure"],
-                }
-            )
         return out
     test = played["test"]
     run = test["run"]
@@ -758,6 +1060,29 @@ def _tiles(card: Mapping[str, Any], played: Mapping[str, Any]) -> list[dict[str,
             "look": _look(run["rank"]),
         },
     ]
+
+
+def _today(src: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    """S4: today's settings on every outcome, the baseline play's mean and SE (its first cell,
+    ``model.baseline_of``); None when the screen records no baseline."""
+    cells = (src.get("baseline") or {}).get("cells") or []
+    if not cells:
+        return None
+    got = cells[0].get("outcomes") or {}
+    out = []
+    for o, spec in md.OUTCOMES.items():
+        d = got.get(o) or {}
+        mean, se = d.get("mean"), d.get("se")
+        out.append(
+            {
+                "outcome": o,
+                "label": spec["label"],
+                "lower": LOWER if spec["better"] < 0 else None,
+                "mean": mean if _num(mean) else None,
+                "se": se if _num(se) else None,
+            }
+        )
+    return out
 
 
 def _reading(card: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -808,19 +1133,45 @@ def board_of(
             f"against opponents who {OPPONENT_WORDS['static']}",
         ]
     if kind == "screen":
-        played = _screen_played(src, card, run.get("paths"))
+        played = _screen_played(src, card, run)
     elif kind == "situation":
-        played = _situation_played(src, card, fresh, run.get("paths"))
+        played = _situation_played(src, card, fresh, run)
     else:
         played = _tune_played(card, _opponents(src))
+    census = played.pop("census", None) or _tune_census(src, card, run)
+    extremes = played.pop("extremes", None)
     if kind != "tune":
         built["knobs"] = played["knobs"]
         built["chosen"] = played["chosen"]
+        # S2: the seasons one test plays (in all its cells), drawn twice.
+        built["seasons"] = census["per_test"]
+        built["plays"] = len(ARMS)
+    measure_label = md.OUTCOMES[card["measure"]]["label"]
+    read: dict[str, Any] = {
+        "tiles": _tiles(card, played),
+        "chip": _short_verdict(card) if card["kind"] == "tune" else card["state_words"],
+        "reading": _reading(card),
+        "no_reading": card["no_reading"],
+        "not_shown": [card["not_shown"][0], NOT_SHOWN[card["kind"]], NO_LIVE],
+    }
+    if kind != "tune":
+        read |= {
+            "tally_on": TALLY_ON.format(outcome=measure_label.lower()),
+            "clearly": CLEARLY,
+            "extremes": extremes,
+            "today": _today(src),
+            "today_head": TODAY_HEAD,
+            "no_today": (card.get("screen") or {}).get("no_baseline"),
+        }
+    title = card["title"]
+    if kind == "situation":
+        title = f"{card['ruleset_name']}: situation screen"
     return {
         "run": card["name"],
         "folder": card["folder"],
         "kind": kind,
-        "title": card["title"],
+        "title": title,
+        "census": census,
         "ruleset": card["ruleset"],
         "station": station,
         "state": FROM_STATE.get(card["state"], NEXT),
@@ -831,13 +1182,7 @@ def board_of(
         "next": (card.get("tune") or {}).get("next"),
         "built": built,
         "played": played,
-        "read": {
-            "tiles": _tiles(card, played),
-            "chip": _short_verdict(card) if card["kind"] == "tune" else card["state_words"],
-            "reading": _reading(card),
-            "no_reading": card["no_reading"],
-            "not_shown": [card["not_shown"][0], NOT_SHOWN[card["kind"]], NO_LIVE],
-        },
+        "read": read,
     }
 
 
@@ -974,6 +1319,14 @@ def of(m: Mapping[str, Any], sources: Sequence[Mapping[str, Any]]) -> dict[str, 
         "looks": dict(LOOKS),
         "state_means": dict(STATE_MEANS),
         "situation_words": dict(SITUATION_WORDS),
+        "outcomes": list(md.OUTCOMES),
+        "switch_head": SWITCH_HEAD,
+        "split": {"head": SPLIT_HEAD, "words": dict(SPLIT), "none": NO_SEASONS},
+        "seat_head": SEAT_HEAD,
+        "cannot": CANNOT,
+        "not_recorded": NOT_RECORDED,
+        "lower": LOWER,
+        "reads_on": READS_ON["screen"],
         "stands": m["results"].get("stands"),
         "none": md.NO_RUNS,
     }
@@ -986,26 +1339,46 @@ __all__ = [
     "BRACKET_COUNT",
     "BRACKET_LINE",
     "BRACKET_OUTCOME",
+    "CANNOT",
+    "CENSUS",
+    "CENSUS_HEADS",
     "CHANGE",
+    "CLEARLY",
+    "COLUMNS",
     "COUNT_WORDS",
+    "ENGINE_COLUMNS",
     "ENGINE_LABEL",
     "ENGINE_PLAIN",
+    "EXTREMES",
     "FROM_QUEUE",
     "FROM_STATE",
     "HOW_TO_READ",
     "KNOB_LINE",
     "LOOKS",
+    "LOWER",
     "MARK_WORDS",
     "MOVES",
+    "NOT_RECORDED",
     "NOT_SHOWN",
+    "NO_EXTREME",
     "NO_LIVE",
     "NO_REFERENCE",
+    "NO_SEASONS",
     "NO_TITLE",
     "PANELS",
+    "READS_ON",
     "RULE_PLAIN",
+    "SEAT_DID",
+    "SEAT_HEAD",
     "SITUATION_WORDS",
+    "SPLIT",
+    "SPLIT_HEAD",
     "STATE_MEANS",
+    "SWITCH_HEAD",
     "TAKES",
+    "TALLY_ON",
+    "TODAY_HEAD",
+    "WRITTEN",
     "board_of",
     "is_bracket",
     "of",

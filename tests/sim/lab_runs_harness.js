@@ -5,10 +5,13 @@
 // with no pop-out open; the HTML with each pop-out open (the "i", a tune's rule, the first
 // test of each screen and a bracket test played); and any exception. With "jumps": what the
 // keys and the hash did (each step's result and the tab's state after it), what a poll and a
-// redraw did to the folds the reader opened, and what a model with no road draws.
+// redraw did to the folds the reader opened, and what a model with no road draws. With
+// "outcomes" and picks (run/key ...): each screen's Played panel on every outcome through the
+// hash, what the outcome switch did to the hash, and Built with each pick chosen (its
+// statistics card).
 "use strict";
 const fs = require("fs");
-const [runsJs, modelF, viewsF, mode] = process.argv.slice(2);
+const [runsJs, modelF, viewsF, mode, ...picks] = process.argv.slice(2);
 const model = JSON.parse(fs.readFileSync(modelF, "utf8"));
 const views = JSON.parse(fs.readFileSync(viewsF, "utf8"));
 const out = { pages: {}, pops: {}, problems: [] };
@@ -139,6 +142,39 @@ async function folds(RV, root) {
   return { live, poll, redraw, renew, shut, jump };
 }
 
+// S5: every outcome through the hash; the switch and the hash it writes; Built with a pick.
+async function outcomes(RV, root) {
+  const got = { pages: {}, hashes: {}, steps: [], cards: {} };
+  const open = async (hash) => { location.hash = hash; await RV.mount(root, model); await tick(); };
+  for (const [run, b] of Object.entries(model.road.boards)) {
+    if (b.kind === "tune") continue;
+    for (const o of model.road.outcomes) {
+      await open(`#runs/${encodeURIComponent(run)}/played/${o}`);
+      got.pages[`${run}/${o}`] = root.html;
+      got.hashes[`${run}/${o}`] = { hash: location.hash, outcome: RV.state().outcome };
+    }
+  }
+  const screens = model.road.walk.filter((r) => model.road.boards[r].kind !== "tune");
+  const note = (name, did) => got.steps.push({ name, did: did === undefined ? null : did, hash: location.hash, run: RV.state().run, outcome: RV.state().outcome });
+  await open(`#runs/${encodeURIComponent(screens[0])}/played`);
+  note("opened");
+  note("title chosen", RV.act("outcome", "title"));
+  note("rank chosen", RV.act("outcome", "rank"));
+  note("a jump to another screen", RV.act("run", screens[1]));
+  note("a panel", RV.act("panel", "read"));
+  note("the measure chosen", RV.act("outcome", model.road.boards[screens[1]].played.measure));
+  note("an unknown outcome", RV.act("outcome", "no-such-outcome"));
+  await open(`#runs/${encodeURIComponent(screens[0])}/played/no-such-outcome`);
+  note("an unknown outcome in the hash");
+  for (const pick of picks) {
+    const i = pick.indexOf("/"), run = pick.slice(0, i), k = pick.slice(i + 1);
+    await open(`#runs/${encodeURIComponent(run)}/built`);
+    RV.act("row", k); RV.act("close");
+    got.cards[pick] = root.html;
+  }
+  return got;
+}
+
 // A model with no road, and a road with no run: the tab says so and keys do nothing.
 async function noRoad(RV, root) {
   const said = {};
@@ -160,7 +196,8 @@ async function noRoad(RV, root) {
     out.jumps = await jumps(RV, root);
     out.folds = await folds(RV, root);
     out.no_road = await noRoad(RV, root);
-  } else await pages(RV, root);
+  } else if (mode === "outcomes") out.outcomes = await outcomes(RV, root);
+  else await pages(RV, root);
   RV.stop();
   console.log(JSON.stringify(out));
 })().catch((e) => { out.problems.push("harness: " + e.stack); console.log(JSON.stringify(out)); });
