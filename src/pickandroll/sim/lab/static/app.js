@@ -207,7 +207,7 @@
     const bars = L.tries ? L.bars.map((b) => `<div><b style="font-weight:500">${esc(b.name)}</b>${b.note ? `<br><small>${esc(b.note)}</small>` : ""}</div>
       <div class="bar"><span style="width:${(100 * b.seen) / L.tries}%"></span><em style="left:${Math.min(100, (100 * b.luck) / L.tries)}%" title="by luck alone"></em></div>
       <small>seen <b style="color:var(--text)">${esc(b.seen)}</b> · luck ${fx(b.luck, 1)}</small>`).join("") : `<p class="empty">No try yet.</p>`;
-    return `<section class="panel rs t${x.tone % 4}"><h2>${esc(x.name)}</h2><p class="sub">${esc(L.tries)} changes that did something in <code>${esc(x.screen || "no screen")}</code> · measured on ${esc(O(x.measure).label.toLowerCase())}</p>
+    return `<section class="panel rs t${x.tone % 4}"><h2>${esc(x.name)}</h2><p class="sub">${esc(L.tries)} changes that did something in <code>${esc(x.screen || "no screen")}</code>${x.checks.apart ? ` · ${esc(x.checks.apart.n)} ${esc(x.checks.apart.words)}` : ""} · measured on ${esc(O(x.measure).label.toLowerCase())}</p>
       <div class="k" style="margin-top:12px">Seen against luck alone <span style="color:var(--accent)">▏</span>= expected by luck</div><div class="luck">${bars}</div>
       ${a ? `<p class="verdict">${esc(a.text)}</p>` : ""}<div class="rule"></div>
       ${x.checks.flags.map((f) => `<div class="flag">${levelBadge(f.level)}<p><b>${esc(f.title)}.</b> ${esc(f.text)}${f.from === "notes" ? ` <span class="sub">(the lead's notes)</span>` : ""}</p></div>`).join("")}</section>`;

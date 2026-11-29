@@ -3550,11 +3550,12 @@ and the model lists those gaps (`generated.lacks`).
 
 **The checks.** Recomputed on every build, a ruleset at a time, on its latest screen.
 
-- **Luck.** A try is a played cell that did something. With no real effect, a difference over
-  its SE is about normal. So about 0.317 of tries clear one SE (half each way), about 0.0455
-  clear two SE, and the bar corrected for the number of tries (the normal quantile of 0.025 over
-  that number) is cleared by luck alone 0.05 times in all, however many tries there are. The page
-  sets what was seen beside what luck alone would give.
+- **Luck.** A try is a played cell that did something, and not a bracket test (the measure
+  cannot see it: the panel says the bracket tests apart, with their count). With no real
+  effect, a difference over its SE is about normal. So about 0.317 of tries clear one SE (half
+  each way), about 0.0455 clear two SE, and the bar corrected for the number of tries (the
+  normal quantile of 0.025 over that number) is cleared by luck alone 0.05 times in all,
+  however many tries there are. The page sets what was seen beside what luck alone would give.
 - **The flags.** Each is computed from the records:
   - **one season** and **one seed**: every searched figure is from one season, or one seed;
   - **fast tier only**: no row played on the exact tier;

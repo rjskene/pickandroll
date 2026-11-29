@@ -80,10 +80,11 @@ TWO_SE = 2.0 * (1.0 - NormalDist().cdf(2.0))
 #: ``FAMILY`` times in all, whatever n.
 FAMILY = 0.05
 LUCK = (
-    "a try is a played pair's cell that did something (a row that did nothing is no try); with "
-    "no real effect a difference over its SE is about normal, so about 0.317 of tries clear one "
-    "SE (0.159 each way), about 0.0455 clear two SE, and the corrected bar, the normal quantile "
-    "of 0.025 over the number of tries, is cleared by luck alone 0.05 times in all"
+    "a try is a played pair's cell that did something (a row that did nothing is no try, nor is a "
+    "bracket test: the standings are final before the bracket starts, so the measure cannot see "
+    "it); with no real effect a difference over its SE is about normal, so about 0.317 of tries "
+    "clear one SE (0.159 each way), about 0.0455 clear two SE, and the corrected bar, the normal "
+    "quantile of 0.025 over the number of tries, is cleared by luck alone 0.05 times in all"
 )
 
 #: The levers by name: a label, what the lever does for the seat in plain words (``plain``, the
@@ -541,6 +542,8 @@ BRACKET_OUTCOME = "title"
 CANNOT_MOVE = "cannot move: the standings are final before the bracket starts"
 #: Bracket tests counted apart from the tests the league's measure can see.
 BRACKET_COUNT = "bracket tests, read on title odds"
+#: Checks: the bracket tests left out of the tries, beside their count (PR runs view, R1).
+CHECKS_APART = "bracket tests left out: the measure cannot see them"
 
 
 def split_of(lever: str | None, key: str | None) -> tuple[str, str, str] | None:
@@ -2733,7 +2736,13 @@ def _ruleset_card(
             "words": "a screen's row, not a recommendation",
         },
         "stages": stages,
-        "checks": {"luck": luck_here, "flags": flags, "level": OK},
+        "checks": {
+            "luck": luck_here,
+            "flags": flags,
+            "level": OK,
+            # The tries leave the bracket tests out (LUCK); the panel says them apart.
+            "apart": {"n": len(apart), "words": CHECKS_APART} if apart else None,
+        },
         "tunes": [t["name"] for t in tunes if t["ruleset"] == rk],
     }
 
