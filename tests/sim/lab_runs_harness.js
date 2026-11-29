@@ -2,10 +2,10 @@
 // tests/sim/test_lab_runs.py. Usage: node lab_runs_harness.js RUNS_JS MODEL_JSON VIEWS_JSON [jumps]
 // VIEWS_JSON maps a screen's folder to its live view (/api/screen/<folder>); any other name is
 // not found. Prints one JSON object. Without "jumps": the tab's HTML for every run and panel
-// with no pop-out open; the HTML with each pop-out open (the "i", a tune's rule, and the first
-// test of each screen); and any exception. With "jumps": what the keys and the hash did (each
-// step's result and the tab's state after it), what a poll and a redraw did to the folds the
-// reader opened, and what a model with no road draws.
+// with no pop-out open; the HTML with each pop-out open (the "i", a tune's rule, the first
+// test of each screen and a bracket test played); and any exception. With "jumps": what the
+// keys and the hash did (each step's result and the tab's state after it), what a poll and a
+// redraw did to the folds the reader opened, and what a model with no road draws.
 "use strict";
 const fs = require("fs");
 const [runsJs, modelF, viewsF, mode] = process.argv.slice(2);
@@ -59,6 +59,9 @@ async function pages(RV, root) {
     if (b.kind === "tune") { RV.act("rule"); out.pops[`${run}/rule`] = root.html; RV.act("close"); }
     const k = b.kind === "tune" ? null : firstTest(b.played);
     if (k) { RV.act("row", k); out.pops[`${run}/test`] = root.html; RV.act("close"); }
+    // A bracket test's pop-out, where the board has one played.
+    const bk = (b.played.lines || []).flatMap((l) => Object.values(l.cells)).find((c) => c.bracket && c.state === "played");
+    if (bk) { RV.act("row", bk.key); out.pops[`${run}/bracket`] = root.html; RV.act("close"); }
   }
 }
 

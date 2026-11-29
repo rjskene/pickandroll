@@ -3686,13 +3686,26 @@ start shut but for "where it stands".
     groups first and live's update (on against off) last, each a dot and a bar of one SE either
     way, its change and SE in a column; a situation screen's grid, a line a knob's step and a
     column a situation, its first column the fresh screen's same step in every situation at
-    once; a tune's ladders. A row or cell opens the test's pop-out: the change and the playoff
-    odds as tiles; the change season by season as small bars when the record keeps `by_path`,
+    once; a tune's ladders. A **bracket test** (a cell of `phase` at `bracket`, told by its axis
+    and situation, never by a zero): the regular season is over before the bracket starts, so
+    the matchup and category wins, the playoff odds and the final rank cannot move whatever the
+    knob, and its record shows no change on any of them. Its cell reads on the record's title
+    odds instead, with their SE and their own look (`road.BRACKET_OUTCOME`), in a column set
+    apart on an axis of its own and labelled so, never on the grid's shared axis; one line says
+    why (`road.BRACKET_LINE`), under the grid, in "this test", the hover and the pop-out; a
+    record with no title odds says so ("no title odds"). A line of bracket cells alone has no
+    reference in the first column: a step in every situation at once is not a step in the
+    bracket alone. A row or cell opens the test's pop-out: the change and the playoff
+    odds as tiles (a bracket test's change on the title odds alone); the change season by season as small bars when the record keeps `by_path`,
     with how many went each way; for a situation test the share of the seat's days spent in
     that situation (the record's `days_*` counts, on the side with the change, over the axis's
     days); the counts, today's side against the test's; the record's file.
   - **Read**: the tiles (a screen's: how many tests came out clearly better, clearly worse or
-    with no clear difference, and today's settings on the league's measure; a tune's: its test's
+    with no clear difference, of the tests the measure can see, by the record's own rule as the
+    Results tab counts them (`model.screen_result`); its bracket tests counted apart, "bracket
+    tests, read on title odds", here, in the Played panel's summary and on the road's mark's
+    hover, and never among the summary's largest changes, which are on the measure; and
+    today's settings on the league's measure; a tune's: its test's
     change in the playoff odds and the final rank), the state as one chip, the lead's reading (its start, the rest under "more")
     and what this does not show.
 - **The transport**, in the run's header for a screen in play or paused: play and pause, three

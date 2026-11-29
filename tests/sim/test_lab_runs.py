@@ -96,6 +96,14 @@ def test_a_screen_s_board_numbers_each_test_and_says_it_moved_one_knob_alone():
     (mark,) = [x for x in m["road"]["marks"] if x["run"] == "s-made"]
     assert (mark["headline"]["tests"], mark["headline"]["n"]) == (10, 2)
     assert m["road"]["knob_line"] == road.KNOB_LINE
+    # A screen with no bracket test: no bracket axis, no tile of its own, the card's counts.
+    card = next(c for c in m["results"]["cards"] if c["name"] == "s-made")["screen"]["counts"]
+    assert P["bracket"] is None and mark["headline"]["bracket"] == 0
+    assert P["counts"] == {"up": card["up"], "down": card["down"], "level": card["level"],
+                           "bracket": 0}  # fmt: skip
+    assert road.BRACKET_COUNT not in [t["label"] for t in b["read"]["tiles"]]
+    assert not any(x["bracket"] for x in order) and all(x["outcome"] == "matchup_wins"
+                                                        for x in order)  # fmt: skip
 
 
 def seasons_of(bs: list[float], base: float = 5.0) -> dict:
@@ -153,6 +161,7 @@ def test_the_tab_s_fixed_words_carry_no_shorthand():
     words += list(road.ALONE.values()) + list(road.LOOKS.values()) + list(road.ARMS.values())
     words += list(road.STATE_MEANS.values()) + [a["words"] for a in road.ABOUT]
     words += [*road.NOT_SHOWN.values(), road.NO_LIVE, *road.RULE_PLAIN]
+    words += [road.BRACKET_LINE, road.BRACKET_COUNT, road.NO_REFERENCE]
     for w in words:
         assert not re.search(r"\b(B less A|paths?|a pair|whisker)\b", w), w
 
@@ -257,10 +266,12 @@ def made_root(root: Path) -> Path:
         for axis, where in (("phase", "opening"), ("phase", "bracket"), ("standing", "line")):
             k += 1
             key = f"daily_cap@{axis}.{where}-{tag}"
-            mean = [0.3, -0.7, 0.9][k - 1] if k <= 3 else None
+            mean = [0.3, 0.0, 0.9][k - 1] if k <= 3 else None
             status = "played" if mean is not None else "to play"
             r = row(key, f"daily_cap@{axis}", mean, values=vals, status=status)
             r["override"] = f"daily_cap@{axis}.{where}"
+            if where == "bracket" and mean is not None:
+                bracketed(r, (0.04, 0.01))
             rows.append(r)
     left = [r["key"] for r in rows if r["result"] is None]
     sit = screen(
@@ -555,10 +566,150 @@ def test_a_situation_line_sits_beside_its_ruleset_s_newest_fresh_screen():
         ("phase", "opening"), ("standing", "line"),
     ]  # fmt: skip
     assert set(line["cells"]) == {"phase.opening", "standing.line"}
+    # No bracket column: no axis of its own, no column set apart, every reference kept.
+    assert P["bracket"] is None and not any(c["bracket"] for c in P["columns"])
+    assert line["no_static"] is None and P["counts"]["bracket"] == 0
     # A ruleset with no fresh screen of its own has no reference (never another ruleset's).
     Q = B["s-sit-each"]["played"]
     assert Q["static_from"] is None and all(ln["static"] is None for ln in Q["lines"])
     assert Q["domain"] == 0.4 + 0.5
+
+
+# --------------------------------------------------------------------------- a bracket test
+def bracketed(r: dict, title: tuple[float, float] | None = (0.0, 0.0)) -> dict:
+    """A bracket cell's record as a real one reads: the regular season is over before the
+    bracket starts, so every standings' outcome is 0 with SE 0 (no figure clears); the title
+    odds ``title``, its mean and SE."""
+    for by in r["result"]["cells"].values():
+        for c in by.values():
+            c["difference"] = {o: {"mean": 0.0, "se": 0.0, "n": 8} for o in md.OUTCOMES}
+            c["difference"]["title"] = {"mean": title[0], "se": title[1], "n": 8}
+            c["clears"] = False
+    r["result"]["survives"] = False
+    return r
+
+
+def no_title(s: dict, key: str) -> None:
+    """A screen's row whose record holds no title odds (a record written without them)."""
+    (r,) = [r for r in s["record"]["rows"] if r["key"] == key]
+    for by in r["result"]["cells"].values():
+        for c in by.values():
+            del c["difference"]["title"]
+
+
+def test_a_bracket_test_reads_on_the_title_odds_apart_and_is_counted_apart():
+    fresh = screen(
+        "s-fresh",
+        ONE_WIN,
+        [row("daily_cap-plus", "daily_cap", 0.03, 0.02, values=(2, 3)),
+         row("daily_cap-minus", "daily_cap", -0.01, 0.02, values=(2, 1))],
+        started="2026-01-01T10:00:00+00:00",
+        finished="2026-01-01T11:00:00+00:00",
+    )  # fmt: skip
+    sit = screen(
+        "s-sit",
+        ONE_WIN,
+        [
+            split("daily_cap@phase.opening-plus", 0.05, se=0.02),
+            split("daily_cap@phase.middle-plus", 0.0, se=0.03),
+            bracketed(split("daily_cap@phase.bracket-plus", 0.0, se=0.0), (0.08, 0.02)),
+            bracketed(split("daily_cap@phase.bracket-minus", 0.0, se=0.0)),
+        ],
+        started="2026-01-03T10:00:00+00:00",
+        finished="2026-01-03T11:00:00+00:00",
+    )
+    one = {"a": {"title": 0.125, "matchup_wins": 5.0}, "b": {"title": 0.25, "matchup_wins": 5.0}}
+    same = {"a": {"title": 0.125, "matchup_wins": 5.0}, "b": {"title": 0.125, "matchup_wins": 5.0}}
+    sit["pairs"]["daily_cap@phase.bracket-plus.json"]["by_path"] = {
+        "by_season": {"2023": {"prior": [one, same]}}
+    }
+    no_title(sit, "daily_cap@phase.bracket-minus")
+    m = built([fresh, sit])
+    b = m["road"]["boards"]["s-sit"]
+    P = b["played"]
+    cells = {c["key"]: c for ln in P["lines"] for c in ln["cells"].values()}
+    up = cells["daily_cap@phase.opening-plus"]
+    brk = cells["daily_cap@phase.bracket-plus"]
+    none = cells["daily_cap@phase.bracket-minus"]
+    # Told by its axis and situation, not by a zero: the opening's cell is not one, nor the
+    # middle's, whose change on the measure is 0 (a level test the measure sees).
+    assert (up["bracket"], up["outcome"]) == (False, "matchup_wins")
+    zero = cells["daily_cap@phase.middle-plus"]
+    assert (zero["bracket"], zero["outcome"], zero["mean"], zero["look"]) == (
+        False, "matchup_wins", 0.0, "level")  # fmt: skip
+    assert (brk["bracket"], brk["outcome"]) == (True, "title")
+    # Its number is the record's title difference and SE, its look by its size above the SE,
+    # its seasons on the title odds; no playoff odds (they cannot move either).
+    assert (brk["state"], brk["mean"], brk["se"], brk["look"]) == ("played", 0.08, 0.02, "up")
+    assert brk["words"] == md.SIDE_WORDS["better"] and brk["odds"] is None
+    assert brk["seasons"] == {"diffs": [0.125, 0.0], "better": 1, "worse": 0, "same": 1}
+    # A bracket test whose record holds no title odds says so, by name.
+    assert (none["state"], none["mean"], none["se"], none["look"]) == (road.NO_TITLE, None, None,
+                                                                      None)  # fmt: skip
+    assert none["means"] == road.STATE_MEANS[road.NO_TITLE] and "title odds" in none["means"]
+    # The bracket's own axis, label and line; the shared axis is the other cells' and the
+    # reference's (0.05 and its SE the widest of those, under the bracket's 0.08).
+    assert P["bracket"] == {
+        "outcome": "title", "label": md.OUTCOMES["title"]["label"], "domain": 0.08 + 0.02,
+        "line": road.BRACKET_LINE,
+    }  # fmt: skip
+    assert P["domain"] == 0.05 + 0.02
+    assert [(c["situation"], c["bracket"]) for c in P["columns"]] == [
+        ("opening", False), ("middle", False), ("bracket", True),
+    ]  # fmt: skip
+    # A line of bracket cells alone has no reference: a static step is not a bracket step.
+    lines = {ln["tag"]: ln for ln in P["lines"]}
+    assert lines["plus"]["static"]["key"] == "daily_cap-plus"
+    assert lines["plus"]["no_static"] is None
+    assert (lines["minus"]["static"], lines["minus"]["no_static"]) == (None, road.NO_REFERENCE)
+    # Counted apart: better, worse and level are of the tests the measure can see.
+    assert P["counts"] == {"up": 1, "down": 0, "level": 1, "bracket": 2}
+    tiles = {t["label"]: t for t in b["read"]["tiles"]}
+    assert [tiles[road.LOOKS[k]]["n"] for k in ("up", "down", "level")] == [1, 0, 1]
+    assert (tiles[road.BRACKET_COUNT]["n"], tiles[road.BRACKET_COUNT]["look"]) == (2, None)
+    (mark,) = [x for x in m["road"]["marks"] if x["run"] == "s-sit"]
+    assert (mark["headline"]["tests"], mark["headline"]["n"], mark["headline"]["bracket"]) == (
+        4, 1, 2)  # fmt: skip
+    # The board opens on the largest change on the measure, never a bracket test's (another
+    # scale).
+    assert b["built"]["chosen"] == "daily_cap@phase.opening-plus"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_tab_draws_a_bracket_test_on_the_title_odds(tmp_path):
+    _, out = harness(tmp_path)
+    assert out["problems"] == []
+    key = "daily_cap@phase.bracket-plus"
+    page = unescape(out["pages"]["s-sit/played"])
+    # The grid: the bracket's column labelled with its own measure, its cell's number the title
+    # odds' (never the standings' 0), its hover on the title odds and why; the line once.
+    (head,) = re.findall(r'<th class="rv-brk"[^>]*>.*?</th>', page, flags=re.DOTALL)
+    assert "bracket" in head and "title odds" in head
+    cell = rf'<td class="rv-gc rv-brk[^"]*" data-rv="row" data-v="{re.escape(key)}".*?</td>'
+    (td,) = re.findall(cell, page, flags=re.DOTALL)
+    (num,) = re.findall(r'<text class="rv-num"[^>]*>([^<]*)</text>', td)
+    assert num == "+4.0 pts" and "0.00" not in td and "matchup" not in td.lower()
+    assert "Change in title odds: +4.0 pts ± 1.0 pts" in td and road.BRACKET_LINE in td
+    assert page.count(f'<p class="sub rv-brkline">{road.BRACKET_LINE}') == 1
+    # The counts: of the tests the measure can see, the bracket's apart, on Read and in the
+    # summary; the summary's largest changes are on the measure, so the bracket test is not
+    # among them.
+    read = unescape(out["pages"]["s-sit/read"])
+    assert f"<b>1</b><small>{road.BRACKET_COUNT}</small>" in read
+    assert f"<b>1</b> {road.BRACKET_COUNT}" in read  # the Played panel's summary, out of focus
+    (summary,) = re.findall(r'<ul class="rv-sum">.*?</ul>', read, flags=re.DOTALL)
+    assert "bracket" not in summary and "+0.00" not in summary
+    # The road's mark counts it apart on hover.
+    assert "1 bracket tests read on title odds" in page
+    # Its pop-out: the title odds' tile, the line, no playoff odds.
+    pop = unescape(out["pops"]["s-sit/bracket"])
+    pop = pop[pop.index('<div class="rv-pop rv-tpop"') :]
+    assert "+4.0 pts" in pop and "title odds, clearly better" in pop and road.BRACKET_LINE in pop
+    assert "playoff odds" not in pop
+    # A screen with no bracket column draws none of it.
+    fresh = unescape(out["pages"]["s-fresh/played"]) + unescape(out["pages"]["s-fresh/read"])
+    assert "rv-brk" not in fresh and road.BRACKET_COUNT not in fresh
+    assert road.BRACKET_LINE not in fresh
 
 
 def test_a_tune_stopped_between_pieces_on_the_road_and_its_board():

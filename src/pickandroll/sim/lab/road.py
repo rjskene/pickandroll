@@ -69,12 +69,31 @@ CHANGE = "change against today's settings"
 HOW_TO_READ = "the dot is the change, the bar is one SE either way; a bar that crosses 0 is level"
 #: A mark's look in words: the tiles, the counts and the hovers.
 LOOKS = {"up": "clearly better", "down": "clearly worse", "level": "no clear difference"}
+#: A bracket test (the lead's F7 of the runs view): the regular season is over before the
+#: bracket starts, so the standings' measure, the matchup and category wins, the playoff odds
+#: and the final rank cannot move, whatever the knob; the title odds can. Its cell is told by
+#: its axis and situation (``policy.BRACKET``), never by a zero, reads on the title odds on a
+#: scale of its own, and is counted apart from the tests the measure can see.
+BRACKET_OUTCOME = "title"
+BRACKET_LINE = (
+    "The standings are final before the bracket starts, so a bracket test can only move the "
+    "title odds."
+)
+BRACKET_COUNT = "bracket tests, read on title odds"
+#: A bracket test whose record holds no title odds: its state.
+NO_TITLE = "no title odds"
+#: A line of bracket cells alone has no reference: the same step in every situation at once is
+#: not a step in the bracket alone.
+NO_REFERENCE = (
+    "No reference: the same step in every situation at once is not a step in the bracket alone."
+)
 #: A row with no number, in plain words (its hover).
 STATE_MEANS = {
     "not played": "no test was listed or run for this step",
     "did nothing": "the change altered no decision, so the seasons played out the same with and without it",
     "waiting": "not played yet",
     "in play": "being played now",
+    NO_TITLE: "its record holds no title odds, the one thing a bracket test can move",
 }
 #: The engine's own row: its label and what it is, in plain words.
 ENGINE_LABEL = "Live's update"
@@ -201,6 +220,12 @@ def split_of(lever: str | None, key: str | None) -> tuple[str, str, str] | None:
     return knob, axis, where
 
 
+def is_bracket(axis: str | None, where: str | None) -> bool:
+    """A cell of the bracket's weeks alone (``phase`` at ``bracket``): the regular season is
+    over before it starts, so only the title odds can move (:data:`BRACKET_LINE`)."""
+    return (axis, where) == (policy.PHASE, policy.BRACKET)
+
+
 def static_key(key: str, axis: str, where: str) -> str:
     """The static row a split row is set beside: its key without ``@axis.situation``."""
     return key.replace(f"@{axis}.{where}", "")
@@ -241,10 +266,11 @@ def _short_verdict(card: Mapping[str, Any]) -> str | None:
 def _headline(card: Mapping[str, Any], run: Mapping[str, Any], board: Mapping[str, Any]) -> dict:
     live = run.get("live") or {}
     if card["kind"] == "screen":
-        c = card["screen"]["counts"]
+        c = board["played"]["counts"]
         return {
             "tests": board["played"]["tests"],
             "n": c["up"],
+            "bracket": c["bracket"],
             "words": "better",
             "done": live.get("played"),
             "listed": (live.get("played") or 0) + (live.get("left") or 0),
@@ -366,7 +392,9 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
     difference on the measure, its SE and its look (up, down or level by the record's own rule,
     ``model._cells_of``), or its state when it has none; a played one with what its pop-out
     shows (the playoff odds, the change season by season, the counts, a situation's share of
-    days, the record's name)."""
+    days, the record's name). A bracket cell (:func:`is_bracket`) reads on the title odds
+    instead (``outcome``; its look by its size above its SE), with no playoff odds (they cannot
+    move either), or, when its record holds no title odds, says so (:data:`NO_TITLE`)."""
     rec = src.get("record") or {}
     left = set(rec.get("left") or [])
     pairs = src.get("pairs") or {}
@@ -382,6 +410,7 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
         first = cells[0]
         split = split_of(first.get("lever"), key)
         knob = split[0] if split else str(first.get("lever"))
+        bracket = bool(split) and is_bracket(split[1], split[2])
         mark: dict[str, Any] = {
             "key": key,
             "knob": knob,
@@ -396,6 +425,8 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
             "mean": None,
             "se": None,
             "look": None,
+            "bracket": bracket,
+            "outcome": BRACKET_OUTCOME if bracket else measure,
         }
         if key == md.ENGINE_ROW:
             mark["label"] = ENGINE_LABEL
@@ -410,6 +441,9 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
             flip = key == md.ENGINE_ROW
             both = md._cells_of(cells[:1], measure, flip=flip)[0]
             got, odds = both["measure"], both["made_playoffs"]
+            if bracket:
+                d = (first.get("diff") or {}).get(BRACKET_OUTCOME) or {}
+                got = md.judged(d | {"better": md.OUTCOMES[BRACKET_OUTCOME]["better"]})
             pair = pairs.get(files.get(key, f"{key}.json"))
             mark |= {
                 "state": "played",
@@ -419,11 +453,21 @@ def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
                 "words": got["words"],
                 "paths": first.get("paths"),
                 "cell": first.get("cell"),
-                "odds": {"mean": odds["mean"], "se": odds["se"], "look": _look(odds)},
-                "seasons": _seasons(pair, measure, flip),
+                "odds": None
+                if bracket
+                else {"mean": odds["mean"], "se": odds["se"], "look": _look(odds)},
+                "seasons": _seasons(pair, mark["outcome"], flip),
                 "counts": _counts(first),
                 "record": files.get(key),
             }
+            if bracket and (got["mean"] is None or got["se"] is None):
+                mark |= {
+                    "state": NO_TITLE,
+                    "mean": None,
+                    "se": None,
+                    "look": None,
+                    "means": STATE_MEANS[NO_TITLE],
+                }
             if split:
                 mark["days"] = _days(pair, first.get("cell"), split[1], split[2])
         out.append(mark)
@@ -466,9 +510,11 @@ def _knobs(marks: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _chosen(marks: Sequence[Mapping[str, Any]]) -> str | None:
-    """The row a board opens on when no pair is in play: the knob row with the largest change,
-    else the first listed."""
-    played = [m for m in marks if m.get("mean") is not None and not m["engine"]]
+    """The row a board opens on when no pair is in play: the knob row with the largest change
+    on the measure (a bracket test reads on another), else the first listed."""
+    played = [
+        m for m in marks if m.get("mean") is not None and not m["engine"] and not m["bracket"]
+    ]
     if played:
         return max(played, key=lambda m: abs(m["mean"]))["key"]
     return next((m["key"] for m in marks if not m["engine"]), marks[0]["key"] if marks else None)
@@ -480,13 +526,39 @@ def _domain(marks: Sequence[Mapping[str, Any]]) -> float | None:
     return max(reach) if reach else None
 
 
+def _tally(src: Mapping[str, Any], measure: str, marks: Sequence[Mapping[str, Any]]) -> dict:
+    """A screen's tests by their look on the measure, as the Results tab counts them
+    (``model.screen_result``: the record's own rule, over every cell of a row), of the tests
+    the measure can see; a bracket test counted apart (``bracket``: those played that did
+    something, read on the title odds)."""
+    apart = {m["key"] for m in marks if m["bracket"]}
+    rows = [r for r in src.get("rows") or [] if str(r.get("key")) not in apart]
+    c = md.screen_result(src.get("record") or {}, rows, None, measure)["counts"]
+    played = [m for m in marks if m["bracket"] and m["state"] in ("played", NO_TITLE)]
+    return {"up": c["up"], "down": c["down"], "level": c["level"], "bracket": len(played)}
+
+
+def _bracket(marks: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The bracket's cells apart from the chart's shared axis: their measure (the title odds),
+    its label, their own axis and the one line that says why; None with no bracket cell."""
+    cells = [m for m in marks if m["bracket"]]
+    if not cells:
+        return None
+    return {
+        "outcome": BRACKET_OUTCOME,
+        "label": md.OUTCOMES[BRACKET_OUTCOME]["label"],
+        "domain": _domain(cells),
+        "line": BRACKET_LINE,
+    }
+
+
 def _screen_played(src: Mapping[str, Any], card: Mapping[str, Any], paths: Any) -> dict[str, Any]:
     measure = card["measure"]
     marks = _row_marks(src, measure)
     engine = next((m for m in marks if m["engine"]), None)
     rest = [m for m in marks if not m["engine"]]
     ranked = sorted(
-        (m for m in rest if m.get("mean") is not None),
+        (m for m in rest if m.get("mean") is not None and not m["bracket"]),
         key=lambda m: abs(m["mean"]),
         reverse=True,
     )
@@ -506,7 +578,9 @@ def _screen_played(src: Mapping[str, Any], card: Mapping[str, Any], paths: Any) 
         "measure_label": md.OUTCOMES[measure]["label"],
         "groups": list(groups.values()),
         "engine": engine,
-        "domain": _domain(marks),
+        "domain": _domain([m for m in marks if not m["bracket"]]),
+        "bracket": _bracket(marks),
+        "counts": _tally(src, measure, marks),
         "tests": len(order),
         "alone": ALONE["screen"],
         "how": HOW_TO_READ,
@@ -521,14 +595,17 @@ def _situation_played(
 ) -> dict[str, Any]:
     """A situation screen as a grid: a knob's nudge a line, the situations across (the phases,
     then the standing's bands), each cell a mark; beside each line the same knob's static row
-    from the ruleset's fresh screen, when that record holds it."""
+    from the ruleset's fresh screen, when that record holds it and the line has a cell that is
+    not the bracket's (a line of bracket cells alone has none, :data:`NO_REFERENCE`). The
+    bracket's column reads on the title odds, on an axis of its own (``bracket``); the shared
+    axis is the other cells' and the references'."""
     measure = card["measure"]
     marks = _row_marks(src, measure)
     statics = {}
     if fresh is not None:
         statics = {m["key"]: m for m in _row_marks(fresh, measure)}
     columns = [
-        {"axis": axis, "situation": w, "label": SITUATION_WORDS[w]}
+        {"axis": axis, "situation": w, "label": SITUATION_WORDS[w], "bracket": is_bracket(axis, w)}
         for axis in policy.AXES
         for w in policy.SITUATIONS[axis]
         if any(m["axis"] == axis and m["situation"] == w for m in marks)
@@ -547,11 +624,16 @@ def _situation_played(
                 "plain": m["plain"],
                 "tag": tag,
                 "static": statics.get(ref),
+                "no_static": None,
                 "cells": {},
             },
         )
         line["cells"][f"{m['axis']}.{m['situation']}"] = m
-    every = marks + [x["static"] for x in lines.values() if x["static"]]
+    for line in lines.values():
+        if all(c["bracket"] for c in line["cells"].values()):
+            line["static"], line["no_static"] = None, NO_REFERENCE
+    every = [m for m in marks if not m["bracket"]]
+    every += [x["static"] for x in lines.values() if x["static"]]
     cols = [f"{c['axis']}.{c['situation']}" for c in columns]
     order = [ln["cells"][c] for ln in lines.values() for c in cols if c in ln["cells"]]
     for k, m in enumerate(order, 1):
@@ -563,6 +645,8 @@ def _situation_played(
         "lines": list(lines.values()),
         "static_from": None if fresh is None else fresh["name"],
         "domain": _domain(every),
+        "bracket": _bracket(marks),
+        "counts": _tally(src, measure, marks),
         "tests": len(order),
         "alone": ALONE["situation"],
         "how": HOW_TO_READ,
@@ -632,15 +716,18 @@ def _tune_played(card: Mapping[str, Any], rivals: str | None = None) -> dict[str
 
 def _tiles(card: Mapping[str, Any], played: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The Read panel's tiles: the two or three numbers that matter, each with its label (and
-    its SE where it has one)."""
+    its SE where it has one). A screen's counts are of the tests the measure can see, its
+    bracket tests counted apart in a tile of their own."""
     if card["kind"] == "screen":
-        c = card["screen"]["counts"]
+        c = played["counts"]
         b = (card["screen"]["baseline"] or [None])[0]
         out = [
             {"label": LOOKS["up"], "n": c["up"], "look": "up"},
             {"label": LOOKS["down"], "n": c["down"], "look": "down"},
             {"label": LOOKS["level"], "n": c["level"], "look": "level"},
         ]
+        if c["bracket"]:
+            out.append({"label": BRACKET_COUNT, "n": c["bracket"], "look": None})
         if b is not None:
             out.append(
                 {
@@ -896,6 +983,9 @@ __all__ = [
     "ABOUT",
     "ALONE",
     "ARMS",
+    "BRACKET_COUNT",
+    "BRACKET_LINE",
+    "BRACKET_OUTCOME",
     "CHANGE",
     "COUNT_WORDS",
     "ENGINE_LABEL",
@@ -909,12 +999,15 @@ __all__ = [
     "MOVES",
     "NOT_SHOWN",
     "NO_LIVE",
+    "NO_REFERENCE",
+    "NO_TITLE",
     "PANELS",
     "RULE_PLAIN",
     "SITUATION_WORDS",
     "STATE_MEANS",
     "TAKES",
     "board_of",
+    "is_bracket",
     "of",
     "split_of",
     "static_key",

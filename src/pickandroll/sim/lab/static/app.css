@@ -546,6 +546,9 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-gridt th small { display: block; color: var(--dim); }
 .rv-gridt tr + tr th { padding: 0 4px; line-height: 1; } .rv-gridt tr + tr th small { margin-top: 2px; }
 .rv-gridt .rv-ref { color: var(--dim); }
+/* The bracket's column reads on the title odds, on an axis of its own: tinted apart. */
+.rv-gridt .rv-brk { background: var(--panel-2); }
+.rv-gridt th.rv-brk small { color: var(--muted); }
 .rv-gc.play { outline: 1px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
 .rv-gc.play .rv-hole { stroke: var(--accent); stroke-dasharray: none; }
 .rv-gc { padding: 0 1px; cursor: pointer; border: 1px solid transparent; }

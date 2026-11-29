@@ -113,7 +113,8 @@
     const inner = `${markShape(x.state)}<span class="rv-hl">${headline(x)}</span>`;
     if (!x.run) return `<span class="rv-mark rv-empty" title="${esc(x.state_words)}">${inner}</span>`;
     const on = x.run === S.run ? " on" : "";
-    const what = x.kind !== "tune" && x.headline && isNum(x.headline.n) ? ` · ${x.headline.tests} separate tests, ${x.headline.n} clearly better` : "";
+    const h = x.headline, brk = h && h.bracket ? `, ${h.bracket} bracket tests read on title odds` : "";
+    const what = x.kind !== "tune" && h && isNum(h.n) ? ` · ${h.tests} separate tests, ${h.n} clearly better${brk}` : "";
     return `<button class="rv-mark${x.folded ? " folded" : ""}${on}" data-rv="run" data-v="${esc(x.run)}" title="${esc(x.run)} · ${esc(x.state_words)}${esc(what)}">${inner}</button>`;
   }
   const LEGEND = { played: "played", "in play": "in play", paused: "paused", word: "waits for your word", later: "later" };
@@ -162,9 +163,10 @@
     const live = S.views[b.folder], playing = live && ipKey(live) === m.key;
     const st = playing ? "in play" : m.state, means = playing ? (R().state_means || {})["in play"] : m.means;
     const state = !isNum(m.mean) && means ? `<small class="rv-this-state">${esc(st)}: ${esc(means)}</small>` : "";
+    const brk = m.bracket && P.bracket ? `<p class="sub">${esc(P.bracket.line)}</p>` : "";
     return `<div class="rv-this"><span class="k">This test${m.test ? ` · ${esc(m.test)} of ${esc(P.tests)}` : ""}</span>
       <p class="rv-this-big"><b>${esc(m.label)}</b>${m.plain ? `: ${esc(m.plain)}` : ""}.</p>
-      <p class="rv-this-step">${today != null ? `Today <b>${esc(today)}</b>. ` : ""}In this test <b>${esc(test)}</b>${sit ? `, in the <b>${esc(sit)}</b> only` : ""}. Nothing else changed.</p>${state}</div>`;
+      <p class="rv-this-step">${today != null ? `Today <b>${esc(today)}</b>. ` : ""}In this test <b>${esc(test)}</b>${sit ? `, in the <b>${esc(sit)}</b> only` : ""}. Nothing else changed.</p>${state}${brk}</div>`;
   }
   // The screen's knobs as switches, all at today's setting but the one this test moves.
   function switches(B, m) {
@@ -237,12 +239,13 @@
     return `<line class="rv-whisk" x1="${xa}" y1="${y}" x2="${xb}" y2="${y}"/>${ring}${mk}${num}`;
   }
   // A test's hover: that it moved alone, what the knob does, its number or what its state means,
-  // and the code's own words last.
+  // and the code's own words last. A bracket test's number is on the title odds (its own
+  // outcome), and its hover says why.
   function tipOf(m, o) {
-    const means = meansOf(m);
+    const means = meansOf(m), oc = m.outcome || o, brk = m.bracket ? board().played.bracket : null;
     const head = m.alone || `The fresh screen's test of ${m.label || ""}, ${stepOf(m)}, in every situation at once.`;
-    const got = isNum(m.mean) ? `Change: ${signed(m.mean, o)} ± ${pm(m.se, o)}${m.words ? " · " + m.words : ""}` : `${m.state || ""}${means ? ": " + means : ""}`;
-    return [head, `${m.label || ""}: ${m.plain || ""}`, got, m.code ? `(${m.code})` : ""].filter(Boolean).join("\n");
+    const got = isNum(m.mean) ? `Change${brk ? " in " + brk.label.toLowerCase() : ""}: ${signed(m.mean, oc)} ± ${pm(m.se, oc)}${m.words ? " · " + m.words : ""}` : `${m.state || ""}${means ? ": " + means : ""}`;
+    return [head, `${m.label || ""}: ${m.plain || ""}`, got, brk ? brk.line : "", m.code ? `(${m.code})` : ""].filter(Boolean).join("\n");
   }
   // A screen's chart: a line a row, the knob's name on its first, the values beside, one axis,
   // and every row's difference with its SE in one column at the right.
@@ -314,17 +317,23 @@
     const done = v.rows.filter((r) => isNum(r.landed) && r.landed <= t).length;
     return `${done} of ${all} tests written${S.t == null ? "" : " by then"}`;
   }
+  // The bracket's column (c.bracket) reads on the title odds, on its own axis (P.bracket): the
+  // standings are final before the bracket, so the shared axis is the other cells'.
   function gridChart(P, live) {
-    const o = P.measure, dom = P.domain || 1, W = 80, x0 = 6, x1 = W - 6;
+    const W = 80, x0 = 6, x1 = W - 6, B = P.bracket;
     const ip = ipKey(live), pick = chosenKey(board());
-    const cell = (m0) => {
-      if (!m0) return `<td class="rv-gc none"></td>`;
+    const cell = (m0, c, none) => {
+      const brk = !!(c && c.bracket && B), cls = brk ? " rv-brk" : "";
+      if (!m0) return `<td class="rv-gc none${cls}"${none ? ` title="${esc(none)}"` : ""}></td>`;
+      const o = brk ? B.outcome : P.measure, dom = (brk ? B.domain : P.domain) || 1;
       const m = atT(m0), play = m.key === ip, mm = play ? Object.assign({}, m, { state: "in play", mean: null }) : m;
-      return `<td class="rv-gc${m.key === pick ? " on" : ""}${play ? " play" : ""}" data-rv="row" data-v="${esc(m.key)}" title="${esc(tipOf(mm, o))}"><svg viewBox="0 0 ${W} ${play ? 33 : 27}">${m.test ? `<text class="rv-tnum" x="1" y="7">${esc(m.test)}</text>` : ""}<line class="rv-zero" x1="${xOf(0, dom, x0, x1)}" y1="2" x2="${xOf(0, dom, x0, x1)}" y2="14"/>${whisker(mm, o, dom, x0, x1, 8, { number: isNum(m.mean), below: true, gap: 14 })}${play ? progressBar(live, x0, x1, 29, true) : ""}</svg></td>`;
+      return `<td class="rv-gc${cls}${m.key === pick ? " on" : ""}${play ? " play" : ""}" data-rv="row" data-v="${esc(m.key)}" title="${esc(tipOf(mm, P.measure))}"><svg viewBox="0 0 ${W} ${play ? 33 : 27}">${m.test ? `<text class="rv-tnum" x="1" y="7">${esc(m.test)}</text>` : ""}<line class="rv-zero" x1="${xOf(0, dom, x0, x1)}" y1="2" x2="${xOf(0, dom, x0, x1)}" y2="14"/>${whisker(mm, o, dom, x0, x1, 8, { number: isNum(m.mean), below: true, gap: 14 })}${play ? progressBar(live, x0, x1, 29, true) : ""}</svg></td>`;
     };
-    const head = `<tr><th></th><th class="rv-ref">all situations</th>${P.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr>`;
-    const rows = P.lines.map((ln) => `<tr><th title="${esc(ln.label)}: ${esc(ln.plain || "")}"><b>${esc(ln.label)}</b><small>${esc(stepOf(Object.values(ln.cells)[0] || ln))}</small></th>${cell(ln.static)}${P.columns.map((c) => cell(ln.cells[c.axis + "." + c.situation])).join("")}</tr>`).join("");
-    return `<div class="rv-gridwrap"><table class="rv-gridt">${head}${rows}</table></div><p class="sub">Each number is one test.${P.static_from ? ` First column: the same step in every situation at once (the fresh screen, ${esc(P.static_from)}).` : ""}</p>`;
+    const th = (c) => (c.bracket && B ? `<th class="rv-brk" title="${esc(B.line)}">${esc(c.label)}<small>${esc(B.label.toLowerCase())}</small></th>` : `<th>${esc(c.label)}</th>`);
+    const head = `<tr><th></th><th class="rv-ref">all situations</th>${P.columns.map(th).join("")}</tr>`;
+    const rows = P.lines.map((ln) => `<tr><th title="${esc(ln.label)}: ${esc(ln.plain || "")}"><b>${esc(ln.label)}</b><small>${esc(stepOf(Object.values(ln.cells)[0] || ln))}</small></th>${cell(ln.static, null, ln.no_static)}${P.columns.map((c) => cell(ln.cells[c.axis + "." + c.situation], c)).join("")}</tr>`).join("");
+    const brk = B ? `<p class="sub rv-brkline">${esc(B.line)}</p>` : "";
+    return `<div class="rv-gridwrap"><table class="rv-gridt">${head}${rows}</table></div><p class="sub">Each number is one test.${P.static_from ? ` First column: the same step in every situation at once (the fresh screen, ${esc(P.static_from)}).` : ""}</p>${brk}`;
   }
   function tuneChart(P) {
     const o = P.measure, dom = P.domain || 1, x0 = 236, x1 = 570, H = 18;
@@ -350,14 +359,14 @@
     const all = b.kind === "tune" ? [] : b.kind === "situation"
       ? P.lines.flatMap((ln) => Object.values(ln.cells).map((c) => Object.assign({}, c, { label: ln.label })))
       : P.groups.flatMap((g) => g.marks);
-    const counts = b.read.tiles.filter((t) => isNum(t.n)).map((t) => `<span class="rv-count"><b class="rv-${esc(t.look)}">${SHAPE[t.look] || ""} ${esc(t.n)}</b> ${esc(t.label)}</span>`).join("");
+    const counts = b.read.tiles.filter((t) => isNum(t.n)).map((t) => `<span class="rv-count"><b${t.look ? ` class="rv-${esc(t.look)}"` : ""}>${t.look && SHAPE[t.look] ? SHAPE[t.look] + " " : ""}${esc(t.n)}</b> ${esc(t.label)}</span>`).join("");
     const more = `<button class="rv-more" data-rv="panel" data-v="played">all of it (2)</button>`;
     if (b.kind === "tune") {
       const T = P.test, run = T.run;
       return `<ul class="rv-sum">${P.ladders.map((ld) => `<li><b>${esc(ld.label)}</b> ${esc(ld.words)}</li>`).join("")}</ul>
         ${run ? `<div class="rv-counts"><span class="rv-count">playoff odds <b>${esc(signed(run.made_playoffs.mean, "made_playoffs"))}</b> ± ${esc(pm(run.made_playoffs.se, "made_playoffs"))}</span><span class="rv-count">final rank <b>${esc(signed(run.rank.mean, "rank"))}</b> ± ${esc(pm(run.rank.se, "rank"))}</span></div><p><span class="rv-chip big">${esc(T.verdict)}</span></p>` : `<p class="empty">${esc(T.status)}</p>`}${more}`;
     }
-    const top = all.filter((m) => isNum(m.mean)).sort((a, c) => Math.abs(c.mean) - Math.abs(a.mean)).slice(0, SUMMARY);
+    const top = all.filter((m) => isNum(m.mean) && !m.bracket).sort((a, c) => Math.abs(c.mean) - Math.abs(a.mean)).slice(0, SUMMARY);
     const rows = top.map((m) => `<li class="rv-sumrow" title="${esc(tipOf(m, o))}"><span class="rv-${esc(m.look || "level")}">${SHAPE[m.look] || "●"}</span><span><b>${esc(m.label)}</b> ${esc(stepOf(m))}${m.situation ? " · " + esc(R().situation_words[m.situation] || m.situation) : ""}</span><span class="rv-sumfig">${esc(figure(m, o))}</span></li>`).join("");
     const list = top.length ? `<span class="k">The ${top.length} largest changes against today's settings, in ${esc(P.measure_label.toLowerCase())}</span><ul class="rv-sum">${rows}</ul>` : `<p class="empty">No test is written yet.</p>`;
     return `${testsHead(P)}<div class="rv-counts">${counts}</div>${list}${more}`;
@@ -381,7 +390,7 @@
   function readPanel(b) {
     const T = b.read;
     const tiles = T.tiles.map((t) => isNum(t.n)
-      ? `<div class="rv-tile"><b class="rv-${esc(t.look)}">${t.look && SHAPE[t.look] ? SHAPE[t.look] + " " : ""}${esc(t.n)}</b><small>${esc(t.label)}</small></div>`
+      ? `<div class="rv-tile"><b${t.look ? ` class="rv-${esc(t.look)}"` : ""}>${t.look && SHAPE[t.look] ? SHAPE[t.look] + " " : ""}${esc(t.n)}</b><small>${esc(t.label)}</small></div>`
       : `<div class="rv-tile"><b${t.look ? ` class="rv-${esc(t.look)}"` : ""}>${t.look ? esc(signed(t.mean, t.outcome)) : esc(val(t.mean, t.outcome))}</b><small>± ${esc(pm(t.se, t.outcome))} · ${esc(t.label)}</small></div>`).join("");
     const r = T.reading;
     const reading = r ? `<div class="rv-reading"><span class="k"><span class="badge ${esc(r.level)}">${esc(r.level)}</span> the lead's reading · ${esc(r.date)}</span><p class="rv-clamp">${esc(r.text)}</p>${fold("reading", "", "more", `<p>${esc(r.text)}</p>`)}</div>` : `<p class="empty">${esc(T.no_reading)}</p>`;
@@ -425,15 +434,15 @@
     if (!m0) return "";
     const m = Object.assign({}, atT(m0));
     if (m.key === ipKey(view())) Object.assign(m, { state: "in play", mean: null });
-    const P = b.played, o = P.measure, sit = m.situation ? R().situation_words[m.situation] || m.situation : null;
-    const means = meansOf(m);
-    const head = `<h3>${m.test ? `Test ${esc(m.test)} of ${esc(P.tests)}: ` : ""}${esc(m.label)}</h3><p class="rv-pop-plain">${esc(m.plain || "")}</p><p>${esc(m.alone || "The fresh screen's test of this step, in every situation at once.")}</p>`;
+    const P = b.played, brk = m.bracket ? P.bracket : null, o = brk ? brk.outcome : P.measure, sit = m.situation ? R().situation_words[m.situation] || m.situation : null;
+    const means = meansOf(m), label = brk ? brk.label : P.measure_label;
+    const head = `<h3>${m.test ? `Test ${esc(m.test)} of ${esc(P.tests)}: ` : ""}${esc(m.label)}</h3><p class="rv-pop-plain">${esc(m.plain || "")}</p><p>${esc(m.alone || "The fresh screen's test of this step, in every situation at once.")}</p>${brk ? `<p class="rv-pop-plain">${esc(brk.line)}</p>` : ""}`;
     let body;
     if (!isNum(m.mean)) body = `<p class="empty">${esc(m.state || "")}${means ? ": " + esc(means) : ""}</p>`;
     else {
       const tile = (v, se, oc, label, look) => `<div class="rv-tile"><b class="rv-${esc(look || "level")}">${SHAPE[look] || "●"} ${esc(signed(v, oc))}</b><small>± ${esc(pm(se, oc))} · ${esc(label)}</small></div>`;
       const looks = R().looks || {};
-      const tiles = `<div class="rv-tiles">${tile(m.mean, m.se, o, `${P.measure_label.toLowerCase()}, ${looks[m.look] || ""}`, m.look)}${m.odds ? tile(m.odds.mean, m.odds.se, "made_playoffs", `playoff odds, ${looks[m.odds.look] || ""}`, m.odds.look) : ""}</div>`;
+      const tiles = `<div class="rv-tiles">${tile(m.mean, m.se, o, `${label.toLowerCase()}, ${looks[m.look] || ""}`, m.look)}${m.odds ? tile(m.odds.mean, m.odds.se, "made_playoffs", `playoff odds, ${looks[m.odds.look] || ""}`, m.odds.look) : ""}</div>`;
       const se = m.seasons;
       const seasons = se ? `<span class="k">Season by season · each bar one simulated season's change</span>${seasonBars(se, o)}<p class="sub">${esc(se.better)} of ${esc(se.diffs.length)} seasons better with the change, ${esc(se.worse)} worse, ${esc(se.same)} the same.</p>` : `<p class="sub">This record keeps no season-by-season changes.</p>`;
       const days = isNum(m.days) && sit ? `<p>The seat spent <b>${esc(Math.round(100 * m.days))}%</b> of its days in the ${esc(sit)}: the change was in force only then.</p>` : "";
