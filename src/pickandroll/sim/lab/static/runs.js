@@ -7,7 +7,7 @@
   // open: the folds the reader opened, by name; parts: each part's last drawing (swap).
   // outcome: the outcome the chart reads on (S5), null for the board's own measure.
   const S = { M: null, el: null, run: null, panel: "played", views: {}, poll: 0, about: false, pick: null, pop: null, t: null, playing: false, speed: 1, raf: 0, last: 0, tk: "", open: {}, parts: {}, drawnRun: null, outcome: null };
-  // The transport (as the Screen tab's): the story plays in STORY seconds at 1x, a pause between
+  // The transport (the old Screen tab's): the story plays in STORY seconds at 1x, a pause between
   // pieces RUSH times faster.
   const SPEEDS = [1, 3, 10], STORY = 40, RUSH = 6;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" }[c]));
@@ -139,7 +139,8 @@
     const on = x.run === S.run ? " on" : "";
     const h = x.headline, brk = h && h.bracket ? `, ${h.bracket} bracket tests read on title odds` : "";
     const all = h && isNum(h.seasons) ? `, ${num(h.seasons)} simulated seasons in all` : "";
-    const what = x.kind !== "tune" && h && isNum(h.n) ? ` · ${h.tests} separate tests, ${h.n} clearly better${brk}${all}` : "";
+    const count = h && h.head ? `${h.head.listed} ${h.head.listed_words}, ${h.head.counted} ${h.head.counted_words}` : `${h && h.tests} separate tests`;
+    const what = x.kind !== "tune" && h && isNum(h.n) ? ` · ${count}, ${h.n} clearly better${brk}${all}` : "";
     return `<button class="rv-mark${x.folded ? " folded" : ""}${on}" data-rv="run" data-v="${esc(x.run)}" title="${esc(x.run)} · ${esc(x.state_words)}${esc(what)}">${inner}</button>`;
   }
   const LEGEND = { played: "played", "in play": "in play", paused: "paused", word: "waits for your word", later: "later" };
@@ -451,7 +452,13 @@
     return `${testsHead(P)}${on}<div class="rv-counts rv-sumc">${counts}</div>${list}${more}`;
   }
   // A screen's count of separate tests, and that each moves one knob alone: where the eye lands.
-  const testsHead = (P) => (isNum(P.tests) ? `<p class="rv-tests"><b>${esc(P.tests)}</b> separate tests · ${esc(P.alone)}</p>` : "");
+  // The tests a screen lists, and when it does not play them all, the count the census names.
+  const testsHead = (P) => {
+    if (!isNum(P.tests)) return "";
+    const H = P.tests_head;
+    const n = H ? `<b>${esc(H.listed)}</b> ${esc(H.listed_words)}, <b>${esc(H.counted)}</b> ${esc(H.counted_words)}` : `<b>${esc(P.tests)}</b> separate tests`;
+    return `<p class="rv-tests">${n} · ${esc(P.alone)}</p>`;
+  };
   // S5: one control over the chart, an outcome at a time on one axis; the screen's own measure
   // marked, and final rank's direction said when it is chosen.
   function outcomeSwitch(P) {
@@ -522,7 +529,7 @@
     if (!b) return `<section class="panel"><p class="empty">${esc(R().none)}</p></section>`;
     const panels = R().panels.map((p, i) => {
       const body = p === "built" ? part("rv-bbody", builtPanel(b)) : p === "played" ? part("rv-pbody", playedBody(b)) : readPanel(b);
-      return `<section class="panel rv-p${p === S.panel ? " on" : ""}"><h3><button class="rv-ph" data-rv="panel" data-v="${p}"><span class="rv-num-k">${i + 1}</span> ${PANEL_NAMES[p]}</button></h3>${body}</section>`;
+      return `<section class="panel rv-p${p === S.panel ? " on" : ""}"><h3><button class="rv-ph" data-rv="panel" data-v="${esc(p)}"><span class="rv-num-k">${i + 1}</span> ${esc(PANEL_NAMES[p])}</button></h3>${body}</section>`;
     }).join("");
     const where = R().walk.indexOf(b.run), strip = b.kind === "tune" ? "" : piecesStrip(S.views[b.folder]);
     return `<div class="rv-bhead"><button class="btn ghost" data-rv="step" data-v="-1"${where <= 0 ? " disabled" : ""} aria-label="the run before">◀</button>

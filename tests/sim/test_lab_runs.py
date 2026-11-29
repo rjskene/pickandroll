@@ -22,7 +22,7 @@ from pickandroll.sim.lab import model as md
 from pickandroll.sim.lab import road
 from pickandroll.sim.lab import server as sv
 from tests.sim.test_lab import EACH, ENGINE, ONE_WIN, built, on_version, row, screen, tune
-from tests.sim.test_lab_results import _second_lever, made_screen
+from tests.sim.test_lab_results import _second_lever, _tested, made_screen
 
 STATIC = Path(md.__file__).with_name("static")
 
@@ -323,14 +323,20 @@ def harness(tmp_path: Path, *more: str) -> tuple[dict, dict]:
     """The made-up root's model and the situation screen's live view, through the node harness
     (``more``: its mode and the mode's arguments)."""
     m, view = made_lab(tmp_path)
+    return m, drive(tmp_path, m, {"s-sit": view}, *more)
+
+
+def drive(tmp_path: Path, m: dict, views: dict, *more: str) -> dict:
+    """The Runs tab drawn by the node harness from the model ``m`` and the live views ``views``
+    (by folder)."""
     (tmp_path / "model.json").write_text(json.dumps(m, default=str))
-    (tmp_path / "views.json").write_text(json.dumps({"s-sit": view}, default=str))
+    (tmp_path / "views.json").write_text(json.dumps(views, default=str))
     got = subprocess.run(
         ["node", str(Path(__file__).with_name("lab_runs_harness.js")), str(STATIC / "runs.js"),
          str(tmp_path / "model.json"), str(tmp_path / "views.json"), *more],
         capture_output=True, text=True, timeout=120, check=True,
     )  # fmt: skip
-    return m, json.loads(got.stdout)
+    return json.loads(got.stdout)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -757,10 +763,16 @@ def test_the_census_multiplies_out_a_screen_s_tests_seasons_and_plays():
     # Ten tests listed and one not played: nine play (live's update among them), each on the
     # record's 8 simulated seasons, each season played twice.
     assert [(f["n"], f["label"]) for f in line["factors"]] == [
-        (9, road.CENSUS["tests"]), (8, road.CENSUS["seasons"]), (2, road.CENSUS["plays"]),
+        (9, road.CENSUS["tests_played"]), (8, road.CENSUS["seasons"]), (2, road.CENSUS["plays"]),
     ]  # fmt: skip
     assert line["product"] == {"n": 9 * 8 * 2, "label": road.CENSUS["played"]}
     assert (C["not_played"], C["not_played_words"]) == (1, road.CENSUS["not_played"])
+    # The Played panel's head names the two counts as the census does (the lead's note): ten
+    # listed, nine played.
+    assert "head" not in C and b["played"]["tests_head"] == {
+        "listed": 10, "listed_words": road.TESTS_HEAD["listed"],
+        "counted": 9, "counted_words": road.TESTS_HEAD[road.PLAYED],
+    }  # fmt: skip
     # One season, from the pairs' league: its teams, how many make the playoffs, the weeks.
     assert [(f["n"], f["label"]) for f in C["season"]] == [
         (10, road.CENSUS["teams"]), (4, road.CENSUS["playoff_teams"]),
@@ -791,8 +803,12 @@ def test_the_census_of_a_screen_in_play_says_how_far_it_has_come(tmp_path):
     m, _ = made_lab(tmp_path)
     C = m["road"]["boards"]["s-sit"]["census"]
     (line,) = C["lines"]
-    # Six tests listed, all to play; three written so far, their seasons played so far.
+    # Six tests listed, all to play; three written so far, their seasons played so far. Not
+    # finished: the tests to play and the seasons in all (the lead's note), one count a thing.
     assert [f["n"] for f in line["factors"]] == [6, 8, 2] and line["product"]["n"] == 96
+    assert line["factors"][0]["label"] == road.CENSUS["tests_to_play"]
+    assert line["product"]["label"] == road.CENSUS["in_all"] != road.CENSUS["so_far"]
+    assert m["road"]["boards"]["s-sit"]["played"]["tests_head"] is None
     assert C["live"] is True and C["not_played"] == 0
     assert C["so_far"] == {
         "written": {"n": 3, "label": road.CENSUS["written"]}, "of": 6,
@@ -1015,11 +1031,20 @@ def test_the_outcome_switch_its_hash_and_a_test_s_statistics_card(tmp_path):
     # The census on the board's head: the multiplication, one season, so far while in play.
     sit, fresh = unescape(O["pages"]["s-sit/title"]), unescape(O["pages"]["s-fresh/title"])
     (census,) = re.findall(r'<div class="rv-census">.*?</div></div>', sit, flags=re.DOTALL)
-    assert "<b>96</b> <small>seasons played</small>" in census
+    assert "<b>96</b> <small>seasons in all</small>" in census
+    assert "<b>6</b> <small>tests to play</small>" in census
+    assert "seasons played</small>" not in census  # only "so far" while it plays
     assert "<b>3</b> <small>of 6 tests written</small>" in census
     assert "<b>48</b> <small>seasons played so far</small>" in census
     assert "<b>144</b> <small>seasons played</small>" in fresh
+    assert "<b>9</b> <small>tests played</small>" in fresh
     assert "<b>1</b> <small>more listed, not played</small>" in fresh
+    # The Played head says the same two counts by the same names, and so does the road's hover.
+    (head,) = re.findall(r'<p class="rv-tests">(.*?)</p>', fresh)
+    assert head.startswith("<b>10</b> tests listed, <b>9</b> played · ")
+    (head,) = re.findall(r'<p class="rv-tests">(.*?)</p>', sit)
+    assert head.startswith("<b>6</b> separate tests · ")
+    assert "s-fresh · played · 10 tests listed, 9 played, " in fresh
     assert "<b>10</b> <small>teams</small>" in fresh
     # The statistics card, no click needed: a row an outcome (both plays, the change and its
     # SE), the seasons' split, what the seat did.
@@ -1127,3 +1152,242 @@ def test_the_keys_the_hash_a_poll_and_a_model_with_no_road(tmp_path):
     assert "error" not in nr["no run"] and road.KNOB_LINE in unescape(nr["no run"]["html"])
     assert unescape(R["none"]) in unescape(nr["no run"]["html"])
     assert (nr["no run"]["key"], nr["no run"]["escape"]) == (False, False)
+
+
+# --------------------------------------------------------------------------- the bracket check
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_knobs_overview_and_checks_read_a_bracket_test_apart(tmp_path):
+    """The lead's check of part 2: a bracket test's record holds 0 with SE 0 on every standings
+    outcome, which Knobs drew as a level difference "inside the noise", Overview counted among
+    the changes tried and Checks counted as a try against luck. In the pure core now: its Knobs
+    row is marked ``bracket`` and holds no difference on those outcomes (``cannot``), only the
+    title odds' as the record has them; Overview counts it apart and Checks leave it out."""
+    notes = made_root(tmp_path / "data")
+    lab = sv.Lab(tmp_path / "data", notes=notes, now=lambda: datetime(2026, 1, 3, 11, tzinfo=UTC))
+    m = lab.model()
+    rows = [r for r in m["knobs"]["rows"] if r["run"] == "s-sit" and r["played"]]
+    brk = [r for r in rows if r["bracket"]]
+    assert {r["key"] for r in brk} == {"daily_cap@phase.bracket-plus"}
+    for r in brk:
+        for o in md.OUTCOMES:
+            d = r["diff"][o]
+            if o == md.BRACKET_OUTCOME:
+                assert (d["mean"], d["se"], "cannot" in d) == (0.04, 0.01, False)
+            else:
+                assert (d["mean"], d["se"], d["cannot"]) == (None, None, True), o
+                assert (d["side"], d["clears"], d["ratio"]) == ("none", False, None), o
+    # Told by its axis and situation, played or not: the other bracket test is still to play.
+    assert {r["key"] for r in m["knobs"]["rows"] if r["bracket"]} == {
+        "daily_cap@phase.bracket-plus", "daily_cap@phase.bracket-minus",
+    }  # fmt: skip
+    assert m["knobs"]["cannot"] == md.CANNOT_MOVE
+    # Overview: counted apart, never among the changes tried on the measure, nor in the spark.
+    (card,) = [rs for rs in m["rulesets"] if rs["screen"] == "s-sit"]
+    done = [r for r in rows if not r["did_nothing"] and not r["bracket"]]
+    assert (card["tried"]["done"], card["tried"]["bracket"]) == (len(done), len(brk)) == (2, 1)
+    assert card["tried"]["luck"] == pytest.approx(len(done) * md.ONE_SE)
+    assert card["tried"]["bracket_words"] == md.BRACKET_COUNT
+    assert {x["key"] for x in card["spark"]} == {r["key"] for r in done}
+    # Checks: a bracket test is no try against luck, in its ruleset or in all.
+    assert card["checks"]["luck"]["tries"] == len(done)
+    tries = [r for r in m["knobs"]["rows"] if r["played"] and not r["did_nothing"]]
+    assert m["checks"]["all"]["tries"] == len(tries) - len(brk)
+    # The page: every Knobs state drawn (no NaN, no undefined); on a standings outcome the row
+    # says it cannot move, with no figure; on the title odds it has its own.
+    f = tmp_path / "m.json"
+    f.write_text(json.dumps(m, default=str))
+    probe = tmp_path / "probe.js"
+    probe.write_text(
+        Path(__file__).with_name("lab_page_harness.js").read_text().replace(
+            "      look(`${p} ${JSON.stringify(st)}`);",
+            "      look(`${p} ${JSON.stringify(st)}`);\n"
+            "      if (p === \"knobs\" && st.unit === \"raw\" && st.sort === \"lever\") "
+            "(out.knobs = out.knobs || {})[`${st.rs}/${st.out}`] = get(\"page\").html;",
+        )
+    )  # fmt: skip
+    got = subprocess.run(
+        ["node", str(probe), str(STATIC / "app.js"), str(f), str(f), str(STATIC / "season.js")],
+        capture_output=True, text=True, timeout=120, check=True,
+    )  # fmt: skip
+    out = json.loads(got.stdout)
+    assert out["problems"] == []
+    # Knobs draws a screen's rows in the record's order (by lever): the bracket test's place.
+    at = [r["key"] for r in m["knobs"]["rows"] if r["run"] == "s-sit"].index(brk[0]["key"])
+
+    def frow(o: str) -> str:
+        page = unescape(out["knobs"][f"{card['key']}/{o}"])
+        return page.split('<div class="frow')[1:][at].split('<div class="legend">')[0]
+
+    for o in ("measure", "matchup_wins", "category_wins", "made_playoffs", "rank"):
+        x = frow(o)
+        assert md.CANNOT_MOVE in x and "cannot move</small>" in x, o
+        assert "±" not in x.split("</small>", 1)[-1] and "inside the noise" not in x, o
+    assert "+4.0 pts ± 1.0 pts" in frow("title") and md.CANNOT_MOVE not in frow("title")
+    over = unescape(out["pages"]["overview"])
+    assert f"· 1 {md.BRACKET_COUNT}, apart" in over
+
+
+def test_a_shift_across_capabilities_leaves_a_bracket_test_out():
+    """Two screens of one ruleset on two capabilities, both with the same bracket test: it
+    cannot move the measure, so it is no row of the shift between them (a 0 against a 0 would
+    read as no shift); the knob test both played is."""
+
+    def bracket_test() -> dict:
+        r = row("daily_cap@phase.bracket-plus", "daily_cap@phase", 0.0, values=(2, 3))
+        r["override"] = "daily_cap@phase.bracket"
+        return bracketed(r, (0.04, 0.01))
+
+    old = on_version(
+        screen("s-old", ONE_WIN, [row("up", "pool", 1.2, 0.5, values=(10, 20)), bracket_test()],
+               started="2026-01-01T10:00:00+00:00", finished="2026-01-01T12:00:00+00:00"),
+        20,
+    )  # fmt: skip
+    new = on_version(
+        screen("s-new", ONE_WIN, [row("up", "pool", 1.5, 0.5, values=(10, 20)), bracket_test()]),
+        21,
+    )
+    (h,) = built([old, new])["rulesets"][0]["shifts"]
+    assert [(r["key"], r["before"]["mean"], r["after"]["mean"]) for r in h["rows"]] == [
+        ("up", 1.2, 1.5)
+    ]
+
+
+# --------------------------------------------------------------------------- moved from the old tabs
+#: The numbers runs.js may hold: its layout (the charts' and the tiles' sizes, the dots' cap and
+#: rows), the poll's fifteen seconds and a second's milliseconds, the story's seconds at 1x, the
+#: pauses' rush and the speeds, percent scaling, a frame's step and the digits shown. None is a
+#: run's figure (moved from the Screen tab's own guard, PR runs view).
+RUNS_NUMBERS = {
+    "0", "0.1", "0.4", "0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13",
+    "14", "15", "16", "18", "19", "20", "22", "24", "27", "28", "29", "32", "33", "34", "40",
+    "64", "80", "96", "100", "120", "150", "172", "236", "262", "300", "380", "570", "590", "606",
+    "720", "1000",
+}  # fmt: skip
+
+
+def test_runs_js_holds_no_figure_and_asks_only_for_a_screen():
+    js = (STATIC / "runs.js").read_text()
+    assert not re.search(r"https?://", js)
+    assert re.findall(r'fetch\("([^"]+)"', js) == ["/api/screen/"]
+    assert '<script src="/static/runs.js"></script>' in (STATIC / "index.html").read_text()
+    js = re.sub(r"^\s*//[^\n]*", "", js, flags=re.MULTILINE)
+    js = re.sub(r"\d+px\b", "", js)
+    js = re.sub(r"[A-Za-z_$][\w$]*", "x", js)
+    found = set(re.findall(r"(?<![\w.])\d+(?:\.\d+)?", js))
+    assert found <= RUNS_NUMBERS, sorted(found - RUNS_NUMBERS)
+
+
+MARK = "<x-mark>"
+#: The values runs.js reads as names or times, never shows as text: a board's kind, folder and
+#: state, a mark's look, the panels and a story's start (found by marking each in turn; any other
+#: string of the road and the live view is marked).
+UNMARKED = {"kind", "folder", "state", "look", "panels", "start"}
+
+
+def marked(x, key=""):
+    if isinstance(x, dict):
+        return {k: marked(v, k) for k, v in x.items()}
+    if isinstance(x, list):
+        return [marked(v, key) for v in x]
+    if isinstance(x, str) and key not in UNMARKED:
+        return MARK + x
+    return x
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_runs_tab_escapes_every_value_of_the_road_and_the_live_view(tmp_path):
+    """The Screen tab's and the Results tab's escaping, on the Runs tab: every string of the
+    road, of the outcomes and of the live view marked, every run and panel and every pop-out
+    drawn, the live view's strip among them; no mark unescaped, nothing undefined."""
+    m, view = made_lab(tmp_path)
+    m = json.loads(json.dumps(m, default=str))
+    m["road"], m["outcomes"] = marked(m["road"]), marked(m["outcomes"])
+    out = drive(tmp_path, m, {"s-sit": marked(json.loads(json.dumps(view, default=str)))})
+    assert out["problems"] == []
+    drawn = {**out["pages"], **out["pops"]}
+    assert len(out["pages"]) == 12 and 'id="rv-track"' in out["pages"]["s-sit/played"]
+    for name, page in drawn.items():
+        assert MARK not in page, name
+        assert "undefined" not in page and "NaN" not in page, name
+    assert sum(p.count("&lt;x-mark&gt;") for p in drawn.values()) > 1000
+    for run in ("s-fresh", "s-sit", "t-made", "t-paused"):
+        assert "&lt;x-mark&gt;" in out["pages"][f"{run}/played"], run
+
+
+def timed(view: dict) -> dict:
+    """The live view with its tests written at a quarter, a half and three quarters of its story
+    (a made-up record keeps no times of its own), the test in play open since the last, and
+    its progress file read: two of its four seasons played."""
+    v = json.loads(json.dumps(view, default=str))
+    length = v["story"]["length"]
+    played = [r for r in v["rows"] if r["mark"] == "played"]
+    for i, r in enumerate(played, 1):
+        r["landed"] = length * i / 4
+    v["story"]["landings"] = [{"key": r["key"], "t": r["landed"]} for r in played]
+    key = v["in_play"]["key"]
+    v["story"]["spans"] = [{"key": key, "from": 3 * length / 4, "to": None, "landed": False,
+                            "piece": 0, "estimate": None, "marks": None, "total": 4, "timed": True}]  # fmt: skip
+    v["in_play"]["so_far"] = {"done": 2, "total": 4, "share": 0.5, "n": 2, "mean": 0.0}
+    return v
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_live_view_polls_plays_its_story_and_keeps_its_last_read(tmp_path):
+    """The Screen tab's live cases, on the Runs tab: the screen in play polled every fifteen
+    seconds; its story at its start (nothing written by then) and its end, played back from
+    the start to now; at now, the test in play's seasons from the run's progress file; a poll
+    that brings a test written moves the count; one that fails, and one that finds no screen,
+    keep the last read."""
+    m, view = made_lab(tmp_path)
+    v = timed(view)
+    out = drive(tmp_path, m, {"s-sit": v}, "live")
+    assert out["problems"] == []
+    L = out["live"]
+    lines = m["road"]["boards"]["s-sit"]["played"]["lines"]
+    test = next(x["test"] for ln in lines for x in ln["cells"].values()
+                if x and x["key"] == v["in_play"]["key"])  # fmt: skip
+    now = f"3 of 4 tests written · test {test}: 2 of 4 seasons played"
+    assert L["run"] == "s-sit" and L["every"] == [15000]
+    assert L["state"]["polling"] is True and L["mounted"]["written"] == now
+    clock = L["mounted"]["clock"]
+    assert clock.startswith("piece 1 is open") and clock.endswith(" · now")
+    assert (L["start"]["t"], L["start"]["written"]) == (0, "0 of 4 tests written by then")
+    assert L["start"]["now"] == "btn ghost"  # off "now"
+    assert L["end"]["written"] == "3 of 4 tests written by then"
+    assert (L["playing"]["playing"], L["playing"]["t"], L["playing"]["play"]) == (True, 0, "Pause")
+    assert L["played"]["frames"] > 1 and L["played"]["playing"] is False
+    assert (L["played"]["t"], L["played"]["written"], L["played"]["play"]) == (None, now, "Play")
+    assert L["now"]["t"] is None and L["now"]["written"] == now
+    # A poll brings the test in play written; a failed poll and one that finds none keep it.
+    assert L["polled"]["written"].startswith("4 of 4 tests written")
+    assert L["failed"]["written"] == L["missing"]["written"] == L["polled"]["written"]
+    assert L["failed"]["track"] == L["missing"]["track"] == L["polled"]["track"] != ""
+    assert L["failed"]["body"] == L["missing"]["body"] == L["polled"]["body"] != ""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_tune_s_test_draws_its_finish_with_the_odds_and_the_measure_aside(tmp_path):
+    """The Results tab's test cell, on the Runs tab: a tune whose measure clears and whose finish
+    does not, and one whose finish clears. The test draws the playoff odds and the final rank,
+    then the verdict with the record's finish, then the league's measure aside, in no side's
+    colour; the verdict says "not recommended" when the finish is level."""
+    tunes = [_tested("t-m", (0.01, 0.02), (0.1, 0.3)), _tested("t-f", (0.01, 0.02), (-0.8, 0.3))]
+    m = json.loads(json.dumps(built([], tunes), default=str))
+    out = drive(tmp_path, m, {})
+    assert out["problems"] == []
+    for name, finish, rank in (("t-m", tn.LEVEL, "+0.10"), ("t-f", tn.AHEAD, "\u22120.80")):
+        page = unescape(out["pages"][f"{name}/played"])
+        (test,) = re.findall(r'<div class="rv-test">.*?</p></div>', page, re.DOTALL)
+        at = [
+            test.index("playoff odds, "),
+            test.index(f"{rank}</b><small>± 0.30 · final rank, "),
+            test.index('<span class="rv-chip big">'),
+            test.index(f"<small>finish: {finish}</small>"),
+            test.index('<p class="rv-aside">'),
+        ]
+        assert at == sorted(at), name
+        aside = test[at[-1] :]
+        assert "matchup wins, shown beside: decides nothing · +0.30 ± 0.10" in aside
+        assert "rv-up" not in aside and "rv-down" not in aside
+        verdict = re.search(r'<span class="rv-chip big">(.*?)</span>', test).group(1)
+        assert ("not recommended" in verdict) == (finish == tn.LEVEL), name

@@ -1,4 +1,4 @@
-"""SEASON SIM (#172, PR results tab): the lab's Results tab, each run's outcome in plain words.
+"""SEASON SIM (#172, PR results tab): each run's outcome in plain words (the model's ``results``).
 
 Made-up records only (the helpers of ``test_lab.py``); the page is driven by the node harness.
 """
@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -686,7 +687,11 @@ def _model(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_results_tab_is_first_draws_every_card_and_escapes_every_value(tmp_path):
+def test_every_tab_draws_escapes_every_value_and_records_open_each_run_on_runs(tmp_path):
+    """Every tab drawn from a model whose every value is marked: nothing undefined, no mark
+    unescaped, the Runs tab's road among them. The Results and Screen tabs are gone (PR runs
+    view): what their cards said is on the Runs tab (``test_lab_runs.py``), the Records tab opens
+    each screen and tune on its board there, and the Knobs line stays at the top of Knobs."""
     f = _model(tmp_path)
     harness = Path(__file__).with_name("lab_page_harness.js")
     got = subprocess.run(
@@ -698,39 +703,29 @@ def test_the_results_tab_is_first_draws_every_card_and_escapes_every_value(tmp_p
     )
     out = json.loads(got.stdout)
     assert out["problems"] == [] and out["marks"] == []
-    page = out["pages"]["results"]
-    assert page.count('<details class="panel res') == 4
-    assert page.count("How to read this") == 1 and page.count("<li><b>A ") == 3
-    assert "The engine's own update" in page and page.count("res-engine") == 2
-    assert "not written yet" in page and "in play now" in page
-    assert page.count('data-screen="') == 2  # each screen's card links to the Screen tab
-    assert "&lt;x-mark&gt;" in page  # the record's values were drawn, escaped
-    assert page.count("Where it stands") == 1 and html.escape(md.STANDS_LABEL) in page
-    assert page.count("<h2>&lt;x-mark&gt;") == 4  # each card's title in plain words, escaped
-    assert "Search done; the test is next." not in page and "Searching: 1 of 2" in page
-    # The lever in its search: its pairs written so far, and that nothing is decided.
-    assert "3 values played so far. Nothing is decided yet" in page
-    assert "the audit voided a path of it." in page
-    # A better figure is drawn up, a worse one down (mutant 21): every signed figure.
-    # The page signs a fall with U+2212.
-    signed = set(re.findall(r'<b class="(up|down|lvl)">([+\u2212])', page))
-    assert {("up", "+"), ("down", "\u2212")} <= signed
-    assert not signed & {("up", "\u2212"), ("down", "+")}
-    # A folded card is drawn shut, an open one open (mutant 22).
-    m = json.loads(f.read_text())
-    folded = {c["name"]: c["folded"] for c in m["results"]["cards"]}
-    assert sorted(folded.values()) == [False, False, True, True]
-    tags = re.findall(r'<details class="panel res[^>]*>.*?<code>([^<]*)</code>', page, re.DOTALL)
-    heads = re.findall(r'(<details class="panel res[^>]*>)', page)
-    assert len(tags) == len(heads) == 4
-    for name, head in zip(tags, heads, strict=True):
-        assert head.endswith(" open>") != folded[html.unescape(name)], name
+    assert "results" not in out["pages"] and "screen" not in out["pages"]
+    assert ">Results<" not in out["pages"]["runs"] and "data-screen=" not in out["pages"]["records"]
+    assert 'id="runs-view"' in out["pages"]["runs"] and "&lt;x-mark&gt;" in out["pages"]["runs"]
+    # The Records tab links each run with a board to it, by name: the marks taken off the same
+    # model (marking changes a name but not the boards' keys).
+    plain = tmp_path / "plain.json"
+    plain.write_text(f.read_text().replace(json.dumps(MARK)[1:-1], ""))
+    got = subprocess.run(
+        ["node", str(harness), str(STATIC / "app.js"), str(plain), str(plain),
+         str(STATIC / "season.js")],
+        capture_output=True, text=True, timeout=120, check=True,
+    )  # fmt: skip
+    records = json.loads(got.stdout)["pages"]["records"]
+    m = json.loads(plain.read_text())
+    linked = re.findall(r'<a href="#runs/([^/"]+)/played">', records)
+    assert sorted(unquote(x) for x in linked) == sorted(m["road"]["boards"])
+    assert len(m["road"]["boards"]) == 4  # two screens and two tunes, each a board
     # The Knobs tab's line at its top.
     assert out["pages"]["knobs"].startswith('<p class="caution">' + html.escape(md.KNOBS_LINE))
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_a_bare_address_opens_the_results_tab_and_no_run_says_so(tmp_path):
+def test_a_bare_address_opens_the_runs_tab_and_the_old_tabs_addresses_land_on_it(tmp_path):
     m = json.loads(json.dumps(built(), default=str))
     f = tmp_path / "m.json"
     f.write_text(json.dumps(m))
@@ -755,55 +750,13 @@ def test_a_bare_address_opens_the_results_tab_and_no_run_says_so(tmp_path):
     out = json.loads(got.stdout)
     assert out["problems"] == []
     assert out["nav"].startswith('<a href="#runs" class="on">Runs</a>')
+    assert ">Results<" not in out["nav"] and ">Screen<" not in out["nav"]
     assert "No screen or tune is recorded yet." in out["first"]
     assert "Where it stands" not in out["first"]
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_a_test_cell_draws_the_finish_first_and_the_measure_apart(tmp_path):
-    """A tune whose measure clears and whose finish does not, and one whose finish clears: each
-    test cell draws the record's finish first, the playoff odds and the final rank, and the
-    league's measure last, labelled and in no side's colour; the line above the cells once a
-    tune."""
-    tunes = [_tested("t-m", (0.01, 0.02), (0.1, 0.3)), _tested("t-f", (0.01, 0.02), (-0.8, 0.3))]
-    f = tmp_path / "m.json"
-    f.write_text(json.dumps(json.loads(json.dumps(built([], tunes), default=str))))
-    harness = Path(__file__).with_name("lab_page_harness.js")
-    got = subprocess.run(
-        ["node", str(harness), str(STATIC / "app.js"), str(f), str(f), str(STATIC / "season.js")],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=True,
-    )
-    out = json.loads(got.stdout)
-    assert out["problems"] == []
-    page = out["pages"]["results"]
-    cards = re.findall(r'<details class="panel res.*?</details>', page, re.DOTALL)
-    assert len(cards) == 2
-    for body, finish, side, rank in (
-        (next(x for x in cards if "<code>t-m</code>" in x), tn.LEVEL, "lvl", '"lvl">+0.10</b>'),
-        (next(x for x in cards if "<code>t-f</code>" in x), tn.AHEAD, "up", '"up">\u22120.80</b>'),
-    ):
-        assert body.count(html.escape(READS)) == 1
-        cells = re.findall(r'<div class="stat res-conf">.*?</small></div>', body, re.DOTALL)
-        assert len(cells) == 2 and body.index(html.escape(READS)) < body.index(cells[0])
-        for cell in cells:
-            at = [
-                cell.index(f'<b class="res-finish {side}">{html.escape(finish)}</b>'),
-                cell.index("playoff odds"),
-                cell.index(f"final rank, lower is better</span> <b class={rank} ± 0.30"),
-                cell.index('<div class="res-aside">'),
-            ]
-            assert at == sorted(at)
-            aside = cell[at[-1] :]
-            # The measure cleared upward: drawn labelled and in no side's colour.
-            assert "matchup wins, shown beside: decides nothing" in aside
-            assert "+0.30 ± 0.10 <small>better, by more than one SE</small>" in aside
-            assert not re.search(r"<b[ >]", aside) and 'class="up"' not in aside
-        verdict = re.search(r'<p class="verdict">(.*?)</p>', body).group(1)
-        assert body.index(cells[-1]) < body.index('<p class="verdict">')
-        assert ("not recommended" in verdict) == (finish == tn.LEVEL)
+    # #results and #screen (the old tabs' addresses) land on the Runs tab, its address too.
+    for h in ("#results", "#screen"):
+        assert out["moved"][h]["hash"] == "#runs", h
+        assert out["moved"][h]["nav"].startswith('<a href="#runs" class="on">Runs</a>'), h
 
 
 def test_lab_check_has_a_results_line():

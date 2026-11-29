@@ -74,12 +74,12 @@ LOOKS = {"up": "clearly better", "down": "clearly worse", "level": "no clear dif
 #: and the final rank cannot move, whatever the knob; the title odds can. Its cell is told by
 #: its axis and situation (``policy.BRACKET``), never by a zero, reads on the title odds on a
 #: scale of its own, and is counted apart from the tests the measure can see.
-BRACKET_OUTCOME = "title"
+BRACKET_OUTCOME = md.BRACKET_OUTCOME
 BRACKET_LINE = (
     "The standings are final before the bracket starts, so a bracket test can only move the "
     "title odds."
 )
-BRACKET_COUNT = "bracket tests, read on title odds"
+BRACKET_COUNT = md.BRACKET_COUNT
 #: A bracket test whose record holds no title odds: its state.
 NO_TITLE = "no title odds"
 #: A line of bracket cells alone has no reference: the same step in every situation at once is
@@ -172,11 +172,13 @@ COUNT_WORDS = {
 #: per knob test" of 2026-11-29). S1, a run's census on its board's head: what is in it as a
 #: drawn multiplication, each factor with its label, the product computed here.
 CENSUS = {
-    "tests": "tests",
+    "tests_played": "tests played",
+    "tests_to_play": "tests to play",
     "seasons": "simulated seasons a test",
     "cells": "seasons and projections a test",
     "plays": "plays: today's settings, then with the one change",
     "played": "seasons played",
+    "in_all": "seasons in all",
     "values": "values tried",
     "value_seasons": "simulated seasons a value",
     "value_plays": "plays: the current settings, then with the value",
@@ -198,6 +200,9 @@ CENSUS_HEADS = {
     "season": "one season",
     "so_far": "so far",
 }
+#: The Played panel's head when a screen lists tests it does not play: the two counts by the
+#: census's own names (the lead's note on the second brief: one count a thing).
+TESTS_HEAD = {"listed": "tests listed", PLAYED: "played", "to_play": "to play"}
 #: A test's state counted as written (its seasons played) in the census.
 WRITTEN = ("played", "did nothing", NO_TITLE)
 #: S3, the test in view: its card's column heads (live's update reads on against off), the
@@ -266,24 +271,10 @@ SITUATION_WORDS = {
 }
 
 
-def split_of(lever: str | None, key: str | None) -> tuple[str, str, str] | None:
-    """A split row's knob, axis and situation, from its lever (``knob@axis``) and its key
-    (``stem@axis.situation-tag``); None for a row of one knob in every situation."""
-    lever, key = str(lever or ""), str(key or "")
-    if "@" not in lever:
-        return None
-    knob, _, axis = lever.partition("@")
-    _, _, rest = key.partition(f"@{axis}.")
-    where = rest.split("-", 1)[0]
-    if axis not in policy.SITUATIONS or where not in policy.SITUATIONS[axis]:
-        return None
-    return knob, axis, where
-
-
-def is_bracket(axis: str | None, where: str | None) -> bool:
-    """A cell of the bracket's weeks alone (``phase`` at ``bracket``): the regular season is
-    over before it starts, so only the title odds can move (:data:`BRACKET_LINE`)."""
-    return (axis, where) == (policy.PHASE, policy.BRACKET)
+#: A split row's knob, axis and situation; a bracket cell (the pure core's, ``model.split_of``
+#: and ``model.is_bracket``, which Knobs, Overview and Checks read too).
+split_of = md.split_of
+is_bracket = md.is_bracket
 
 
 def static_key(key: str, axis: str, where: str) -> str:
@@ -335,6 +326,8 @@ def _headline(card: Mapping[str, Any], run: Mapping[str, Any], board: Mapping[st
             "done": live.get("played"),
             "listed": (live.get("played") or 0) + (live.get("left") or 0),
             "seasons": board["census"]["lines"][0]["product"]["n"],
+            # The tests listed and played, by the census's names, when they differ.
+            "head": board["played"].get("tests_head"),
         }
     left = card["tune"].get("left") or {}
     return {
@@ -714,15 +707,17 @@ def _factor(n: Any, label: str) -> dict[str, Any]:
     return {"n": n if _num(n) else None, "label": label}
 
 
-def _line(head: str | None, factors: list[dict[str, Any]]) -> dict[str, Any]:
+def _line(
+    head: str | None, factors: list[dict[str, Any]], product_label: str = CENSUS["played"]
+) -> dict[str, Any]:
     """One multiplication of the census: its factors and their product (None when the record
-    does not hold a factor)."""
+    does not hold a factor), labelled ``product_label``."""
     ns = [f["n"] for f in factors]
     product = math.prod(ns) if all(n is not None for n in ns) else None
     return {
         "head": head,
         "factors": factors,
-        "product": _factor(product, CENSUS["played"]),
+        "product": _factor(product, product_label),
         "pending": None,
     }
 
@@ -762,17 +757,24 @@ def _screen_census(
 ) -> dict[str, Any]:
     """S1 for a screen: its tests (those that play: written, in play or waiting) × the
     simulated seasons a test (× its cells, when more than one) × the two plays = the seasons
-    played; what one season is; and so far, the tests written and their seasons."""
+    played, or, until it is finished, the tests to play and the seasons in all; what one season
+    is; so far, the tests written and their seasons; and the tests listed, for the Played
+    panel's head (:data:`TESTS_HEAD`)."""
     per, cells = run.get("paths"), _cells_n(src, run)
     to_play = [m for m in marks if m["state"] != "not played"]
     written = [m for m in marks if m["state"] in WRITTEN]
-    factors = [_factor(len(to_play), CENSUS["tests"]), _factor(per, CENSUS["seasons"])]
+    state = FROM_STATE.get(((run.get("live") or {}).get("state")), NEXT)
+    done = state == PLAYED
+    factors = [
+        _factor(len(to_play), CENSUS["tests_played" if done else "tests_to_play"]),
+        _factor(per, CENSUS["seasons"]),
+    ]
     if cells > 1:
         factors.append(_factor(cells, CENSUS["cells"]))
     factors.append(_factor(len(ARMS), CENSUS["plays"]))
     each = per * cells * len(ARMS) if _num(per) else None
-    state = FROM_STATE.get(((run.get("live") or {}).get("state")), NEXT)
-    out = _census([_line(CENSUS_HEADS["screen"], factors)], src, state)
+    line = _line(CENSUS_HEADS["screen"], factors, CENSUS["played" if done else "in_all"])
+    out = _census([line], src, state)
     out["so_far"] = {
         "written": _factor(len(written), CENSUS["written"]),
         "of": len(to_play),
@@ -784,6 +786,16 @@ def _screen_census(
     out["not_played"] = len(marks) - len(to_play)
     out["not_played_words"] = CENSUS["not_played"]
     out["per_test"] = per * cells if _num(per) else None
+    out["head"] = (
+        None
+        if len(to_play) == len(marks)
+        else {
+            "listed": len(marks),
+            "listed_words": TESTS_HEAD["listed"],
+            "counted": len(to_play),
+            "counted_words": TESTS_HEAD[PLAYED if done else "to_play"],
+        }
+    )
     return out
 
 
@@ -828,7 +840,7 @@ def _tune_census(
 
 
 def _tally(src: Mapping[str, Any], measure: str, marks: Sequence[Mapping[str, Any]]) -> dict:
-    """A screen's tests by their look on the measure, as the Results tab counts them
+    """A screen's tests by their look on the measure, as the results count them
     (``model.screen_result``: the record's own rule, over every cell of a row), of the tests
     the measure can see; a bracket test counted apart (``bracket``: those played that did
     something, read on the title odds)."""
@@ -1141,6 +1153,8 @@ def board_of(
     census = played.pop("census", None) or _tune_census(src, card, run)
     extremes = played.pop("extremes", None)
     if kind != "tune":
+        # The Played panel's head names its counts as the census does.
+        played["tests_head"] = census.pop("head")
         built["knobs"] = played["knobs"]
         built["chosen"] = played["chosen"]
         # S2: the seasons one test plays (in all its cells), drawn twice.
@@ -1377,6 +1391,7 @@ __all__ = [
     "SWITCH_HEAD",
     "TAKES",
     "TALLY_ON",
+    "TESTS_HEAD",
     "TODAY_HEAD",
     "WRITTEN",
     "board_of",

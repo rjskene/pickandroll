@@ -2,7 +2,7 @@
 
 While a screen or a tune plays a pair, its folder keeps a progress file (``readers.PROGRESS_FILE``)
 rewritten whole each time one of the pair's tasks comes back, removed once the pair's record is
-written, so the lab's Screen tab can show a pair move as its paths are played. It changes nothing
+written, so the lab's Runs tab can show a pair move as its paths are played. It changes nothing
 played or recorded: ``run_tasks`` returns its results in the tasks' order with its watch or
 without, a pair's record is byte for byte the same with the file written and with the writing
 off (on the surrogate tier and the exact), a failed write warns once and the run plays on, and a

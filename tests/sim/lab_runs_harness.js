@@ -8,7 +8,8 @@
 // redraw did to the folds the reader opened, and what a model with no road draws. With
 // "outcomes" and picks (run/key ...): each screen's Played panel on every outcome through the
 // hash, what the outcome switch did to the hash, and Built with each pick chosen (its
-// statistics card).
+// statistics card). With "live" (the old Screen tab's cases): the poll's period, the story at its
+// start, at its end, played back and at now, and what a poll that fails or finds no screen does.
 "use strict";
 const fs = require("fs");
 const [runsJs, modelF, viewsF, mode, ...picks] = process.argv.slice(2);
@@ -35,8 +36,8 @@ global.document = { getElementById: get, visibilityState: "visible", addEventLis
 global.window = { scrollY: 0, scrollTo() {}, addEventListener() {} };
 global.location = { hash: "", search: "" };
 global.history = { replaceState(_a, _b, h) { location.hash = h; } };
-const polls = [];
-global.setInterval = (f) => { polls.push(f); return polls.length; };
+const polls = [], periods = [];
+global.setInterval = (f, ms) => { polls.push(f); periods.push(ms); return polls.length; };
 global.clearInterval = (n) => { if (n) polls[n - 1] = null; };
 global.fetch = (url) => {
   const v = views[decodeURIComponent(String(url).replace("/api/screen/", ""))];
@@ -175,6 +176,55 @@ async function outcomes(RV, root) {
   return got;
 }
 
+// The live view (the old Screen tab's cases, PR runs view): the poll's period; the story at its
+// start, at its end, played back to its end and at now (the words on the transport and the
+// board's rows); a poll that brings a test written; then one that fails and one that finds no
+// screen, each keeping the last read.
+async function liveView(RV, root) {
+  const run = Object.keys(model.road.boards).find((r) => views[model.road.boards[r].folder]);
+  const folder = model.road.boards[run].folder, v = views[folder];
+  const inHtml = (id) => ((new RegExp(`id="${id}"[^>]*>([^<]*)<`)).exec(root.html) || [])[1];
+  // A drawing of the transport alone sets its parts; a drawing whole sets the root.
+  const parts = () => ({ written: get("rv-written").textContent, clock: get("rv-clock").textContent, play: get("rv-play").textContent, now: get("rv-now").className });
+  const whole = () => ({ written: inHtml("rv-written"), clock: inHtml("rv-clock"), html: root.html });
+  // A poll draws again only the parts the view feeds: the track, the played body, the words.
+  const polled = () => Object.assign(parts(), { track: get("rv-track").html, body: get("rv-pbody").html });
+  periods.length = 0;
+  location.hash = `#runs/${encodeURIComponent(run)}/played`;
+  await RV.mount(root, model); await tick();
+  const got = { run, every: periods.slice(), mounted: whole(), state: RV.state() };
+  RV.act("scrub", 0); got.start = Object.assign(parts(), { t: RV.state().t });
+  RV.act("scrub", v.story.length); got.end = Object.assign(parts(), { t: RV.state().t });
+  // Played back from the start: frames a tenth of a second apart until it stops.
+  const frames = [];
+  global.requestAnimationFrame = (f) => { frames.push(f); return frames.length; };
+  global.cancelAnimationFrame = () => {};
+  RV.act("play");
+  got.playing = Object.assign(parts(), { t: RV.state().t, playing: RV.state().playing });
+  let ts = 0, n = 0;
+  while (RV.state().playing && n < 5000) { const f = frames[frames.length - 1]; ts += 100; n += 1; f(ts); }
+  got.played = Object.assign(parts(), { frames: n, t: RV.state().t, playing: RV.state().playing });
+  RV.act("scrub", 0); RV.act("now"); got.now = Object.assign(whole(), { t: RV.state().t });
+  // A poll brings a test written; then a failed poll and one that finds no screen keep it.
+  const next = JSON.parse(JSON.stringify(v));
+  const left = next.rows.find((r) => r.mark !== "played" && r.mark !== "not played" && r.landed == null);
+  if (left) { left.landed = next.story.length; next.story.landings.push({ key: left.key, t: next.story.length }); }
+  views[folder] = next;
+  for (const f of polls) if (f) f();
+  await tick(); await tick();
+  got.polled = polled();
+  global.fetch = () => Promise.reject(new Error("the box is down"));
+  for (const f of polls) if (f) f();
+  await tick(); await tick();
+  got.failed = polled();
+  delete views[folder];
+  global.fetch = () => Promise.resolve({ ok: false, status: 404 });
+  for (const f of polls) if (f) f();
+  await tick(); await tick();
+  got.missing = polled();
+  return got;
+}
+
 // A model with no road, and a road with no run: the tab says so and keys do nothing.
 async function noRoad(RV, root) {
   const said = {};
@@ -197,6 +247,7 @@ async function noRoad(RV, root) {
     out.folds = await folds(RV, root);
     out.no_road = await noRoad(RV, root);
   } else if (mode === "outcomes") out.outcomes = await outcomes(RV, root);
+  else if (mode === "live") out.live = await liveView(RV, root);
   else await pages(RV, root);
   RV.stop();
   console.log(JSON.stringify(out));

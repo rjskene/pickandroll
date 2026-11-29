@@ -41,7 +41,7 @@ SCREEN_FILE = "screen.json"
 #: A screen's or a tune's progress file (PR live screen): the pair in play, rewritten whole each
 #: time one of its tasks comes back and removed once the pair's record is written. Not a ``.json``
 #: name, so nothing that reads a folder's records (the tune's resume, the lab's model) takes it for
-#: one; only the lab's Screen tab reads it.
+#: one; only the lab's live view of a screen (the Runs tab, through ``/api/screen``) reads it.
 PROGRESS_FILE = "in-play.progress"
 #: The tunes' folders (#172, PR H2): one a tune, a file a played pair and the tune's record.
 TUNES_DIR = SIM_DIR / "tunes"

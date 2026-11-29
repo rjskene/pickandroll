@@ -307,8 +307,8 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
   .kdiff span { grid-column: 1 / -1; }
 }
 
-/* the Screen tab (PR live screen): a screen as it is played */
-.sc-state { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+/* The transport's track (drawn by the Runs tab), the ghost buttons and the cautions' gap: kept
+   from the Screen tab when the Runs tab took its place (PR runs view). */
 .btn.ghost { background: none; color: var(--muted); border: 1px solid var(--line-2); min-width: 0; }
 .btn.ghost.on { color: var(--good); border-color: var(--good); }
 .sc-track { position: relative; height: 18px; margin-top: 10px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
@@ -318,62 +318,7 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .sc-track .ps { background: repeating-linear-gradient(to bottom right, transparent 0 4px, var(--line) 4px 6px); }
 .sc-track .ld { width: 2px; margin-left: -1px; background: var(--accent); top: 3px; bottom: 3px; }
 .sc-track .hd { width: 2px; margin-left: -1px; background: var(--text); z-index: 2; }
-.sc-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.sc-board { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
-.sc-group { display: flex; flex-direction: column; gap: 4px; }
-.sc-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; align-items: center; width: 100%; text-align: left; background: var(--panel-2); border: 1px solid var(--line); border-left: 3px solid var(--line-2); border-radius: 6px; padding: 6px 10px; color: var(--text); font: 13px var(--body); cursor: pointer; overflow-wrap: anywhere; }
-.sc-row.on { border-color: var(--accent); }
-.sc-row small { display: block; color: var(--muted); font-size: 11.5px; }
-.sc-n b { font-weight: 600; }
-.sc-row.m-played { border-left-color: var(--muted); }
-.sc-row.m-in-play { border-left-color: var(--good); background: var(--mine); }
-.sc-row.m-waiting { opacity: 0.75; }
-.sc-row.m-not-played { opacity: 0.45; }
-.sc-cell { display: block; font-weight: 600; }
-.sc-cell.better { color: var(--good); } .sc-cell.worse { color: var(--bad); } .sc-cell.none { color: var(--muted); }
-.sc-cell small { display: inline; font-weight: normal; }
-.sc-prog { display: block; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 3px 0; }
-.sc-prog i { display: block; height: 100%; background: var(--good); }
-.sc-prog.over i { background: var(--accent); }
-.sc-marks { display: flex; flex-wrap: wrap; gap: 1px; margin: 2px 0; font-size: 11.5px; line-height: 1; }
-.sc-marks i { font-style: normal; color: var(--muted); }
-.sc-marks i.ahead { color: var(--good); } .sc-marks i.behind { color: var(--bad); } .sc-marks i.voided { color: var(--dim); }
-.sc-ip { margin: 8px 0; font-size: 14px; }
-.sc-ip small, .sc-left small { color: var(--muted); }
-.sc-left { margin: 6px 0; }
-.sc-plan { margin: 6px 0; color: var(--text); }
-.sc-pieces { margin: 8px 0; padding-left: 18px; }
-.sc-pieces li { margin: 2px 0; }
-.sc-both { margin: 6px 0; }
 .caution + .caution { margin-top: 8px; }
-@media (max-width: 700px) { .sc-row { grid-template-columns: 1fr; gap: 4px; } }
-
-/* results (PR results tab): one card a run, folded shut when it was played on an engine live has left */
-.res > summary { cursor: pointer; list-style: none; display: flex; flex-direction: column; gap: 2px; }
-.res > summary::-webkit-details-marker { display: none; }
-.res > summary h2::before { content: "▾ "; color: var(--dim); }
-.res:not([open]) > summary h2::before { content: "▸ "; }
-.res > .k, .res-engine .k { display: block; margin-top: 14px; }
-.res .did { margin-top: 10px; max-width: 900px; }
-.res .did a { color: var(--accent); }
-.res .hero { align-items: flex-end; }
-.res-tally { margin-top: 4px; }
-.res-list { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
-.res-list ul { margin: 2px 0 0; padding-left: 16px; }
-.res-not { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
-.res-engine { border-left: 3px solid var(--them); background: var(--panel-2); padding: 2px 12px 10px; margin-top: 14px; border-radius: 0 6px 6px 0; }
-.res-conf { min-width: 220px; }
-.res-conf > .k { display: block; margin-bottom: 2px; }
-.stat b.res-finish { font-size: 18px; }
-.res-aside { margin-top: 6px; padding-top: 4px; border-top: 1px dashed var(--line-2); color: var(--muted); font-size: 12px; }
-.res-reads { margin-top: 6px; color: var(--muted); max-width: 900px; }
-.res-how ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; max-width: 900px; }
-.lvl { color: var(--text); }
-.res-state { color: var(--text); font-weight: 500; }
-.res-q { color: var(--accent); cursor: help; border-bottom: 1px dotted var(--accent); font-size: 12px; }
-.res-next { margin-top: 10px; color: var(--accent); }
-.res-stands { border-left: 3px solid var(--accent); }
-.res-stands ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; max-width: 900px; }
 
 /* The Runs tab (PR runs view): the road, then one run's board in three panels. Colour says state
    and the same colour is always the same state: played ink, in play the accent, waiting dim; on a
@@ -441,11 +386,8 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-dot { fill: var(--muted); animation: rv-deal 0.5s ease-out both; }
 @keyframes rv-deal { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
 .rv-svgk { fill: var(--dim); font: 600 10.5px var(--display); letter-spacing: 0.08em; text-transform: uppercase; }
-.rv-svgb { fill: var(--text); font: 700 14px var(--display); }
 .rv-svgs { fill: var(--muted); font: 11px var(--body); }
 .rv-svgl { fill: var(--text); font: 500 11.5px var(--body); }
-.rv-moves { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; background: var(--mine); }
-.rv-moves .k { display: block; }
 .rv-knobline { margin: 0; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 13px; }
 .rv-this { padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; background: var(--mine); }
 .rv-this .k { display: block; }
@@ -491,9 +433,6 @@ details.same { margin-top: 8px; color: var(--muted); } details.same summary { cu
 .rv-ptab { border-collapse: collapse; margin-top: 6px; font-size: 12px; }
 .rv-ptab th, .rv-ptab td { padding: 2px 10px 2px 0; text-align: right; font-variant-numeric: tabular-nums; }
 .rv-ptab th:first-child, .rv-ptab td:first-child { text-align: left; color: var(--muted); }
-.rv-moves > b, .rv-moves > small { display: block; } .rv-moves > small { margin-top: 4px; }
-.rv-chosen { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-2); }
-.rv-chosen .rv-chip { margin-left: 4px; }
 .rv-counts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 8px; }
 .rv-count { color: var(--muted); }
 .rv-count b { font: 700 18px var(--display); color: var(--text); }

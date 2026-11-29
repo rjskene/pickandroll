@@ -1193,9 +1193,13 @@ def test_the_page_is_titled_and_has_every_tab():
     html = (STATIC / "index.html").read_text()
     assert "<title>Season Sim Lab</title>" in html
     js = (STATIC / "app.js").read_text()
-    for tab in ("Results", "Overview", "Knobs", "Checks", "Runs", "Season", "Screen", "Openings",
+    for tab in ("Runs", "Overview", "Knobs", "Checks", "Records", "Season", "Openings",
                 "Explainer"):  # fmt: skip
         assert f'["{tab}",' in js
+    # The Results and Screen tabs became the Runs tab (PR runs view).
+    assert '["Results",' not in js and '["Screen",' not in js and "ScreenView" not in js
+    assert '<script src="/static/runs.js"></script>' in html and "screen.js" not in html
+    assert not (STATIC / "screen.js").exists()
     assert 'src="/explainer"' in js
 
 

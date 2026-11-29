@@ -21,7 +21,7 @@ The sections, as the page has them:
   the live engine's changes from the notes, what each run was played on and was behind live
   in, and where a ruleset's figures cross a mark;
 - **results** (PR results tab): one card a screen or tune, newest first, each run's outcome in
-  plain words (:func:`results_of`);
+  plain words (:func:`results_of`), which the Runs tab's road reads;
 - **notes**: the lead's notes as given (:func:`notes_of` checks them);
 - **generated**: when, on what code, what was read and what was refused.
 """
@@ -39,6 +39,7 @@ from statistics import NormalDist
 from typing import Any
 
 from .. import capabilities as cap
+from .. import policy
 from .. import screen as sc
 from .. import tune as tn
 
@@ -48,8 +49,10 @@ from .. import tune as tn
 #: ``results`` (one card a screen or tune, :func:`results_of`), the Knobs page's line, and a
 #: tune's state as played (:func:`tune_state`) on its run. 4 since PR runs view: the model's
 #: ``road`` (the Runs tab, ``road.of``: the road's stations, lanes and marks, and one board a
-#: run), a lever's plain line (``plain`` in :data:`LEVERS`), a screen row's ``override``, and a
-#: notes queue item's optional ``station``.
+#: run), a lever's plain line (``plain`` in :data:`LEVERS`), a screen row's ``override``, a
+#: notes queue item's optional ``station``, a bracket row told apart (a screen row's ``bracket``,
+#: no difference on an outcome the standings decide, ``knobs.cannot``, the tried counts'
+#: ``bracket``), and no ``screen_view`` (the Screen tab became the Runs tab).
 LAB_VERSION = 4
 
 #: The outcomes a pair records, in the page's order, with their words and which way is better.
@@ -284,13 +287,6 @@ VIEWER = (
 VIEWER_NOTE = (
     "One path proves nothing: a pair is judged on its record's figures over every path, on the "
     "Knobs page."
-)
-#: What the Screen tab is (PR live screen): a screen as it is played, read from its record.
-SCREEN_VIEW = (
-    "A screen as it is played: every pair of its list on one board, the pair in play as its two "
-    "arms, the clock of its pieces, and its story from the first piece to now. Read from what the "
-    "screen writes when each pair ends, and while a pair is played from its progress file when "
-    "the run keeps one; the lab plays nothing."
 )
 
 
@@ -538,6 +534,52 @@ def diffs_of(block: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
     return {o: diff_of(block, o) for o in OUTCOMES}
 
 
+#: The one outcome a bracket test can move (:func:`is_bracket`): the regular season is over
+#: before the bracket starts, so its standings are final and only the title odds are left.
+BRACKET_OUTCOME = "title"
+#: A bracket test's difference on an outcome the standings decide: no number, never a 0.
+CANNOT_MOVE = "cannot move: the standings are final before the bracket starts"
+#: Bracket tests counted apart from the tests the league's measure can see.
+BRACKET_COUNT = "bracket tests, read on title odds"
+
+
+def split_of(lever: str | None, key: str | None) -> tuple[str, str, str] | None:
+    """A split row's knob, axis and situation, from its lever (``knob@axis``) and its key
+    (``stem@axis.situation-tag``); None for a row of one knob in every situation."""
+    lever, key = str(lever or ""), str(key or "")
+    if "@" not in lever:
+        return None
+    knob, _, axis = lever.partition("@")
+    _, _, rest = key.partition(f"@{axis}.")
+    where = rest.split("-", 1)[0]
+    if axis not in policy.SITUATIONS or where not in policy.SITUATIONS[axis]:
+        return None
+    return knob, axis, where
+
+
+def is_bracket(axis: str | None, where: str | None) -> bool:
+    """A cell of the bracket's weeks alone (``phase`` at ``bracket``): the regular season is
+    over before it starts, so only the title odds can move (:data:`BRACKET_OUTCOME`)."""
+    return (axis, where) == (policy.PHASE, policy.BRACKET)
+
+
+def bracket_row(row: Mapping[str, Any]) -> bool:
+    """A screen row that changes its knob in the bracket's weeks alone, told by its axis and
+    situation (never by a zero)."""
+    split = split_of(row.get("lever"), row.get("key"))
+    return bool(split) and is_bracket(split[1], split[2])
+
+
+def bracket_diffs(diff: Mapping[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """A bracket row's differences: the title odds' as the record has them; on every outcome
+    the standings decide, no number and ``cannot`` (the record's 0 with SE 0 is not a level
+    reading: nothing there could move)."""
+    return {
+        o: dict(d) if o == BRACKET_OUTCOME else diff_of(None, o) | {"cannot": True}
+        for o, d in diff.items()
+    }
+
+
 def domain(rows: Sequence[Mapping[str, Any]], outcome: str) -> dict[str, float]:
     """The forest's half-width for ``outcome`` over the rows that did something: in the
     outcome's units, the largest mean plus two SE rounded up at its first digit; in SEs, the
@@ -743,7 +785,9 @@ def screen_rows(
     """A screen's rows for the Knobs page: one for each row not played, one for each cell of a
     played row, with both arms' outcomes from the pair's record, the difference on every
     outcome, the record's own "survives" (on the league's measure, in that cell) and "did
-    nothing", the counts the tip shows and the pair's audit."""
+    nothing", the counts the tip shows and the pair's audit. A bracket row (``bracket``,
+    :func:`bracket_row`) holds no difference on an outcome the standings decide
+    (:func:`bracket_diffs`)."""
     measure = record.get("measure") or "matchup_wins"
     out = []
     for row in record.get("rows") or []:
@@ -765,6 +809,7 @@ def screen_rows(
             "why": row.get("why"),
             "note": row.get("note"),
             "measure": measure,
+            "bracket": bracket_row(row),
         }
         result = row.get("result")
         if not result:
@@ -776,6 +821,7 @@ def screen_rows(
         breaches, voided = _audit(payload)
         for t, label, cell in _cells(result):
             res = (((payload or {}).get("results") or {}).get(t) or {}).get(label) or {}
+            diff = diffs_of(cell.get("difference"))
             out.append(
                 base
                 | {
@@ -788,7 +834,7 @@ def screen_rows(
                     "survives": bool(result.get("survives")) and bool(cell.get("clears")),
                     "a": outcomes_of(res.get("a")) if res else None,
                     "b": outcomes_of(res.get("b")) if res else None,
-                    "diff": diffs_of(cell.get("difference")),
+                    "diff": bracket_diffs(diff) if base["bracket"] else diff,
                     "counts": _counts(payload, t, label),
                     "breaches": breaches,
                     "voided": int(result.get("voided") or voided),
@@ -1245,7 +1291,7 @@ def shifts_of(
         earlier = {(r["key"], r["cell"]): r for r in rows if r["run"] == s1["name"] and r["played"]}
         same = []
         for r in rows:
-            if r["run"] != s2["name"] or not r["played"]:
+            if r["run"] != s2["name"] or not r["played"] or r.get("bracket"):
                 continue
             q = earlier.get((r["key"], r["cell"]))
             if q is None or q["values"] != r["values"] or (q["did_nothing"] and r["did_nothing"]):
@@ -1420,8 +1466,8 @@ def capability_flags(
     return out
 
 
-# --------------------------------------------------------------------------- the Results tab
-#: How to read a card (PR results tab), always shown at the top of the Results tab.
+# --------------------------------------------------------------------------- results
+#: How to read a card (PR results tab); the Runs tab's "i" reads the tune's words.
 READ_HOW: tuple[Mapping[str, str], ...] = (
     {
         "term": "A pair",
@@ -2029,7 +2075,8 @@ def results_of(
     names: Mapping[str, str],
     notes: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """The Results tab (PR results tab): one card a screen or tune, newest first, each with its
+    """The results (PR results tab), which the Runs tab's road reads: one card a screen or tune,
+    newest first, each with its
     head (ruleset, kind, days, state, capability; folded shut when it was played on an engine
     live has left), what it did, what came out (:func:`screen_result`, :func:`tune_result`), the
     lead's newest reading of it (:func:`reading_of`) and what it does not show
@@ -2431,7 +2478,7 @@ def build(
     shared = _shared(rows, shared_runs, {rs["key"]: rs["measure"] for rs in rulesets})
 
     # Checks in all, the seasons' ledger.
-    tries = [r for r in rows if r["played"] and not r["did_nothing"]]
+    tries = [r for r in rows if r["played"] and not r["did_nothing"] and not r.get("bracket")]
     all_luck = luck([r["diff"][r["measure"]]["ratio"] for r in tries])
     trace_list = sorted(
         (dict(t) for t in traces), key=lambda t: (-_t(t.get("made")), str(t.get("name")))
@@ -2469,7 +2516,13 @@ def build(
         "levers": {k: dict(v) for k, v in LEVERS.items()},
         "tiers": dict(TIERS),
         "rulesets": rulesets,
-        "knobs": {"rows": rows, "domains": domains, "shared": shared, "line": KNOBS_LINE},
+        "knobs": {
+            "rows": rows,
+            "domains": domains,
+            "shared": shared,
+            "line": KNOBS_LINE,
+            "cannot": CANNOT_MOVE,
+        },
         "results": results_of(sources, by_name, {rs["key"]: rs["name"] for rs in rulesets}, notes),
         "checks": {
             "all": all_luck,
@@ -2500,7 +2553,6 @@ def build(
         "capabilities": _capabilities(engine, timeline, notes is not None, runs),
         "notes": None if notes is None else dict(notes),
         "viewer": {"title": "Season", "words": VIEWER, "note": VIEWER_NOTE},
-        "screen_view": {"title": "Screen", "words": SCREEN_VIEW},
         "generated": dict(generated) | {"lacks": sorted(dict.fromkeys(lacks))},
     }
     # The Runs tab (PR runs view): read from the sections above and the records. Imported here,
@@ -2587,7 +2639,9 @@ def _ruleset_card(
     tunes: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
     m = rs["measure"]
-    done = [r for r in here if r["played"] and not r["did_nothing"]]
+    # A bracket row is no try on the measure (it cannot move it): counted apart, never level.
+    done = [r for r in here if r["played"] and not r["did_nothing"] and not r.get("bracket")]
+    apart = [r for r in here if r["played"] and not r["did_nothing"] and r.get("bracket")]
     cleared = [r for r in done if r["survives"]]
     better = [r for r in cleared if r["diff"][m]["side"] == "better"]
     worse = [r for r in cleared if r["diff"][m]["side"] == "worse"]
@@ -2663,6 +2717,8 @@ def _ruleset_card(
             "better": len(better),
             "worse": len(worse),
             "luck": len(done) * ONE_SE,
+            "bracket": len(apart),
+            "bracket_words": BRACKET_COUNT,
         },
         "spark": spark,
         "strongest": None

@@ -5,8 +5,9 @@ each screen's folder (its record and its pairs), each tune's folder (its record,
 pairs and its confirmation's), the written runs of ``data/sim/runs/`` (a replay's; another
 kind is counted and not shown), the traces of ``data/sim/traces/`` (PR viewer: each one's line
 for the list, and one whole for the Season tab) and the confirmation ledger; and the lead's
-notes file. For the Screen tab (PR live screen), one screen's record and, of each played pair's
-record beside it, only when it started and landed (:func:`screen_landings`). A file
+notes file. For a screen's live view (PR live screen; the Runs tab reads it), one screen's
+record and, of each played pair's record beside it, only when it started and landed
+(:func:`screen_landings`). A file
 that is not JSON, or not a record, is refused by name and the rest is read. Nothing is
 written, and nothing outside the data folder and the notes file is opened.
 """
@@ -186,7 +187,7 @@ def screen_folder(data: Path, name: str) -> Path | None:
 
 def read_screen_record(folder: Path) -> tuple[dict[str, Any] | None, str | None]:
     """A screen's record from its folder, read whole: ``(record, None)``, or ``(None, why)`` for
-    a file that cannot be read, is not JSON or is not a screen the Screen tab reads
+    a file that cannot be read, is not JSON or is not a screen the live view reads
     (``screen_view.not_a_screen``), said by name."""
     f = folder / reader.SCREEN_FILE
     try:

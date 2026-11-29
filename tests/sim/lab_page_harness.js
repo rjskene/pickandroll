@@ -39,7 +39,7 @@ const look = (where) => {
   if (fs.existsSync(runsJs)) eval(fs.readFileSync(runsJs, "utf8"));
   eval(src);
   await tick(); await tick();
-  const pages = ["runs", "results", "overview", "knobs", "checks", "records", "season", "openings", "explainer"];
+  const pages = ["runs", "overview", "knobs", "checks", "records", "season", "openings", "explainer"];
   const m = models[0];
   const rs = m.rulesets.filter((x) => x.listed && x.screen).map((x) => x.key);
   const states = [{}];
@@ -50,8 +50,15 @@ const look = (where) => {
       location.hash = "#" + p;
       try { global.__render(); out.renders += 1; } catch (e) { out.problems.push(`${p} ${JSON.stringify(st)}: ${e.message}`); continue; }
       look(`${p} ${JSON.stringify(st)}`);
-      if (!Object.keys(st).length) out.pages[p] = get("page").html;
+      // The Runs tab draws into its own root (runs.js), kept with the page's.
+      if (!Object.keys(st).length) out.pages[p] = get("page").html + (p === "runs" ? get("runs-view").html : "");
     }
+  }
+  // The Results and Screen tabs' old addresses land on the Runs tab (PR runs view).
+  out.moved = {};
+  for (const h of ["#results", "#screen"]) {
+    location.hash = h;
+    try { global.__render(); out.moved[h] = { hash: location.hash, nav: get("nav").html }; } catch (e) { out.problems.push(`${h}: ${e.message}`); }
   }
   // A refresh with the same build draws nothing; a new build draws the same tab and switches.
   location.hash = "#knobs"; Object.assign(global.__K, { sort: "strength", unit: "se", rs: rs[0] || "" }); global.__render();
