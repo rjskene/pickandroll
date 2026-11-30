@@ -717,7 +717,7 @@ def test_every_tab_draws_escapes_every_value_and_records_open_each_run_on_runs(t
     )  # fmt: skip
     records = json.loads(got.stdout)["pages"]["records"]
     m = json.loads(plain.read_text())
-    linked = re.findall(r'<a href="#runs/([^/"]+)/played">', records)
+    linked = re.findall(r'<a href="#runs/([^/"]+)">', records)
     assert sorted(unquote(x) for x in linked) == sorted(m["road"]["boards"])
     assert len(m["road"]["boards"]) == 4  # two screens and two tunes, each a board
     # The Knobs tab's line at its top.
@@ -751,6 +751,8 @@ def test_a_bare_address_opens_the_runs_tab_and_the_old_tabs_addresses_land_on_it
     assert out["problems"] == []
     assert out["nav"].startswith('<a href="#runs" class="on">Runs</a>')
     assert ">Results<" not in out["nav"] and ">Screen<" not in out["nav"]
+    # The Runs tab alone takes the page's whole width (the lead's third brief).
+    assert out["wide"] == {p: p == "runs" for p in out["wide"]} and len(out["wide"]) == 8
     assert "No screen or tune is recorded yet." in out["first"]
     assert "Where it stands" not in out["first"]
     # #results and #screen (the old tabs' addresses) land on the Runs tab, its address too.

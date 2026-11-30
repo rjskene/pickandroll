@@ -256,7 +256,7 @@
     const rows = runs.map((r) => {
       const x = ruleset(r.ruleset);
       // A run on the road opens on its board (the Runs tab); a written replay has none.
-      const nm = M.road && M.road.boards && M.road.boards[r.name] ? `<a href="#runs/${encodeURIComponent(r.name)}/played"><b>${esc(r.name)}</b></a>` : `<b>${esc(r.name)}</b>`;
+      const nm = M.road && M.road.boards && M.road.boards[r.name] ? `<a href="#runs/${encodeURIComponent(r.name)}"><b>${esc(r.name)}</b></a>` : `<b>${esc(r.name)}</b>`;
       return `<tr><td>${nm}<br><span class="sub">${esc(r.kind)}${r.design ? " · " + esc(r.design) : ""}</span></td><td><span class="c${tone(r.ruleset)}">${esc(x ? x.name : r.ruleset)}</span></td>
       <td>${r.season_words.map(esc).join(", ") || "n/a"}<br><span class="sub">${esc(r.forecasters)}</span></td><td class="n">${esc(r.paths)}<br><span class="sub">seed ${esc(r.seed)}</span></td>
       <td class="n">${esc(r.pairs_done)}${r.pairs_left ? " · " + esc(r.pairs_left) + " left" : ""}<br><span class="sub">${esc(r.not_played)} not played</span></td><td class="n">${esc(r.cleared)}</td>
@@ -310,7 +310,7 @@
   const MOVED = { results: "runs", screen: "runs" };
   let stale = null;
   // The first tab, Runs, is the page a bare address opens (PR runs view); its hash goes on
-  // to the run and the panel (#runs/<run>/<panel>).
+  // to the run, the outcome and the test in view (#runs/<run>/<outcome>/<test>).
   const pageKey = () => { const id = (location.hash || "#runs").slice(1).split("/")[0]; return PAGES[id] ? id : "runs"; };
   function header() {
     const s = M.notes && M.notes.state, g = M.generated;
@@ -333,6 +333,9 @@
     header();
     TIPS.length = 0; tipEl.hidden = true;
     page.classList.toggle("bleed", key === "explainer");
+    // The Runs tab uses the page's whole width with small margins; every other tab keeps its own.
+    page.classList.toggle("wide", key === "runs");
+    if (document.body && document.body.classList) document.body.classList.toggle("runs", key === "runs");
     topHeight();
     page.innerHTML = PAGES[key][1]();
     if (window.SeasonView) { if (key === "season") window.SeasonView.mount(document.getElementById("season-view"), M); else window.SeasonView.stop(); }

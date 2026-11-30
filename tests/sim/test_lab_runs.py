@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -167,7 +168,8 @@ def test_the_tab_s_fixed_words_carry_no_shorthand():
 
 
 # --------------------------------------------------------------------------- the words' budget
-#: Outside pop-outs and the "more" folds, the most characters a block of the tab's text holds.
+#: The most characters a block of the tab's text holds, outside the reference words (``rv-long``:
+#: the lead's reading, where the programme stands, how to read this, a tune's rule step by step).
 BUDGET = 140
 #: The shorthand never shown on the tab outside a hover (the lead's list, 2026-11-28).
 BANNED = re.compile(r"\b(B less A|arms?|paths?|pairs?)\b", re.IGNORECASE)
@@ -175,8 +177,8 @@ BANNED = re.compile(r"\b(B less A|arms?|paths?|pairs?)\b", re.IGNORECASE)
 FIGURE = re.compile(r"±|(?<![\w→])[+−]\d")
 #: Elements whose text is a block of its own; any other is inline in its block.
 BLOCK = {
-    "p", "div", "li", "ul", "h2", "h3", "td", "th", "tr", "table", "section", "details",
-    "summary", "svg", "text", "button", "label",
+    "p", "div", "li", "ul", "ol", "h2", "h3", "td", "th", "tr", "table", "section", "svg",
+    "text", "button", "label",
 }  # fmt: skip
 VOID = {"br", "input", "img", "hr", "meta", "link"}
 #: A chip is an item of its own, not a part of the sentence around it.
@@ -185,20 +187,17 @@ CHIPS = {"rv-sw", "rv-hchip", "rv-chip", "rv-count", "badge"}
 
 class Blocks(HTMLParser):
     """The tab's text, block by block, as a reader sees it: no hover (a ``title`` attribute
-    is no text, an SVG ``<title>`` is skipped, and the record's exact words, folded under
-    ``rv-exact``, are the code's), and, with ``folds``, no pop-out (``rv-pop``),
-    no "more" fold (a ``<details>`` beyond its summary) and no clamped preview of one
-    (``rv-clamp``)."""
+    is no text, an SVG ``<title>`` is skipped, and the record's exact words, small under
+    ``rv-exact``, are the code's), and, with ``folds``, none of the reference words
+    (``rv-long``), which are open on the page but outside the budget."""
 
     def __init__(self, folds: bool) -> None:
         super().__init__(convert_charrefs=True)
         self.folds, self.stack, self.blocks = folds, [], []
 
     def _hidden(self) -> bool:
-        for tag, flag, _ in reversed(self.stack):
-            if flag == "open":
-                return False
-            if flag == "hover" or (self.folds and flag == "fold"):
+        for _, flag, _ in reversed(self.stack):
+            if flag == "hover" or (self.folds and flag == "long"):
                 return True
         return False
 
@@ -208,11 +207,9 @@ class Blocks(HTMLParser):
         cls = dict(attrs).get("class") or ""
         flag = None
         if tag == "title" or "rv-exact" in cls.split():
-            flag = "hover"  # a hover, or the record's exact words under their own fold
-        elif tag == "details" or {"rv-pop", "rv-clamp"} & set(cls.split()):
-            flag = "fold"
-        elif tag == "summary":
-            flag = "open"
+            flag = "hover"  # a hover, or the record's exact words, small, in the code's terms
+        elif "rv-long" in cls.split():
+            flag = "long"
         chip = bool(CHIPS & set(cls.split()))
         self.stack.append(("chip" if chip else tag, flag, []))
 
@@ -339,49 +336,61 @@ def drive(tmp_path: Path, m: dict, views: dict, *more: str) -> dict:
     return json.loads(got.stdout)
 
 
+def panel_of(page: str) -> str:
+    """The panel of the test in view, out of a page the harness drew (its part, up to its
+    section's end)."""
+    at = page.index('<div id="rv-test">')
+    return page[at : page.index("</section>", at)]
+
+
+#: Nothing on the tab waits behind a click (the lead's third brief): no fold, no pop-out, no
+#: panel to choose, no "more", no "i".
+HIDDEN = re.compile(r'<details|rv-pop|rv-clamp|data-rv="(?:panel|more|about|pop|close)"')
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_tab_keeps_its_words_budget_and_shows_no_shorthand(tmp_path):
     m, out = harness(tmp_path)
     assert set(m["road"]["boards"]) == {"s-fresh", "s-sit", "t-made", "t-paused"}
     assert out["problems"] == []
-    assert len(out["pages"]) == 12 and set(out["pops"]) >= {
-        "s-fresh/test",
-        "s-sit/test",
-        "t-made/rule",
-    }
-    # The pages drew what the budget is about: the knob line, the transport, a fold, a reading.
+    # Every run as it opens, and every test of both screens put in view by its address.
+    assert set(out["pages"]) == set(m["road"]["boards"]) and len(out["tests"]) == 10 + 6
+    # The pages drew what the budget is about: the knob line, the transport, a long reading.
     every = "".join(out["pages"].values())
-    assert road.KNOB_LINE in every and 'id="rv-scrub"' in every and "rv-clamp" in every
+    assert road.KNOB_LINE in every and 'id="rv-scrub"' in every and "it says more." in every
+    # Where it stands: its first line on the road's head, every line in the footer.
+    for run, html in out["pages"].items():
+        html = unescape(html)
+        (top,) = re.findall(r'<p class="rv-where rv-long">.*?</p>', html)
+        assert "the lead's first line" in top and "a second" not in top, run
+        foot = html[html.index('<section class="panel rv-foot">') :]
+        assert "the lead's first line" in foot and "a second" in foot, run
     seen = 0
-    for where, html in out["pages"].items():
+    for where, html in {**out["pages"], **out["tests"]}.items():
+        assert not HIDDEN.search(html), where
         for b in blocks_of(html):
             seen += 1
             assert len(b) <= BUDGET, (where, len(b), b)
             # A result's figure stands in a tile, a mark or a row, never inside a sentence.
             if b.endswith("."):
                 assert not FIGURE.search(b), (where, b)
-    assert seen > 200
-    # No shorthand anywhere a reader sees without a hover, the pop-outs and folds included.
-    for where, html in {**out["pages"], **out["pops"]}.items():
+        # No shorthand anywhere a reader sees without a hover, the reference words included.
         for b in blocks_of(html, folds=False):
             assert not BANNED.search(b), (where, b)
-    # The pop-outs did open (their words are the fold's, outside the budget).
-    assert "rv-tpop" in out["pops"]["s-sit/test"] and "rv-tpop" in out["pops"]["s-fresh/test"]
-    # The rule's pop-out: the plain steps, and the record's exact words under a tap fold.
-    rule = out["pops"]["t-made/rule"]
-    assert all(x in unescape(rule) for x in road.RULE_PLAIN) and 'class="rv-exact"' in rule
+    assert seen > 1000
+    # The tune's rule: the plain steps beside its test, the record's exact words under them.
+    tune_ = unescape(out["pages"]["t-made"])
+    assert all(x in tune_ for x in road.RULE_PLAIN) and 'class="rv-exact"' in tune_
 
 
-def test_the_budget_s_reader_skips_hovers_and_folds():
+def test_the_budget_s_reader_skips_hovers_and_the_reference_words():
     html = (
         '<div><p title="a hover is no text">seen <b>bold</b></p><svg><title>hover</title>'
-        "<text>mark</text></svg><details><summary>more</summary><p>folded</p></details>"
-        '<p class="rv-clamp">clamped</p><div class="rv-pop"><p>popped</p></div><br>tail</div>'
+        '<text>mark</text></svg><ul class="rv-long"><li>long</li></ul><p class="rv-long">'
+        'longer</p><div class="rv-exact"><p>exact</p></div><br>tail</div>'
     )
-    assert blocks_of(html) == ["seen bold", "mark", "more", "tail"]
-    assert blocks_of(html, folds=False) == [
-        "seen bold", "mark", "more", "folded", "clamped", "popped", "tail",
-    ]  # fmt: skip
+    assert blocks_of(html) == ["seen bold", "mark", "tail"]
+    assert blocks_of(html, folds=False) == ["seen bold", "mark", "long", "longer", "tail"]
 
 
 # --------------------------------------------------------------------------- the road
@@ -692,7 +701,7 @@ def test_the_tab_draws_a_bracket_test_on_the_title_odds(tmp_path):
     _, out = harness(tmp_path)
     assert out["problems"] == []
     key = "daily_cap@phase.bracket-plus"
-    page = unescape(out["pages"]["s-sit/played"])
+    page = unescape(out["pages"]["s-sit"])
     # The grid: the bracket's column labelled with its own measure, its cell's number the title
     # odds' (never the standings' 0), its hover on the title odds and why; the line once.
     (head,) = re.findall(r'<th class="rv-brk"[^>]*>.*?</th>', page, flags=re.DOTALL)
@@ -703,23 +712,23 @@ def test_the_tab_draws_a_bracket_test_on_the_title_odds(tmp_path):
     assert num == "+4.0 pts" and "0.00" not in td and "matchup" not in td.lower()
     assert "Change in title odds: +4.0 pts ± 1.0 pts" in td and road.BRACKET_LINE in td
     assert page.count(f'<p class="sub rv-brkline">{road.BRACKET_LINE}') == 1
-    # The counts: of the tests the measure can see, the bracket's apart, on Read and in the
-    # summary; the summary's largest changes are on the measure, so the bracket test is not
-    # among them.
-    read = unescape(out["pages"]["s-sit/read"])
+    # Read, on the strip: of the tests the measure can see, the bracket's apart; the largest
+    # changes are on the measure, so the bracket test is not among them.
+    (read,) = re.findall(r'<div class="rv-g rv-g4">.*?<p class="rv-rule1">', page, re.DOTALL)
     assert f"<b>1</b><small>{road.BRACKET_COUNT}</small>" in read
-    assert f"<b>1</b> {road.BRACKET_COUNT}" in read  # the Played panel's summary, out of focus
-    (summary,) = re.findall(r'<ul class="rv-sum">.*?</ul>', read, flags=re.DOTALL)
-    assert "bracket" not in summary and "+0.00" not in summary
+    (ext,) = re.findall(r'<div class="rv-tiles rv-exts">.*?</div></div></div>', read, re.DOTALL)
+    assert "bracket" not in ext and "+0.00" not in ext and "test 3," in ext
     # The road's mark counts it apart on hover.
     assert "1 bracket tests read on title odds" in page
-    # Its pop-out: the title odds' tile, the line, no playoff odds.
-    pop = unescape(out["pops"]["s-sit/bracket"])
-    pop = pop[pop.index('<div class="rv-pop rv-tpop"') :]
-    assert "+4.0 pts" in pop and "title odds, clearly better" in pop and road.BRACKET_LINE in pop
-    assert "playoff odds" not in pop
+    # The test in view: its numbers on the title odds (the outcome it reads on), "cannot move"
+    # on the four the standings decide, the line, no figure on the standings.
+    panel = panel_of(unescape(out["tests"][f"s-sit/{key}"]))
+    assert "Title odds ◆" in panel and "+4.0 ± 1.0 pts" in panel and road.BRACKET_LINE in panel
+    assert panel.count('<td class="rv-cannot"') == 4 and not re.search(r"[+−]0\.0", panel)
+    (odds,) = re.findall(r"<tr><td>Playoff odds.*?</tr>", panel, flags=re.DOTALL)
+    assert road.CANNOT in odds and "±" not in odds
     # A screen with no bracket column draws none of it.
-    fresh = unescape(out["pages"]["s-fresh/played"]) + unescape(out["pages"]["s-fresh/read"])
+    fresh = unescape(out["pages"]["s-fresh"])
     assert "rv-brk" not in fresh and road.BRACKET_COUNT not in fresh
     assert road.BRACKET_LINE not in fresh
 
@@ -991,8 +1000,8 @@ def test_the_outcome_switch_its_hash_and_a_test_s_statistics_card(tmp_path):
         (sw,) = re.findall(r'<div class="rv-switch".*?</div>', page, flags=re.DOTALL)
         assert re.findall(r'data-v="([^"]+)" class="on', sw) == [o]
         assert (road.LOWER in sw) == (spec["better"] < 0)
-        # The hash keeps the outcome; the screen's own measure needs none.
-        want = "#runs/s-sit/played" + ("" if o == "matchup_wins" else f"/{o}")
+        # The address holds the outcome and the test in view (the first played, by default).
+        want = f"#runs/s-sit/{o}/{quote(opening)}"
         assert O["hashes"][f"s-sit/{o}"] == {"hash": want, "outcome": o}
         # The bracket test: on the measure, on its title odds apart; on the title odds, on the
         # shared axis; on an outcome the standings decide, "cannot move", never a 0.
@@ -1022,22 +1031,21 @@ def test_the_outcome_switch_its_hash_and_a_test_s_statistics_card(tmp_path):
             else "+0.01 ± 0.02"
         )
         assert fig == want, (o, fig)
-    # The switch and the hash: a jump and a panel keep the outcome; the measure drops it; an
-    # unknown outcome changes nothing.
+    # The switch and the hash: a jump keeps the outcome, the test in view goes back to the run's
+    # first; the switch keeps the test in view; an unknown outcome changes nothing.
     st = {s["name"]: s for s in O["steps"]}
-    assert (st["opened"]["hash"], st["opened"]["outcome"]) == ("#runs/s-fresh/played",
-                                                               "matchup_wins")  # fmt: skip
-    assert st["title chosen"]["hash"] == "#runs/s-fresh/played/title"
-    assert st["rank chosen"]["hash"] == "#runs/s-fresh/played/rank"
+    assert (st["opened"]["hash"], st["opened"]["outcome"]) == (
+        "#runs/s-fresh/matchup_wins/up-a", "matchup_wins")  # fmt: skip
+    assert st["title chosen"]["hash"] == "#runs/s-fresh/title/up-a"
+    assert st["rank chosen"]["hash"] == "#runs/s-fresh/rank/up-a"
     assert (st["a jump to another screen"]["run"], st["a jump to another screen"]["hash"]) == (
-        "s-sit", "#runs/s-sit/played/rank")  # fmt: skip
-    assert st["a panel"]["hash"] == "#runs/s-sit/read/rank"
+        "s-sit", f"#runs/s-sit/rank/{quote(opening)}")  # fmt: skip
     assert (st["the measure chosen"]["hash"], st["the measure chosen"]["outcome"]) == (
-        "#runs/s-sit/read", "matchup_wins")  # fmt: skip
-    assert (st["an unknown outcome"]["hash"], st["an unknown outcome"]["outcome"]) == (
-        "#runs/s-sit/read", "matchup_wins")  # fmt: skip
+        f"#runs/s-sit/matchup_wins/{quote(opening)}", "matchup_wins")  # fmt: skip
+    assert st["an unknown outcome"]["did"] is False
+    assert st["an unknown outcome"]["hash"] == st["the measure chosen"]["hash"]
     u = st["an unknown outcome in the hash"]
-    assert (u["run"], u["outcome"]) == ("s-fresh", "matchup_wins")
+    assert (u["run"], u["outcome"], u["pick"]) == ("s-fresh", "matchup_wins", "up-a")
     # The census on the board's head: the multiplication, one season, so far while in play.
     sit, fresh = unescape(O["pages"]["s-sit/title"]), unescape(O["pages"]["s-fresh/title"])
     (census,) = re.findall(r'<div class="rv-census">.*?</div></div>', sit, flags=re.DOTALL)
@@ -1060,24 +1068,28 @@ def test_the_outcome_switch_its_hash_and_a_test_s_statistics_card(tmp_path):
     assert head.startswith("<b>6</b> separate tests · ")
     assert "s-fresh · played · 10 tests listed, 9 played, " in fresh
     assert "<b>10</b> <small>teams</small>" in fresh
-    # The statistics card, no click needed: a row an outcome (both plays, the change and its
-    # SE), the seasons' split, what the seat did.
-    up = unescape(O["cards"]["s-fresh/up-a"])
+    # The test in view's panel, no click needed: a row an outcome (both plays, the change and
+    # its SE), the seasons' split, what the seat did (today's side and the test's).
+    up = panel_of(unescape(O["cards"]["s-fresh/up-a"]))
     assert "Test 2's numbers · 8 seasons both ways" in up
     assert "Matchup wins ◆" in up and "5.00 → 6.20" in up and "+1.20 ± 0.50" in up
     assert "<b>2</b> better" in up and "<b>1</b> the same" in up and "<b>1</b> worse" in up
-    assert "adds a week <b>1.5 → 2.5</b>" in up and road.NO_SEASONS not in up
+    assert "<tr><td>adds a week</td><td>1.5</td><td>2.5</td></tr>" in up
+    assert road.NO_SEASONS not in up and "Its record: <code>up-a.json</code>" in up
     # A record with no season-by-season results says so by name.
-    assert road.NO_SEASONS in unescape(O["cards"]["s-fresh/up-b"])
+    assert road.NO_SEASONS in panel_of(unescape(O["cards"]["s-fresh/up-b"]))
     # A bracket test: "cannot move" on the four outcomes the standings decide, never a 0.
-    card = unescape(O["cards"][f"s-sit/{brk}"])
-    card = card[card.index('<div class="rv-stats">') :]
+    card = panel_of(unescape(O["cards"][f"s-sit/{brk}"]))
+    card = card[card.index('<div class="rv-box t-nums">') :]
     card = card[: card.index("</table>")]
     assert card.count('<td class="rv-cannot"') == 4 and "Title odds ◆" in card
     assert "+4.0 ± 1.0 pts" in card and not re.search(r"[+−]0\.0", card)
-    # A situation test: the share of the seat's days it was in force, with what the seat did.
-    days = "in force on <b>25%</b> of the seat's days (the opening)"
-    assert days in unescape(O["cards"][f"s-sit/{opening}"])
+    # A situation test: its step in the situation, and the share of the seat's days it was in
+    # force, with what the seat did.
+    sit_ = panel_of(unescape(O["cards"][f"s-sit/{opening}"]))
+    assert "Today <b>2</b>. In this test <b>3</b>, in the <b>opening</b> only." in sit_
+    assert "The seat spent <b>25%</b> of its days in the opening" in sit_
+    assert '<span class="rv-seg lit">opening</span>' in sit_
     # The words' budget and the shorthand rule hold on every outcome and card.
     for where, html in {**O["pages"], **O["cards"]}.items():
         for b in blocks_of(html):
@@ -1091,19 +1103,155 @@ def test_the_outcome_switch_its_hash_and_a_test_s_statistics_card(tmp_path):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_read_draws_today_the_largest_changes_and_the_rule(tmp_path):
     _, out = harness(tmp_path)
-    read = unescape(out["pages"]["s-fresh/read"])
-    # In focus: the counts on the measure, the rule as its own tile, the largest gain and loss
-    # by test, today's settings on every outcome, the tests written and their seasons.
-    assert "the counts, on matchup wins" in read
-    assert f'<div class="rv-tile rv-rule"><b>1 SE</b><small>{road.CLEARLY["label"]}</small>' in read
+    page = unescape(out["pages"]["s-fresh"])
+    # On the strip, no click: the counts on the measure, the rule as its own line, the largest
+    # gain and loss by test; today's settings on every outcome as a small table.
+    (read,) = re.findall(r'<div class="rv-g rv-g4">.*?</p></div>', page, re.DOTALL)
+    assert "Read <small>the counts, on matchup wins</small>" in read
+    assert f'<p class="rv-rule1"><b>1 SE</b> {road.CLEARLY["label"]}</p>' in read
     assert "+2.00</b><small>± 0.50 · largest gain: test 3, Minimum gain for a move 0 → 1" in read
     assert "−3.00</b><small>± 0.50 · largest loss: test 8, Stash threshold 0 → 1" in read
-    assert "<b>5.00</b><small>± 0.30 · Final rank, lower is better</small>" in read
-    assert "<b>9</b> of 9 tests written" in read and "<b>144</b> seasons played" in read
-    # Out of focus: the same numbers, as counts.
-    built_ = unescape(out["pages"]["s-fresh/built"])
-    assert "<b>1 SE</b> the line for clearly" in built_
-    assert "largest gain: test 3, Minimum gain for a move" in built_
+    (today,) = re.findall(r'<div class="rv-g rv-g5">.*?</table></div>', page, re.DOTALL)
+    assert "<tr><td>Final rank<small>lower is better</small></td><td><b>5.00</b></td>" in today
+    assert "<td>± 0.30</td>" in today and today.count("<tr>") == len(md.OUTCOMES)
+    # The census holds the tests written and their seasons (Read's old line, said once).
+    assert "<b>9</b> <small>tests played</small>" in page
+    assert "<b>144</b> <small>seasons played</small>" in page
+
+
+# --------------------------------------------------------------------------- every kind and state
+def sit_rows(name: str, played: int, **kw) -> dict:
+    """A situation screen of three cells of one line (the opening, the bracket, on the line),
+    the first ``played`` of them played; ``kw`` goes to :func:`screen`."""
+    rows = []
+    for k, (axis, where) in enumerate((("phase", "opening"), ("phase", "bracket"),
+                                       ("standing", "line"))):  # fmt: skip
+        key = f"daily_cap@{axis}.{where}-plus"
+        mean = (0.3, 0.0, 0.9)[k] if k < played else None
+        r = row(key, f"daily_cap@{axis}", mean, values=(2, 3),
+                status="played" if mean is not None else "to play")  # fmt: skip
+        r["override"] = f"daily_cap@{axis}.{where}"
+        if where == "bracket" and mean is not None:
+            bracketed(r, (0.04, 0.01))
+        rows.append(r)
+    left = [r["key"] for r in rows if r["result"] is None]
+    return screen(name, ONE_WIN, rows, left=left, **kw)
+
+
+def kinds() -> dict:
+    """A board of every kind in every state: a fresh screen played and one in play; a situation
+    screen played (with the fresh screen's own test in its first column), paused between
+    pieces, in play with nothing played yet, and not started; a tune played and one stopped
+    between pieces."""
+    fresh = screen("k-fresh", ONE_WIN, [
+        row("base", "pool", 0.0, did_nothing=True),
+        row("daily_cap-plus", "daily_cap", 0.5, values=(2, 3)),
+        row(md.ENGINE_ROW, "later_weeks", -0.8, 0.3),
+    ])  # fmt: skip
+    live = screen("k-live", ONE_WIN, [
+        row("up", "pool", 1.2, 0.5, values=(10, 20)),
+        row("down", "min_gain", None, status="to play"),
+    ], started="2026-01-01T10:00:00+00:00", finished=None, left=["down"])  # fmt: skip
+    t = "2026-01-03T{}:00:00+00:00"
+    done = sit_rows("k-sit-done", 3, started=t.format(10), finished=t.format(11))
+    paused = sit_rows("k-sit-paused", 1, started=t.format(12), finished=t.format(13))
+    none_ = sit_rows("k-sit-none", 0, started=t.format(14), finished=None)
+    new = sit_rows("k-sit-new", 0)
+    new["record"]["timing"]["pieces"] = []
+    stopped = _second_lever(tune("k-tune-stopped", ONE_WIN))
+    stopped["record"]["left"] = {"next": "p1-min_gain-up", "stopped": "the piece's minutes ran out"}
+    return built([fresh, live, done, paused, none_, new], [tune("k-tune", ONE_WIN), stopped])
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_every_board_kind_and_state_shows_its_strip_and_the_test_in_view_with_no_click(tmp_path):
+    """The lead's third brief: on every kind of board, played, in play, paused, stopped between
+    pieces or with nothing played, nothing waits behind a click. A screen's strip holds its
+    five groups (Built, the settings held, the knobs, Read, today's settings) and a test is in
+    view beside Played; a tune's strip its own Built and Read, its ladders beside its test and
+    its rule."""
+    m = json.loads(json.dumps(kinds(), default=str))
+    B = m["road"]["boards"]
+    states = {k: (b["kind"], b["state"]) for k, b in B.items()}
+    assert states == {
+        "k-fresh": ("screen", "played"), "k-live": ("screen", "in play"),
+        "k-sit-done": ("situation", "played"), "k-sit-paused": ("situation", "paused"),
+        "k-sit-none": ("situation", "in play"), "k-sit-new": ("situation", "next"),
+        "k-tune": ("tune", "played"), "k-tune-stopped": ("tune", "paused"),
+    }  # fmt: skip
+    out = drive(tmp_path, m, {})
+    assert out["problems"] == []
+    for run, b in B.items():
+        page = unescape(out["pages"][run])
+        assert not HIDDEN.search(page), run
+        assert "undefined" not in page and "NaN" not in page, run
+        groups = re.findall(r'<div class="rv-g (rv-g\d)', page)
+        want = ["rv-g1", "rv-g2", "rv-g3", "rv-g4"] + ([] if b["kind"] == "tune" else ["rv-g5"])
+        assert groups == want, run
+        assert '<section class="panel rv-played">' in page and 'id="rv-test"' in page, run
+        assert '<section class="panel rv-foot">' in page and road.KNOB_LINE in page, run
+        if b["kind"] == "tune":
+            # Its ladders on the left; its test and the rule's plain steps on the right.
+            assert "rv-ladder" in page and out["state"][run]["pick"] is None
+            panel = panel_of(page)
+            assert "The test on " in panel and all(x in panel for x in road.RULE_PLAIN), run
+            continue
+        # A test in view on load: the first played, else the first; its panel says which.
+        pick = out["state"][run]["pick"]
+        P = b["played"]
+        every = [x for g in P.get("groups") or [] for x in g["marks"]] + [P.get("engine")]
+        every += [c for ln in P.get("lines") or [] for c in ln["cells"].values()]
+        (n,) = [x["test"] for x in every if x and x["key"] == pick]
+        assert f"Test {n} of {P['tests']}: " in panel_of(page), run
+        assert f'data-v="{pick}"' in page and 'data-rv="test"' in panel_of(page), run
+    # The default passes over a test with no number: "did nothing" stays, the first played
+    # wins; with nothing played, the first test, its state in words and no number.
+    assert out["state"]["k-fresh"]["pick"] == "daily_cap-plus"
+    for run in ("k-sit-none", "k-sit-new"):
+        assert out["state"][run]["pick"] == "daily_cap@phase.opening-plus", run
+        panel = panel_of(unescape(out["pages"][run]))
+        assert "±" not in panel and road.STATE_MEANS["waiting"] in panel, run
+    # A situation screen's first test has nothing numbered before it (its line's first column
+    # is passed over).
+    assert "◀ first" in panel_of(unescape(out["pages"]["k-sit-done"]))
+    # A jump to a run that holds a test of the same key starts on that run's own first test,
+    # and so does the way back by its address.
+    line = "daily_cap@standing.line-plus"
+    j = drive(tmp_path, m, {}, "jump", "k-sit-done", line, "k-sit-paused")["jump"]
+    assert j == {"opened": line, "did": True, "after": "daily_cap@phase.opening-plus",
+                 "back": "daily_cap@phase.opening-plus"}  # fmt: skip
+    # The fresh screen's own test, in the situation screen's first column: in view by a click,
+    # never by default nor by up and down.
+    static = B["k-sit-done"]["played"]["lines"][0]["static"]
+    assert static["key"] == "daily_cap-plus" and not static.get("test")
+    assert out["state"]["k-sit-done"]["pick"] == "daily_cap@phase.opening-plus"
+    panel = panel_of(unescape(out["tests"]["k-sit-done/daily_cap-plus"]))
+    # It stands before the line's first test: nothing before it, test 1 after it.
+    assert "All situations at once: Daily add cap" in panel and "Test 1 ▶" in panel
+    assert "In this test <b>3</b>. Nothing else changed." in panel and "◀ first" in panel
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_panel_says_a_pending_test_and_the_test_in_play_in_words(tmp_path):
+    """A test not yet played, and the one in play, show their step and their state in words,
+    no number; the one in play its seasons so far when the run's progress file says them."""
+    m, view = made_lab(tmp_path)
+    v = timed(view)
+    ip = v["in_play"]["key"]
+    out = drive(tmp_path, m, {"s-sit": v})
+    assert out["problems"] == []
+    left = [k for k in out["tests"] if k.startswith("s-sit/") and "minus" in k]
+    assert f"s-sit/{ip}" in left and len(left) == 3
+    for where in left:
+        panel = panel_of(unescape(out["tests"][where]))
+        assert "±" not in panel and "Its record" not in panel, where
+        assert "Today <b>2</b>. In this test <b>1</b>, in the " in panel, where
+        if where == f"s-sit/{ip}":
+            assert f'<p class="rv-this-state">in play: {road.STATE_MEANS["in play"]}</p>' in panel
+            assert "<b>2</b> of 4 seasons played so far" in panel
+        else:
+            assert road.STATE_MEANS["waiting"] in panel and "so far" not in panel, where
+            assert '<p class="rv-this-state">waiting: ' in panel, where
 
 
 # --------------------------------------------------------------------------- the jumping
@@ -1115,57 +1263,78 @@ def test_the_keys_the_hash_a_poll_and_a_model_with_no_road(tmp_path):
     W = R["walk"]
     assert W == ["s-fresh", "t-made", "t-paused", "s-sit"] and R["first"] == "s-sit"
     st = {s["name"]: s for s in out["jumps"]}
-    # With no run named the tab opens on the run in play; a hash opens on its run and panel.
-    assert (st["no run named"]["run"], st["no run named"]["panel"]) == ("s-sit", "played")
-    assert (st["a hash"]["run"], st["a hash"]["panel"]) == ("s-fresh", "built")
+    opening = "daily_cap@phase.opening-plus"
+    # With no run named the tab opens on the run in play; a hash opens on its run. A screen
+    # opens with a test in view: its first played test in reading order (a tune has none).
+    assert (st["no run named"]["run"], st["no run named"]["pick"]) == ("s-sit", opening)
+    assert (st["a hash"]["run"], st["a hash"]["pick"]) == ("s-fresh", "up-a")
+    assert st["a hash"]["hash"] == "#runs/s-fresh/matchup_wins/up-a"
     # Left and right along the walk, stopping at its ends (where the key is the browser's).
     assert (st["left at the start"]["did"], st["left at the start"]["run"]) == (False, "s-fresh")
     assert [st[f"right {i}"]["run"] for i in range(1, len(W))] == W[1:]
     assert all(st[f"right {i}"]["did"] for i in range(1, len(W)))
-    assert st[f"right {len(W) - 1}"]["hash"] == f"#runs/{W[-1]}/built"
+    assert (st["right 1"]["pick"], st["right 1"]["hash"]) == (None, "#runs/t-made")
+    assert st[f"right {len(W) - 1}"]["hash"] == f"#runs/{W[-1]}/matchup_wins/{quote(opening)}"
     assert (st["right at the end"]["did"], st["right at the end"]["run"]) == (False, W[-1])
     assert (st["left"]["did"], st["left"]["run"]) == (True, W[-2])
-    # Nothing with a modifier held, nor from a field.
+    # Nothing with a modifier held, nor from a field; 1, 2, 3 and Escape have no job now.
     for k in ("altKey", "ctrlKey", "metaKey", "shiftKey"):
         assert (st[f"left with {k}"]["did"], st[f"left with {k}"]["run"]) == (False, W[-2]), k
     assert (st["left from a field"]["did"], st["left from a field"]["run"]) == (False, W[-2])
-    # Up and down, and 1, 2, 3: the panels.
-    panels = [(st[n]["did"], st[n]["panel"]) for n in ("down", "down again", "down at the last",
-                                                       "up", "1", "3", "2")]  # fmt: skip
-    assert panels == [(True, "played"), (True, "read"), (False, "read"), (True, "played"),
-                      (True, "built"), (True, "read"), (True, "played")]  # fmt: skip
-    # Escape closes a pop-out, and answers only when it closed one.
-    assert st["escape, nothing open"]["did"] is False
-    assert (st["escape, the i open"]["did"], st["escape, the i open"]["about"]) == (True, False)
-    assert st["a test picked"]["pop"] == "test"
-    assert (st["escape, a test open"]["did"], st["escape, a test open"]["pop"]) == (True, None)
-    # A hash to a run and a panel; an unknown run falls back to the first; no run named keeps
-    # the one in view.
-    assert (st["a hash to a run and panel"]["run"], st["a hash to a run and panel"]["panel"]) == (
-        W[1], "read")  # fmt: skip
-    assert (st["an unknown run"]["run"], st["an unknown run"]["panel"]) == ("s-sit", "played")
-    assert st["an unknown run"]["hash"] == "#runs/s-sit/played"
+    for k in ("1", "2", "3", "Escape"):
+        assert (st[f"key {k}"]["did"], st[f"key {k}"]["run"]) == (False, W[-2]), k
+    # Up and down: the test before and after, in reading order, stopping at the ends; a click
+    # on a test and the panel's buttons move it too; a key no test has does nothing.
+    moves = [(st[n]["did"], st[n]["pick"]) for n in (
+        "up at the first test", "down", "down again", "up", "the last test clicked",
+        "down at the last test", "the button before", "a key no test has",
+    )]  # fmt: skip
+    assert moves == [(True, "base"), (True, "up-a"), (True, "up-b"), (True, "up-a"),
+                     (True, md.ENGINE_ROW), (False, md.ENGINE_ROW), (True, "never"),
+                     (False, "never")]  # fmt: skip
+    assert st["down"]["hash"] == "#runs/s-fresh/matchup_wins/up-a"
+    assert "Test 2 of 10: " in unescape(st["down"]["test"])  # the panel drawn alone
+    assert (st["down on a tune"]["did"], st["down on a tune"]["pick"]) == (False, None)
+    # An address with a test lands on it, outcome and all; an old panel address lands on its
+    # run (its outcome kept); an unknown test falls back to the first; an unknown run to the
+    # first run; no run named keeps the one in view.
+    third = "daily_cap@standing.line-plus"
+    a = st["an address with a test"]
+    assert (a["run"], a["outcome"], a["pick"]) == ("s-sit", "title", third)
+    a = st["an old panel address"]
+    assert (a["run"], a["pick"], a["hash"]) == (
+        "s-fresh",
+        "up-a",
+        "#runs/s-fresh/matchup_wins/up-a",
+    )
+    a = st["an old panel address with an outcome"]
+    assert (a["run"], a["outcome"], a["hash"]) == ("s-fresh", "rank", "#runs/s-fresh/rank/up-a")
+    assert (st["an unknown test"]["pick"], st["an unknown test"]["outcome"]) == ("up-a", "rank")
+    assert (st["an unknown run"]["run"], st["an unknown run"]["pick"]) == ("s-sit", opening)
     assert st["no run named again"]["run"] == W[-1]
-    # A poll while following live redraws only what the view feeds: the folds the reader
-    # opened stay open, the road and the Read panel are not drawn again.
-    f = out["folds"]
-    assert f["live"] == "s-sit"
-    assert f["poll"] == {"polls": 1, "root_drawn": 0, "track_drawn": True, "reading": True,
-                         "not": True, "stands": True}  # fmt: skip
-    # A redraw, a model built again: still open. Shut by the reader: drawn shut. A jump to
-    # another run: its folds start shut, the road's stays open.
-    assert f["redraw"] == {"root_drawn": True, "reading": True, "not": True, "stands": True}
-    assert f["renew"] == {"reading": True, "not": True, "stands": True, "run": "s-sit",
-                          "panel": "played"}  # fmt: skip
-    assert f["shut"] == {"not": False, "drawn": True}
-    assert (f["jump"]["not"], f["jump"]["stands"], f["jump"]["reading"]) == (False, True, False)
+    # The test in view holds through a pick (drawn in its parts, the root not drawn again), a
+    # poll, a step of the playback (shown as of then) and a model built again; a jump resets it.
+    h = out["held"]
+    assert (h["live"], h["first"]) == ("s-sit", opening)
+    p = h["after_pick"]
+    assert (p["pick"], p["root_drawn"]) == (h["picked"], 0)
+    assert p["hash"] == f"#runs/s-sit/matchup_wins/{quote(h['picked'])}"
+    assert f'data-v="{h["picked"]}"' in p["body"] and "rv-kn lit" in p["strip"]
+    assert h["poll"] == {"polls": 1, "root_drawn": 0, "track_drawn": True, "pick": h["picked"],
+                         "test": p["test"]}  # fmt: skip
+    assert (h["scrub"]["pick"], h["scrub"]["t"]) == (h["picked"], 0)
+    assert h["picked"] == "daily_cap@standing.line-plus"  # played: a number now, none at 0
+    assert "waiting" in h["scrub"]["test"] and "±" not in h["scrub"]["test"] and "±" in p["test"]
+    assert (h["renew"]["run"], h["renew"]["pick"]) == ("s-sit", h["picked"])
+    assert (h["jump"]["run"], h["jump"]["pick"]) == ("s-fresh", "up-a")
+    assert h["back"] == {"run": "s-sit", "pick": opening}
     # A model with no road says so; a road with no run draws the road and says so; no key acts.
     nr = out["no_road"]
     assert "error" not in nr["no road"] and "No road in this model." in nr["no road"]["html"]
-    assert (nr["no road"]["key"], nr["no road"]["escape"]) == (False, False)
-    assert "error" not in nr["no run"] and road.KNOB_LINE in unescape(nr["no run"]["html"])
+    assert (nr["no road"]["key"], nr["no road"]["down"]) == (False, False)
+    assert "error" not in nr["no run"] and "The road" in unescape(nr["no run"]["html"])
     assert unescape(R["none"]) in unescape(nr["no run"]["html"])
-    assert (nr["no run"]["key"], nr["no run"]["escape"]) == (False, False)
+    assert (nr["no run"]["key"], nr["no run"]["down"]) == (False, False)
 
 
 # --------------------------------------------------------------------------- the bracket check
@@ -1336,7 +1505,7 @@ def test_live_s_update_reads_on_against_off_on_every_outcome(tmp_path):
         (g,) = re.findall(rf'<g class="rv-row[^"]*" data-rv="row" data-v="{md.ENGINE_ROW}">.*?</g>',
                           page, flags=re.DOTALL)  # fmt: skip
         assert re.findall(r'<text class="rv-fig[^"]*"[^>]*>([^<]*)</text>', g) == [want], o
-    card = unescape(O["cards"][f"s-eng/{md.ENGINE_ROW}"])
+    card = panel_of(unescape(O["cards"][f"s-eng/{md.ENGINE_ROW}"]))
     (odds,) = re.findall(r"<tr[^>]*><td[^>]*>Playoff odds.*?</tr>", card, flags=re.DOTALL)
     assert "+5.0 ± 2.0 pts" in odds and "rv-up" in odds and "rv-down" not in odds
 
@@ -1368,9 +1537,11 @@ def test_runs_js_holds_no_figure_and_asks_only_for_a_screen():
 
 MARK = "<x-mark>"
 #: The values runs.js reads as names or times, never shows as text: a board's kind, folder and
-#: state, a mark's look, the panels and a story's start (found by marking each in turn; any other
-#: string of the road and the live view is marked).
-UNMARKED = {"kind", "folder", "state", "look", "panels", "start"}
+#: state, a mark's look, the old panels' names (an old address), a story's start, and a grid
+#: cell's axis and situation (the keys of its line's cells: marked, the grid would draw no cell
+#: and put no situation test in view) (found by marking each in turn; any other string of the
+#: road and the live view is marked).
+UNMARKED = {"kind", "folder", "state", "look", "panels", "start", "axis", "situation"}
 
 
 def marked(x, key=""):
@@ -1386,21 +1557,22 @@ def marked(x, key=""):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_runs_tab_escapes_every_value_of_the_road_and_the_live_view(tmp_path):
     """The Screen tab's and the Results tab's escaping, on the Runs tab: every string of the
-    road, of the outcomes and of the live view marked, every run and panel and every pop-out
-    drawn, the live view's strip among them; no mark unescaped, nothing undefined."""
+    road, of the outcomes and of the live view marked, every run drawn and every test put in
+    view, the live view's strip among them; no mark unescaped, nothing undefined."""
     m, view = made_lab(tmp_path)
     m = json.loads(json.dumps(m, default=str))
     m["road"], m["outcomes"] = marked(m["road"]), marked(m["outcomes"])
     out = drive(tmp_path, m, {"s-sit": marked(json.loads(json.dumps(view, default=str)))})
     assert out["problems"] == []
-    drawn = {**out["pages"], **out["pops"]}
-    assert len(out["pages"]) == 12 and 'id="rv-track"' in out["pages"]["s-sit/played"]
+    drawn = {**out["pages"], **out["tests"]}
+    assert len(out["pages"]) == 4 and len(out["tests"]) == 16
+    assert 'id="rv-track"' in out["pages"]["s-sit"]
     for name, page in drawn.items():
         assert MARK not in page, name
         assert "undefined" not in page and "NaN" not in page, name
     assert sum(p.count("&lt;x-mark&gt;") for p in drawn.values()) > 1000
     for run in ("s-fresh", "s-sit", "t-made", "t-paused"):
-        assert "&lt;x-mark&gt;" in out["pages"][f"{run}/played"], run
+        assert "&lt;x-mark&gt;" in panel_of(out["pages"][run]), run
 
 
 def timed(view: dict) -> dict:
@@ -1447,6 +1619,11 @@ def test_the_live_view_polls_plays_its_story_and_keeps_its_last_read(tmp_path):
     assert L["played"]["frames"] > 1 and L["played"]["playing"] is False
     assert (L["played"]["t"], L["played"]["written"], L["played"]["play"]) == (None, now, "Play")
     assert L["now"]["t"] is None and L["now"]["written"] == now
+    # The test in play put in view: its seasons so far, and a poll that brings one more season
+    # draws its panel again (the poll draws the test in view too).
+    assert L["picked_in_play"] is True
+    assert "<b>2</b> of 4 seasons played so far" in L["before_poll"]
+    assert "<b>3</b> of 4 seasons played so far" in L["polled"]["test"]
     # A poll brings the test in play written; a failed poll and one that finds none keep it.
     assert L["polled"]["written"].startswith("4 of 4 tests written")
     assert L["failed"]["written"] == L["missing"]["written"] == L["polled"]["written"]
@@ -1465,7 +1642,7 @@ def test_a_tune_s_test_draws_its_finish_with_the_odds_and_the_measure_aside(tmp_
     out = drive(tmp_path, m, {})
     assert out["problems"] == []
     for name, finish, rank in (("t-m", tn.LEVEL, "+0.10"), ("t-f", tn.AHEAD, "\u22120.80")):
-        page = unescape(out["pages"][f"{name}/played"])
+        page = unescape(out["pages"][name])
         (test,) = re.findall(r'<div class="rv-test">.*?</p></div>', page, re.DOTALL)
         at = [
             test.index("playoff odds, "),

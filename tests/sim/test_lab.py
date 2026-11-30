@@ -1145,8 +1145,12 @@ JS_NUMBERS = {
 }
 #: The bare numbers app.css may hold: font weights, layers, line heights, two opacities (a
 #: leaving player's chip on the Season tab), a grid's count, row or column (the Season tab's
-#: three on a phone), an order, and a flex share.
-CSS_NUMBERS = {"0", "0.45", "0.75", "0.95", "1", "1.45", "2", "3", "4", "5", "20", "500", "600", "700"}  # fmt: skip
+#: three on a phone), an order, and a flex share; since the Runs tab's layout (the lead's third
+#: brief), its line heights (1.1 to 1.5) and its strip's flex shares (0.9, 1.3, 1.7, 2.2).
+CSS_NUMBERS = {
+    "0", "0.45", "0.75", "0.95", "1", "1.45", "2", "3", "4", "5", "20", "500", "600", "700",
+    "0.9", "1.1", "1.2", "1.25", "1.3", "1.35", "1.4", "1.5", "1.7", "2.2",
+}  # fmt: skip
 #: The numbers season.js may hold (PR viewer): a day's three steps (the solve to a quarter, the
 #: ride to six tenths), a day's seconds at one speed, the ride's slowing, the speeds, the clamp
 #: on a frame's step, the ring's turns, the charts' margins, heights and week spacing, the week

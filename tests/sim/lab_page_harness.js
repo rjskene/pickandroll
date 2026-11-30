@@ -8,7 +8,7 @@ const [app, first, next, season] = process.argv.slice(2);
 const models = [JSON.parse(fs.readFileSync(first, "utf8")), JSON.parse(fs.readFileSync(next, "utf8"))];
 const out = { pages: {}, renders: 0, problems: [], marks: [], escaped: 0, refresh: {} };
 const el = (id) => {
-  const e = { id, hidden: false, style: { setProperty() {} }, classList: { toggle() {} }, addEventListener() {}, setAttribute() {}, offsetHeight: 50, offsetWidth: 100, offsetLeft: 10, offsetTop: 10, clientWidth: 600, contains: () => true, writes: 0, html: "" };
+  const e = { id, hidden: false, style: { setProperty() {} }, classList: { on: {}, toggle(c, v) { this.on[c] = !!v; } }, addEventListener() {}, setAttribute() {}, offsetHeight: 50, offsetWidth: 100, offsetLeft: 10, offsetTop: 10, clientWidth: 600, contains: () => true, writes: 0, html: "" };
   Object.defineProperty(e, "innerHTML", { get() { return this.html; }, set(v) { this.html = v; this.writes += 1; } });
   return e;
 };
@@ -52,6 +52,8 @@ const look = (where) => {
       look(`${p} ${JSON.stringify(st)}`);
       // The Runs tab draws into its own root (runs.js), kept with the page's.
       if (!Object.keys(st).length) out.pages[p] = get("page").html + (p === "runs" ? get("runs-view").html : "");
+      // The page's whole width with small margins, on the Runs tab alone (the layout brief).
+      if (!Object.keys(st).length) (out.wide = out.wide || {})[p] = !!get("page").classList.on.wide;
     }
   }
   // The Results and Screen tabs' old addresses land on the Runs tab (PR runs view).

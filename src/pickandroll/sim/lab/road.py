@@ -3,11 +3,13 @@
 The road: the programme's stations in the order of work, one lane a ruleset (private above,
 public below, in the model's order), each run a mark on its station with its state and one
 headline from its record; the capability that took in live's update is the line the road
-crosses, and a run of an engine live has left is dimmed. A board: one run in three panels,
-**Built** (the knobs on the list with the one a test moves lit, the test in plain words, and what
-both sides of every test hold the same), **Played** (the count of separate tests, then one
-numbered row a test on one axis with its number; a situation screen's grid; a tune's ladders and
-its test) and **Read** (the numbers that matter, the state as one chip, the lead's reading). The
+crosses, and a run of an engine live has left is dimmed. A board (the layout of the lead's third
+brief, nothing behind a click): one strip of the run's own facts (**Built**'s census, what both
+sides of every test hold the same, the knobs on the list with the one the test in view moves
+lit, **Read**'s counts and largest changes, today's settings), **Played** in full (the count of
+separate tests, then one numbered row a test on one axis with its number; a situation screen's
+grid; a tune's ladders) beside the test in view (a tune's: its test and its rule), and a footer
+(what it does not show, the lead's reading, where the programme stands, how to read it). The
 tab speaks plain words; the code's terms are on hover only.
 
 Pure: read from the model's own sections (``model.build`` calls :func:`of` last) and the records
@@ -60,7 +62,7 @@ ALONE = {
     "screen": "each row moves ONE knob one step, everything else as today",
     "situation": "each cell moves ONE knob one step, in one situation only, everything else as today",
 }
-#: A tune's three steps, in the Built panel.
+#: A tune's three steps, on its strip (the search, then its test).
 MOVES = {"tune": "Search, take, then one test on a season no search played."}
 #: The two ways each test plays the same seasons, in the Built diagram (its letters drawn small).
 ARMS = {"a": "today's settings", "b": "with the one change"}
@@ -100,10 +102,10 @@ ENGINE_LABEL = "Live's update"
 ENGINE_PLAIN = (
     "the engine's odds update taken whole: how it sees later weeks, recent form and missed games"
 )
-#: A tune's taking rule, short (the whole rule is ``tune.SEARCH_RULE``, behind its pop-out).
+#: A tune's taking rule, short (the whole rule is ``tune.SEARCH_RULE``, beside the tune's test).
 TAKES = "Keeps a new value only when it is clearly better (past one SE); else keeps today's."
-#: The search's rule in plain words, step by step, for its pop-out; the record's exact words
-#: (``tune.SEARCH_RULE``) wait under a fold of their own, in the code's terms.
+#: The search's rule in plain words, step by step, beside the tune's test; the record's exact
+#: words (``tune.SEARCH_RULE``) under them, small, in the code's terms.
 RULE_PLAIN = (
     "One knob at a time, in an order set before anything is played.",
     (
@@ -159,7 +161,8 @@ NOT_SHOWN = {
     ),
 }
 NO_LIVE = "Nothing here changes a live setting: that is your decision."
-#: A test's counts in its pop-out, in plain words, by the record's names (``model.COUNTS``).
+#: A test's counts in the panel of the test in view, in plain words, by the record's names
+#: (``model.COUNTS``).
 COUNT_WORDS = {
     "adds_per_week": "adds a week",
     "landed": "adds that landed",
@@ -215,14 +218,15 @@ CANNOT = "cannot move"
 STATE_MEANS[CANNOT] = "the standings are final before the bracket starts"
 NOT_RECORDED = "not in its record"
 STATE_MEANS[NOT_RECORDED] = "its record holds no result on this"
-#: What the seat did: the few counts that explain a change (the pop-out keeps them all).
+#: What the seat did: the few counts that explain a change (``did``, kept in the payload; the
+#: panel of the test in view draws them all, ``counts``).
 SEAT_DID = ("adds_per_week", "claims_won", "weeks_at_cap")
 SEAT_HEAD = "what the seat did"
 #: The seasons' split, season by season, on the outcome the test reads on.
 SPLIT = {"better": "better", "same": "the same", "worse": "worse"}
 SPLIT_HEAD = "season by season, on {outcome}"
 NO_SEASONS = "Its record keeps no season-by-season results, so the split cannot be drawn."
-#: S4, the Read panel: the rule behind "clearly", its own tile so the tally is not a verdict.
+#: S4, Read on the strip: the rule behind "clearly", its own line so the tally is not a verdict.
 CLEARLY = {
     "big": "1 SE",
     "label": "clearly: a change more than one SE from 0; inside it, no clear difference",
@@ -233,11 +237,12 @@ NO_EXTREME = {"gain": "no test moved it the better way", "loss": "no test moved 
 TODAY_HEAD = "today's settings, on every outcome"
 #: S5, the outcome switch over the chart: the outcomes in the page's order.
 SWITCH_HEAD = "change against today's settings, in"
-#: The board's three panels, in order.
+#: The board's three panels before the layout of the lead's third brief (one strip, Played beside
+#: the test in view): an old address that still names one lands on its run.
 PANELS = ("built", "played", "read")
 #: The few largest marks of a screen's chart that carry their number on the page.
 NUMBERED = 3
-#: The fixed words of the tab, behind its one "i" pop-out.
+#: The fixed words of the tab, in its footer's "how to read this".
 ABOUT = (
     {
         "term": "A test",
@@ -348,7 +353,7 @@ def _opponents(src: Mapping[str, Any]) -> str | None:
 
 
 def _held(src: Mapping[str, Any], card: Mapping[str, Any], run: Mapping[str, Any]) -> list[dict]:
-    """What both sides of every test hold the same, as the Built panel's chips in plain words
+    """What both sides of every test hold the same, as the strip's one line in plain words
     (``text``), the code's term on hover (``code``): the league, the season, the simulated
     seasons, the projections, the opponents, the draft, the simulator's version and, small and
     last, the random seed."""
@@ -499,8 +504,8 @@ def _stats(
 def _row_marks(src: Mapping[str, Any], measure: str) -> list[dict[str, Any]]:
     """A screen's rows as marks, in the record's order: one a row (its first cell), with its
     difference on the measure, its SE and its look (up, down or level by the record's own rule,
-    ``model._cells_of``), or its state when it has none; a played one with what its pop-out
-    shows (the playoff odds, the change season by season, the counts, a situation's share of
+    ``model._cells_of``), or its state when it has none; a played one with what the panel of
+    the test in view shows (the playoff odds, the change season by season, the counts, a situation's share of
     days, the record's name). A bracket cell (:func:`is_bracket`) reads on the title odds
     instead (``outcome``; its look by its size above its SE), with no playoff odds (they cannot
     move either), or, when its record holds no title odds, says so (:data:`NO_TITLE`)."""
@@ -615,7 +620,7 @@ def _alone(m: dict[str, Any], k: int, paths: Any) -> None:
 
 def _knobs(marks: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The knobs of a screen's list, once each in the record's order, at today's value: the
-    Built panel's switches."""
+    strip's knobs."""
     out: dict[str, dict[str, Any]] = {}
     for m in marks:
         k = "engine" if m["engine"] else m["knob"]
@@ -1039,7 +1044,7 @@ def _tune_played(card: Mapping[str, Any], rivals: str | None = None) -> dict[str
 
 
 def _tiles(card: Mapping[str, Any], played: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The Read panel's tiles: the two or three numbers that matter, each with its label (and
+    """Read's tiles, on the strip: the two or three numbers that matter, each with its label (and
     its SE where it has one). A screen's counts are of the tests the measure can see, its
     bracket tests counted apart in a tile of their own."""
     if card["kind"] == "screen":
@@ -1111,7 +1116,7 @@ def board_of(
     station: str,
     fresh: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """One run's board: its three panels."""
+    """One run's board: its strip of facts, its Played panel and the test in view."""
     kind = "situation" if station == "situation" else card["kind"]
     built: dict[str, Any] = {
         "kind": kind,

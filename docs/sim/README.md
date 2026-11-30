@@ -3644,16 +3644,15 @@ the capability log. For a screen in play or paused between pieces it also asks
 is visible.
 Every figure is a record's; the page types none.
 
-A poll draws again only what the view feeds (the track and its words, the test in view, the
-Played panel and an open test's pop-out), and each only when its drawing changed; the bar of the
-pair in play fills in place. So the road, the Read panel, the folds the reader opened, a hover,
-the focus and a box's scroll stay as the reader left them. A model built again (read about once
-a minute) redraws the tab in place and keeps the same; any whole redraw (a jump, a panel, a
-pick) keeps the folds, the focus and the scrolls of the run in view, and a new run's folds
-start shut but for "where it stands".
+A poll draws again only what the view feeds (the track and its words, the Played chart and the
+test in view), and each only when its drawing changed; the bar of the pair in play fills in
+place. So the road, the strip of the run's facts, a hover, the focus and a box's scroll stay as
+the reader left them. A pick draws again only the chart, the strip and the test in view. A model
+built again (read about once a minute) redraws the tab in place and keeps the run, the outcome,
+the test in view, the focus and the scrolls.
 
-- **At the top**: the lead's "where it stands" as one line that opens to the rest; what a knob
-  is (`road.KNOB_LINE`) opens from "What is a knob?" in the road's head.
+- **The road's head**: the lead's "where it stands", its first line (the rest is in the footer),
+  and the legend of the marks' shapes. Nothing in it opens or folds.
 - **The road**: the stations left to right in the order of work (`model.ROAD_STATIONS`), a lane
   a listed ruleset (private above, public below), each run a mark on its station with its
   state (played, in play, paused between pieces) and one headline: how many separate tests and
@@ -3667,15 +3666,32 @@ start shut but for "where it stands".
   dimmed (its shape and words fade; the pill stays solid over the lane's line). The road scrolls sideways on a narrow page, its lane names kept in view: on load and
   on a jump it brings the chosen run's mark into view, and otherwise stays where the reader left
   it.
-- **A board**: one run in three panels, Built, Played and Read, the one in focus wider. Left
-  and right walk the runs along the road (by station, then lane, then day), up and down (or 1, 2,
-  3) the panels, Escape closes a pop-out, and every point has a hash (`#runs/<run>/<panel>`).
-  A key with Alt, Ctrl, Cmd or Shift held, a key in a field, a step past either end of the
-  walk and an Escape with nothing open are left to the browser. A hash that names no run keeps
-  the run in view; with none in view, or for a run not on the road, the tab opens on the run in
-  play, else the one paused, else the newest. A model with no road, or a road with no run, says
+- **A board** (the lead's third brief, after the user picked a sample): nothing waits behind a
+  click. Top to bottom: the board's head (the run, its days and state, and the transport for a
+  screen in play or paused); one strip of the run's own facts, five groups in a row on a wide
+  page (Built's census; what both sides of every test hold the same, as one wrapping line; the
+  knobs on the list at today's values, the one the test in view moves lit with its step; Read;
+  today's settings on every outcome, as a small table); then two panels, Played in full on the
+  left and the test in view on the right; then a footer of three open columns (what this does
+  not show and the lead's reading; where the whole programme stands; how to read this: what a
+  knob is, `road.KNOB_LINE`, and `road.ABOUT`). A tune's strip holds its census, what its sides
+  hold the same, its search then its test, and its Read; its left panel is the search's
+  ladders, its right the test of the set it kept, then the search's rule in plain words
+  (`road.RULE_PLAIN`) with the record's exact words small under them.
+  A click only changes the test in view, the outcome, the run or the playback. Left and right
+  walk the runs along the road (by station, then lane, then day); up and down step the test in
+  view to the one before or after it in reading order (a fresh screen's chart top to bottom, a
+  situation screen's grid a line at a time); the panel's two buttons do the same, and a click on
+  a row or a cell puts its test in view (on a narrow page, where the panels stack, it also
+  brings the panel into view). Every point has an address, `#runs/<run>/<outcome>/<test>` (a
+  tune's is `#runs/<run>`). A key with Alt, Ctrl, Cmd or Shift held, a key in a field and a
+  step past either end are left to the browser. A hash that names no run keeps the run in
+  view; with none in view, or for a run not on the road, the tab opens on the run in play, else
+  the one paused, else the newest. An old address that names one of the board's old panels
+  (`#runs/<run>/<panel>[/<outcome>]`, `road.PANELS`) lands on its run, its outcome kept; an
+  unknown test falls back to the run's first. A model with no road, or a road with no run, says
   so. A situation screen's title says so.
-  - **The census** (PR runs view, the statistics pass), on the board's head: what the run
+  - **The census** (PR runs view, the statistics pass), first on the strip: what the run
     played, as a drawn multiplication, each factor its number and label and the product large
     (`board.census`). A screen's: its tests that play (written, in play or waiting) × the
     simulated seasons a test (× its cells, when a test plays more than one season or set of
@@ -3689,51 +3705,44 @@ start shut but for "where it stands".
     does not hold reads "n/a" and no product is made up. The road's mark carries the product on
     hover. For a run in play the head's line names the test in play's seasons played so far
     (the progress file) beside the tests written.
-  - **Built**: "This test": the test in view (the one picked, else the one in play, else the
-    knob row with the largest change), the knob's label and its plain line, today's value and
-    the test's, the situation it is changed in, and that nothing else changed. Under it the
-    test's **statistics card**, no click needed: a row an outcome, today's side → the side with
-    the change, and the change ± SE with its look (◆ marks the outcome the screen reads on, ↓
-    final rank, where lower is better); live's update's columns read update on, update off, on
-    against off. An outcome a bracket test cannot move reads "cannot move" and one the record
-    does not hold "not in its record", never a 0. Then the seasons' split on the measure from
-    the pair's `by_path` (better, the same, worse, as a three-part bar with its numbers, and
-    the change season by season as small bars), or, with no `by_path`, a sentence that says the
-    record keeps none; what the seat did (adds a week, claims won, weeks at the add cap, today's
-    side → the test's, those the record counts), with a situation test's share of the seat's
-    days it was in force. While the test plays, the card gives its seasons played so far; the
-    knobs on the list fold under one line. Out of focus the knob's plain line moves to its
-    name's hover, and the situations wait for focus (the test names its own). In focus "this
-    test" runs across the panel over two columns, the card on the left; on the right a
-    situation screen's situations, the test's size as a picture (the simulated seasons as a
-    block of dots drawn twice, today's settings and with the one change, the count large over
-    each and a dashed line joining each row of one block to the same row of the other: the same
-    seasons both ways), and what both sides of every test hold the same (the league, the
-    season, the simulated seasons, the player projections, the opponents, the draft, the
-    simulator's version and the seed), folded under its head on a situation screen, whose
-    situations take its room. A
-    tune's Built is its search, its taking rule and its test; the rule's pop-out gives the
-    search's rule in plain words (`road.RULE_PLAIN`), the record's exact words under a fold
-    of their own.
+  - **The test in view**: a screen's board always has one. On load and on a jump to a run it is
+    the first played test in reading order, else the first test; it holds through a poll, a
+    model built again and the playback (drawn as of the playhead). Its panel gives the test's
+    number, the knob's label and its plain line; its step ("Today 2. In this test 3, in the
+    opening only. Nothing else changed."), with a situation screen's situations (the one it is
+    changed in lit) and the share of the seat's days spent in that situation (the record's
+    `days_*` counts, on the side with the change, over the axis's days); its **statistics
+    card**: a row an outcome, today's side → the side with the change, and the change ± SE with
+    its look (◆ marks the outcome the screen reads on, ↓ final rank, where lower is better);
+    live's update's columns read update on, update off, on against off. An outcome a bracket
+    test cannot move reads "cannot move" and one the record does not hold "not in its record",
+    never a 0. Then the seasons' split on the measure from the pair's `by_path` (better, the
+    same, worse, as a three-part bar with its numbers, and the change season by season as small
+    bars), or, with no `by_path`, a sentence that says the record keeps none; the test's size
+    as a picture (the simulated seasons as a block of dots drawn twice, today's settings and
+    with the one change, the count large over each and a dashed line joining each row of one
+    block to the same row of the other: the same seasons both ways); what the seat did, a
+    season, today's side and the test's (the counts the record keeps, in plain words); the
+    record's file; and buttons to the tests before and after it. A test not yet played, or in
+    play, gives its step and its state in words, no number (the one in play its seasons played
+    so far, from the progress file). The first column of a situation screen's grid (the fresh
+    screen's same step in every situation at once) can be put in view by a click; it has no
+    number of its own, so up and down and the default pass over it.
   - **Played**: how many separate tests, and that each moved one knob alone (in one situation
     only, for a situation screen); a screen's tests numbered in the chart's order, the knobs'
     groups first and live's update (on against off) last, each a dot and a bar of one SE either
     way, its change and SE in a column; a situation screen's grid, a line a knob's step and a
     column a situation, its first column the fresh screen's same step in every situation at
-    once; a tune's ladders. A **bracket test** (a cell of `phase` at `bracket`, told by its axis
-    and situation, never by a zero): the regular season is over before the bracket starts, so
-    the matchup and category wins, the playoff odds and the final rank cannot move whatever the
-    knob, and its record shows no change on any of them. Its cell reads on the record's title
-    odds instead, with their SE and their own look (`road.BRACKET_OUTCOME`), in a column set
-    apart on an axis of its own and labelled so, never on the grid's shared axis; one line says
-    why (`road.BRACKET_LINE`), under the grid, in "this test", the hover and the pop-out; a
-    record with no title odds says so ("no title odds"). A line of bracket cells alone has no
-    reference in the first column: a step in every situation at once is not a step in the
-    bracket alone. A row or cell opens the test's pop-out: the change and the playoff
-    odds as tiles (a bracket test's change on the title odds alone); for a situation test the
-    share of the seat's days spent in that situation (the record's `days_*` counts, on the side
-    with the change, over the axis's days); the counts, today's side against the test's; the
-    record's file. The season-by-season bars moved to the statistics card.
+    once; a tune's ladders. The test in view is marked on the chart. A **bracket test** (a cell
+    of `phase` at `bracket`, told by its axis and situation, never by a zero): the regular
+    season is over before the bracket starts, so the matchup and category wins, the playoff
+    odds and the final rank cannot move whatever the knob, and its record shows no change on any
+    of them. Its cell reads on the record's title odds instead, with their SE and their own look
+    (`road.BRACKET_OUTCOME`), in a column set apart on an axis of its own and labelled so, never
+    on the grid's shared axis; one line says why (`road.BRACKET_LINE`), under the grid, in the
+    test in view and on the hover; a record with no title odds says so ("no title odds"). A line
+    of bracket cells alone has no reference in the first column: a step in every situation at
+    once is not a step in the bracket alone.
     **The outcome switch** over the chart or grid (matchup wins, category wins, playoff odds,
     final rank, title odds) draws every test's change on the outcome chosen, on one axis an
     outcome (`played.domains`, over the tests that read on it). The screen's own measure keeps
@@ -3741,35 +3750,35 @@ start shut but for "where it stands".
     the measure a bracket test keeps its column apart on the title odds; on the title odds
     every cell shares the axis; on any other outcome a bracket cell and its column read "cannot
     move". Final rank says lower is better, and its marks fall on the side its direction says
-    (◀ worse, better ▶). The hash keeps the outcome (`#runs/<run>/<panel>/<outcome>`, none for
-    the measure); a jump to another screen or panel keeps it, and an outcome the road does not
-    list is ignored. The Played panel's summary out of focus reads on the outcome chosen.
-  - **Read**: the tiles (a screen's: how many tests came out clearly better, clearly worse or
-    with no clear difference, of the tests the measure can see, by the record's own rule as the
-    model's results count them (`model.screen_result`), its head naming the measure they are on;
-    its bracket tests counted apart, "bracket tests, read on title odds", here, in the Played
-    panel's summary and on the road's mark's hover, and never among the summary's largest
-    changes, which are on the measure; the rule behind "clearly" (one SE) as a tile of its own;
+    (◀ worse, better ▶). The address keeps the outcome; a jump to another screen keeps it, and
+    an outcome the road does not list is ignored.
+  - **Read**, on the strip: a screen's counts of how many tests came out clearly better, clearly
+    worse or with no clear difference, of the tests the measure can see, by the record's own
+    rule as the model's results count them (`model.screen_result`), its head naming the measure
+    they are on; its bracket tests counted apart, "bracket tests, read on title odds", here and
+    on the road's mark's hover, and never among the largest changes, which are on the measure;
     the largest gain and the largest loss on the measure, each its test's number, knob, step and
     situation and its change ± SE, of the knob tests the measure can see (never live's update,
-    which reads the other way round, nor a bracket test), or that none moved it that way;
-    today's settings on every outcome, the baseline play's mean ± SE (an outcome the baseline
-    does not hold left blank); the tests written of those that play and the seasons played,
-    so far while it plays. A tune's: its test's change in the playoff odds and the final rank),
-    the state as one chip, the lead's reading (its start, the rest under "more") and what this
-    does not show. In focus as tiles in two columns; out of focus as counts a line.
+    which reads the other way round, nor a bracket test), or that none moved it that way; the
+    rule behind "clearly" (one SE) as a line of its own. Beside it, today's settings on every
+    outcome, the baseline play's mean ± SE (an outcome the baseline does not hold left blank).
+    The tests written and the seasons played are the census's. A tune's Read: its test's change
+    in the playoff odds and the final rank, and its verdict as one chip.
 - **The transport**, in the run's header for a screen in play or paused: play and pause, three
   speeds, Now (follow it live) and a track to drag, over the screen's story (its pieces, pauses
   and tests written) from the live view. At the playhead a test written later is drawn as
-  waiting and the one then in play as in play, in every panel but Read.
-- **Words and layout.** Outside pop-outs and the "more" folds, no block of the tab's text runs
-  past about 140 characters, no result's
+  waiting and the one then in play as in play, on the chart and in the test in view.
+- **Words and layout.** No block of the tab's text runs past about 140 characters, no result's
   figure stands inside a sentence, and none of the simulator's shorthand (B less A, arm, paths,
-  pair) shows outside a hover: a test renders the tab on made-up records and holds it to that.
-  Each panel in focus fits a 1440 by 900 screen (out of focus a panel draws its compact form:
-  the statistics card's rows on one line each, Read's counts in lines); at phone width the
-  road, the chart and the grid scroll sideways in their own boxes, the panels and Built's two
-  columns stack, the transport wraps and a pop-out fills the screen.
+  pair) shows outside a hover: a test renders the tab on made-up records, every run and every
+  test in view, and holds it to that. The reference words (the lead's reading, where the
+  programme stands, how to read this, a tune's rule step by step) are open on the page and kept
+  free of shorthand, but may run longer. The Runs tab uses the page's whole width with small
+  margins (the other tabs keep theirs). At 1440 by 900 the road, the board's head, the strip
+  and both panels of a 36-test situation screen fit one screen, the footer below; a wider
+  screen is used, not centred; narrower, the strip wraps, then the panels and the footer stack;
+  at phone width it is one column with no sideways scroll of the page (the road, the chart and
+  the grid scroll sideways in their own boxes, the transport wraps).
 
 - **The census's names.** A screen's census names its counts as the Played panel's head does:
   until it is finished, the tests to play and their "seasons in all" (beside "seasons played so
