@@ -564,7 +564,7 @@
       <button class="btn ghost" data-rv="step" data-v="1"${where >= R().walk.length - 1 ? " disabled" : ""} aria-label="the run after">▶</button></div>`;
     const left = `<section class="panel rv-played"><h3>${b.kind === "tune" ? `<span class="rv-num-k">2</span> The search` : `<span class="rv-num-k">2</span> Played`}</h3>${part("rv-pbody", playedBody(b))}</section>`;
     const right = `<section class="panel rv-tpanel" id="rv-tp">${part("rv-test", testHtml(b))}</section>`;
-    return `${head}${part("rv-strip5", stripHtml(b), 'class="panel rv-strip5"')}<div class="rv-main">${left}${right}</div>${footHtml(b)}`;
+    return `${head}${part("rv-strip5", stripHtml(b), 'class="panel rv-strip5"')}<div class="rv-main${b.kind === "tune" ? "" : " rv-stick"}">${left}${right}</div>${footHtml(b)}`;
   }
   // The road scrolls sideways on a narrow page: the chosen run's mark is brought into view on
   // load and on a jump (beside the lane names, which stay put), and kept where the reader left
@@ -607,6 +607,12 @@
       if (f && typeof f.focus === "function") f.focus({ preventScroll: true });
     };
   }
+  // A screen's test in view sticks under the page's header (app.css): the header's height,
+  // measured on each draw and when the window is resized, is where it sticks.
+  function placeTop() {
+    const top = typeof document.querySelector === "function" ? document.querySelector(".top") : null;
+    if (top && S.el && S.el.style && typeof S.el.style.setProperty === "function") S.el.style.setProperty("--rv-top", (top.offsetHeight || 0) + "px");
+  }
   // The whole tab drawn again: on a jump, an outcome, a model built again. The same run keeps
   // its focus and scrolls.
   function draw() {
@@ -617,6 +623,7 @@
     S.el.innerHTML = road() + `<div id="rv-board">${boardHtml()}</div>`;
     S.drawnRun = S.run;
     S.tk = tkey(view());
+    placeTop();
     placeRoad();
     back();
     fills(view());
@@ -729,6 +736,7 @@
   }
   function mount(el, M) {
     S.M = M; S.el = el;
+    if (!S.sized) { S.sized = true; window.addEventListener("resize", placeTop, { passive: true }); }
     if (!M.road || !Object.keys(M.road.boards || {}).length) return empty(el, M);
     readHash(); writeHash(); draw();
     return fetchLive();

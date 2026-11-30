@@ -1231,6 +1231,46 @@ def test_every_board_kind_and_state_shows_its_strip_and_the_test_in_view_with_no
     assert "In this test <b>3</b>. Nothing else changed." in panel and "◀ first" in panel
 
 
+def css_rule(css: str, selector: str) -> str:
+    """The declarations of the first rule whose selector is ``selector`` in ``css`` (the base
+    rule, before any media block that sets it again)."""
+    return re.findall(r"(?:^|[}\n])\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", css)[0]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_census_holds_one_row_and_the_test_in_view_stays_in_sight(tmp_path):
+    """The user's look of 2551a8e. Built's multiplication is one row of numbers and signs that
+    never wraps (a label may break into lines under its own number); its head sits above it.
+    Beside a long chart a screen's test in view sticks under the page's header, and scrolls in
+    its own box when it is taller than the window; when the panels stack it does not stick. A
+    tune's panels stay as they are."""
+    m = json.loads(json.dumps(kinds(), default=str))
+    out = drive(tmp_path, m, {})
+    assert out["problems"] == []
+    css = re.sub(r"/\*.*?\*/", "", (STATIC / "app.css").read_text(), flags=re.DOTALL)
+    # The census: the row's rule, and every multiplication line holds only its numbers and signs.
+    assert "flex-wrap: nowrap" in css_rule(css, ".rv-cline.rv-x")
+    assert "flex: none" in css_rule(css, ".rv-x .rv-fac.rv-prod, .rv-x .rv-op")
+    assert "max-width" not in css_rule(css, ".rv-x .rv-fac")
+    lines = 0
+    for run, html in out["pages"].items():
+        for ln in re.findall(r'<div class="rv-cline rv-x">(.*?)</div>', html):
+            lines += 1
+            kids = re.findall(r'<(?:span|i) class="([^"]+)"', ln)
+            assert set(kids) <= {"rv-fac", "rv-fac rv-prod", "rv-op"}, (run, kids)
+            assert kids[-1] == "rv-fac rv-prod" and kids.count("rv-op") >= 2, run
+    assert lines >= len(out["pages"])  # one a screen, two a played tune
+    # The test in view: sticky on a screen's board, not on a tune's.
+    for run, b in m["road"]["boards"].items():
+        stick = '<div class="rv-main rv-stick">' in out["pages"][run]
+        assert stick == (b["kind"] != "tune"), run
+    rule = css_rule(css, ".rv-main.rv-stick > .rv-tpanel")
+    assert "position: sticky" in rule and "overflow-y: auto" in rule and "max-height:" in rule
+    assert "var(--rv-top" in rule  # under the page's header, which runs.js measures
+    (narrow,) = re.findall(r"@media \(max-width: 1100px\) \{(.*?)\n\}", css, flags=re.DOTALL)
+    assert "position: static" in css_rule(narrow, ".rv-main.rv-stick > .rv-tpanel")
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_panel_says_a_pending_test_and_the_test_in_play_in_words(tmp_path):
     """A test not yet played, and the one in play, show their step and their state in words,

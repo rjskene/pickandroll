@@ -3672,7 +3672,10 @@ the test in view, the focus and the scrolls.
   page (Built's census; what both sides of every test hold the same, as one wrapping line; the
   knobs on the list at today's values, the one the test in view moves lit with its step; Read;
   today's settings on every outcome, as a small table); then two panels, Played in full on the
-  left and the test in view on the right; then a footer of three open columns (what this does
+  left and the test in view on the right (side by side, a screen's test in view stays in sight
+  under the page's header while a chart longer than the window scrolls, and a panel taller than
+  the window scrolls in its own box; stacked, it does not stick; a tune's panels stay put); then
+  a footer of three open columns (what this does
   not show and the lead's reading; where the whole programme stands; how to read this: what a
   knob is, `road.KNOB_LINE`, and `road.ABOUT`). A tune's strip holds its census, what its sides
   hold the same, its search then its test, and its Read; its left panel is the search's
@@ -3693,7 +3696,8 @@ the test in view, the focus and the scrolls.
   so. A situation screen's title says so.
   - **The census** (PR runs view, the statistics pass), first on the strip: what the run
     played, as a drawn multiplication, each factor its number and label and the product large
-    (`board.census`). A screen's: its tests that play (written, in play or waiting) × the
+    (`board.census`): the numbers and signs keep one row, and a label breaks into lines under
+    its own number. A screen's: its tests that play (written, in play or waiting) × the
     simulated seasons a test (× its cells, when a test plays more than one season or set of
     projections) × the two plays (today's settings, then with the one change) = the seasons
     played; what one season is (the teams, how many make the playoffs, the playoff weeks, from
