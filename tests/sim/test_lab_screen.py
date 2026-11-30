@@ -1,11 +1,11 @@
-"""SEASON SIM (#172, PR live screen): the lab's Screen tab, a screen as it is played.
+"""SEASON SIM (#172, PR live screen): a screen as it is played (``screen_view``, ``/api/screen``).
 
 Made-up screen records only, on a clock the tests name: the view's model (``screen_view``) on a
 screen in play, between pieces, stopped with a reason, finished, with nothing played, of an
 earlier screen version and of no screen at all; the story's order and its marks for pieces and
 pauses; the progress estimate at three clocks; the server's route, its last good read and its
-refusals; ``lab --check``; the notes' line for the planned pieces; and the tab itself, drawn by
-a stub DOM in node.
+refusals; ``lab --check``; and the notes' line for the planned pieces. The page that draws it
+is the Runs tab's (``test_lab_runs.py``).
 """
 
 from __future__ import annotations
@@ -13,8 +13,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-import subprocess
 import threading
 import urllib.error
 import urllib.request
@@ -416,7 +414,7 @@ def test_the_model_names_each_screen_s_folder_and_state():
         confirmation=2026,
         generated={"at": "x", "read": {}, "refused": []},
     )
-    assert m["lab_version"] == md.LAB_VERSION == 3
+    assert m["lab_version"] == md.LAB_VERSION == 4
     (run,) = m["runs"]
     assert run["folder"] == "s-live"
     assert run["live"] == {
@@ -426,7 +424,7 @@ def test_the_model_names_each_screen_s_folder_and_state():
         "left": 2,
         "pieces": 1,
     }
-    assert m["screen_view"]["title"] == "Screen"
+    assert "screen_view" not in m  # the Screen tab became the Runs tab
 
 
 # --------------------------------------------------------------------------- the progress file
@@ -744,7 +742,10 @@ def test_the_screen_route_answers_get_only_and_refuses_a_name_outside(tmp_path):
             assert ask(port, path)[0] == 404, path
         for method in ("POST", "PUT", "DELETE"):
             assert ask(port, "/api/screen/s-live", method)[0] == 405
-        assert ask(port, "/static/screen.js")[0] == 200
+        # The Screen tab became the Runs tab (PR runs view): its script is gone, the Runs tab's
+        # reads this route.
+        assert ask(port, "/static/runs.js")[0] == 200
+        assert ask(port, "/static/screen.js")[0] == 404
 
 
 def test_lab_check_names_a_screen_in_play(tmp_path, capsys):
@@ -757,12 +758,8 @@ def test_lab_check_names_a_screen_in_play(tmp_path, capsys):
     assert "live: no screen in play or paused" in capsys.readouterr().out.splitlines()
 
 
-# --------------------------------------------------------------------------- the tab
+# --------------------------------------------------------------------------- the page
 STATIC = sv.STATIC
-#: The numbers screen.js may hold: the speeds, the story's seconds at 1x and the pauses' rush, the
-#: poll's fifteen seconds and a second's milliseconds, a minute's and an hour's seconds, percent
-#: scaling, the clamp on a frame's step, a track mark's least width, and the digits shown.
-SCREEN_NUMBERS = {"0", "0.1", "0.4", "1", "2", "3", "6", "10", "15", "40", "60", "100", "1000", "3600"}  # fmt: skip
 
 
 def css_rule(css: str, selector: str) -> str:
@@ -786,118 +783,3 @@ def test_every_tab_stays_reachable_and_the_status_text_yields():
     js = (STATIC / "app.js").read_text()
     assert "el.title = text;" in js and '<span class="st">${esc(text)}</span>' in js
     assert 'window.addEventListener("resize", topHeight)' in js
-
-
-def test_screen_js_holds_no_figure_and_asks_only_for_a_screen():
-    js = (STATIC / "screen.js").read_text()
-    assert not re.search(r"https?://", js)
-    assert re.findall(r'fetch\("([^"]+)"', js) == ["/api/screen/"]
-    assert '<script src="/static/screen.js"></script>' in (STATIC / "index.html").read_text()
-    js = re.sub(r"^\s*//[^\n]*", "", js, flags=re.MULTILINE)
-    js = re.sub(r"\d+px\b", "", js)
-    js = re.sub(r"[A-Za-z_$][\w$]*", "x", js)
-    found = set(re.findall(r"(?<![\w.])\d+(?:\.\d+)?", js))
-    assert found <= SCREEN_NUMBERS, sorted(found - SCREEN_NUMBERS)
-    assert '["Screen",' in (STATIC / "app.js").read_text()
-
-
-MARK = "<x-mark>"
-#: The view's keys whose values the script reads as names, states or times, never shows as text.
-UNMARKED = {"key", "keys", "shown", "side", "updated_at", "name", "folder", "mark", "state", "start", "end", "started_at", "finished_at",
-            "at", "now", "unbroken_end", "lever", "kind"}  # fmt: skip
-
-
-def marked(x, key=""):
-    if isinstance(x, dict):
-        return {k: marked(v, k) for k, v in x.items()}
-    if isinstance(x, list):
-        return [marked(v, key) for v in x]
-    if isinstance(x, str) and key not in UNMARKED:
-        return MARK + x
-    return x
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_screen_tab_draws_the_board_plays_the_story_and_polls(tmp_path):
-    second = json.loads(json.dumps(SECOND))
-    nothing = second["rows"][1]["result"]
-    nothing.update(did_nothing=True, survives=False, outcomes_equal=True)
-    nothing["cells"]["2023"]["prior"]["difference"]["matchup_wins"] = {"mean": 0.0, "se": 0.0}
-    v = marked(json.loads(json.dumps(scv.view("s-live", second, IN_PLAY_LANDED, clock(3100)))))
-    landed = {**IN_PLAY_LANDED, **landings({"rate_cv-minus": 3300})}
-    nxt_rec = screen_record(
-        {"daily_cap-minus": 0.5, "daily_cap-plus": -0.1, "rate_cv-minus": 0.05},
-        [
-            piece(0, 810, ["daily_cap-minus", "daily_cap-plus"], "made-up"),
-            piece(3000, None, ["rate_cv-minus"]),
-        ],
-    )
-    # The next read has the run's progress file: two of the pair in play's four paths back.
-    prog = progress_file("rate_cv-plus", [(3350, 1.0, False), (3380, -1.0, False)], at_=3390)
-    nxt = scv.view("s-live", nxt_rec, landed, clock(3400), progress=prog)
-    nxt = marked(json.loads(json.dumps(nxt)))
-
-    def model(screens):
-        m = md.build(
-            screens,
-            [],
-            [],
-            [],
-            None,
-            hold_out=2025,
-            confirmation=2026,
-            generated={"at": "x", "read": {}, "refused": []},
-        )
-        return marked(json.loads(json.dumps(m, default=str)))
-
-    files = {}
-    for k, x in {
-        "model": model([{"folder": "s-live", "record": SECOND, "pairs": {}}]),
-        "view": v,
-        "next": nxt,
-        "empty": model([]),
-    }.items():
-        files[k] = tmp_path / f"{k}.json"
-        files[k].write_text(json.dumps(x))
-    harness = Path(__file__).with_name("lab_screen_harness.js")
-    got = subprocess.run(
-        ["node", str(harness), str(STATIC / "screen.js"), str(STATIC / "app.js"),
-         *(str(files[k]) for k in ("model", "view", "next", "empty"))],
-        capture_output=True, text=True, timeout=120, check=True,
-    )  # fmt: skip
-    out = json.loads(got.stdout)
-    assert out["problems"] == []
-    assert out["draw_error"] == ""
-    assert out["marks"] == []
-    assert out["escaped"] >= 5
-    assert out["runs_link"]
-    # By itself: the screen in play, read, at now, polled every fifteen seconds.
-    assert out["start"] == {
-        "loaded": True,
-        "live": True,
-        "name": "s-live",
-        "polling": True,
-        "every": [60000, 15000],  # the model's minute, then the screen's fifteen seconds
-    }
-    assert out["board"] == {"played": 2, "in_play": 1, "waiting": 1, "not_played": 1}
-    assert out["pair"] and "In play" in out["clock"] and "(an estimate)" in out["clock"]
-    # A pair that did nothing says so alone; one that did something gives its difference.
-    assert re.sub(r"<[^>]+>", "", out["rows"]["daily_cap-plus"]).endswith("did nothing")
-    assert "±" not in out["rows"]["daily_cap-plus"] and "±" in out["rows"]["daily_cap-minus"]
-    # The story from its start and at its end.
-    assert out["at_start"] == {"played": 0, "in_play": 1, "waiting": 3, "not_played": 1}
-    assert out["at_end"] == out["board"]
-    assert out["play"]["after"] > out["play"]["before"] and out["play"]["live"] is False
-    assert out["pick"]["drawn"]
-    # A poll at now takes the next read: a pair landed, the reader stays at now.
-    assert out["poll"]["asked"] == 2 and out["poll"]["live"] is True
-    assert out["poll"]["board"] == {"played": 3, "in_play": 1, "waiting": 0, "not_played": 1}
-    # The pair in play read from the progress file: its paths so far, one mark each, no estimate.
-    row = out["poll"]["rows"]["rate_cv-plus"]
-    assert "so far, 2 of 4 paths · mean 0.000 over 2" in row and row.count("<i class=") == 2
-    assert 'class="ahead">▲' in row and 'class="behind">▼' in row and "an estimate" not in row
-    # A failed poll keeps the last read and says so.
-    assert out["failed"]["asked"] == 3 and "the view shows the last read" in out["failed"]["said"]
-    assert out["failed"]["board"] == out["poll"]["board"]
-    assert out["missing"] and "no screen named" in out["missing"]
-    assert "No screen on the box yet" in out["empty"]

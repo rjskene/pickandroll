@@ -15,7 +15,7 @@ process and asks nothing of anywhere. Routes:
   ``/api/trace/<name>``: one trace as the Season tab plays it (``trace_view.view``), kept until
   its file changes; a name that is not a file of ``data/sim/traces/`` is not found, and a file
   that is not a trace is refused by name (PR viewer);
-- ``/api/screen/<name>``: one screen as the Screen tab shows it (``screen_view.view``), at the
+- ``/api/screen/<name>``: one screen as the Runs tab shows it (``screen_view.view``), at the
   server's clock, from its record and its played pairs' landing times only (PR live screen); a
   name that is not a folder of ``data/sim/screens/`` is not found, and a record that cannot be
   read (or is not a screen) answers the last good read, said so, else is refused by name;
@@ -110,8 +110,9 @@ class Lab:
         self._stamp: Any = None
         self._model: dict[str, Any] | None = None
         self._views: dict[str, tuple[Any, tuple[int, Any]]] = {}
-        # The Screen tab's reads (PR live screen): each screen's last good record and landings,
-        # and each pair file's times by path, under a lock of their own (a model's build is slow).
+        # The live view's reads (PR live screen; the Runs tab polls them): each screen's last
+        # good record and landings, and each pair file's times by path, under a lock of their own
+        # (a model's build is slow).
         self._screen_lock = threading.Lock()
         self._screens: dict[str, tuple[dict[str, Any], dict[str, dict[str, Any]]]] = {}
         self._pairs: dict[str, tuple[int, int, dict[str, Any]]] = {}

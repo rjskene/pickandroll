@@ -1,4 +1,4 @@
-"""SEASON SIM (#172, PR live screen): a screen as it is played, for the lab's Screen tab.
+"""SEASON SIM (#172, PR live screen): a screen as it is played, for the lab's Runs tab.
 
 Pure: a screen's record (``screen.json``, as the screen command writes it), the times its played
 pairs landed and their paths (each pair's own record's ``started_at``, ``finished_at`` and
@@ -121,7 +121,7 @@ def _int(x: Any, default: int) -> int:
 
 
 def not_a_screen(record: Any) -> str | None:
-    """Why a record is not a screen the Screen tab reads; None when it is one. Any screen version
+    """Why a record is not a screen the live view reads; None when it is one. Any screen version
     whose record holds its rows in play order, what is left and its pieces under ``timing`` is
     read (the box's are versions 6 and 8); one without them is refused by name."""
     if not isinstance(record, Mapping) or record.get("kind") != "screen":
@@ -559,9 +559,9 @@ def view(
     plan: str | None = None,
     progress: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The Screen tab's view of the screen ``name`` at ``now``: its state and clock, the board
-    (every row in play order, grouped by lever, each marked played, in play, waiting or not
-    played), the pair in play as two arms (else the next to play, or the last played), the
+    """The live view of the screen ``name`` at ``now`` (the Runs tab's): its state and clock,
+    the board (every row in play order, grouped by lever, each marked played, in play, waiting
+    or not played), the pair in play as two arms (else the next to play, or the last played), the
     story, the work left by the screen's own estimates, the notes' ``plan`` for the pieces, and
     the cautions. ``landed``: each played pair's ``started_at`` and ``finished_at`` by key, as
     ``records.screen_landings`` reads them; ``progress``: the run's progress file, when its folder

@@ -8,7 +8,7 @@ const [app, first, next, season] = process.argv.slice(2);
 const models = [JSON.parse(fs.readFileSync(first, "utf8")), JSON.parse(fs.readFileSync(next, "utf8"))];
 const out = { pages: {}, renders: 0, problems: [], marks: [], escaped: 0, refresh: {} };
 const el = (id) => {
-  const e = { id, hidden: false, style: { setProperty() {} }, classList: { toggle() {} }, addEventListener() {}, setAttribute() {}, offsetHeight: 50, offsetWidth: 100, offsetLeft: 10, offsetTop: 10, clientWidth: 600, contains: () => true, writes: 0, html: "" };
+  const e = { id, hidden: false, style: { setProperty() {} }, classList: { on: {}, toggle(c, v) { this.on[c] = !!v; } }, addEventListener() {}, setAttribute() {}, offsetHeight: 50, offsetWidth: 100, offsetLeft: 10, offsetTop: 10, clientWidth: 600, contains: () => true, writes: 0, html: "" };
   Object.defineProperty(e, "innerHTML", { get() { return this.html; }, set(v) { this.html = v; this.writes += 1; } });
   return e;
 };
@@ -34,9 +34,12 @@ const look = (where) => {
 };
 (async () => {
   if (season) eval(fs.readFileSync(season, "utf8"));
+  // The Runs tab's script, beside app.js (PR runs view).
+  const runsJs = app.replace(/app\.js$/, "runs.js");
+  if (fs.existsSync(runsJs)) eval(fs.readFileSync(runsJs, "utf8"));
   eval(src);
   await tick(); await tick();
-  const pages = ["results", "overview", "knobs", "checks", "runs", "season", "openings", "explainer"];
+  const pages = ["runs", "overview", "knobs", "checks", "records", "season", "openings", "explainer"];
   const m = models[0];
   const rs = m.rulesets.filter((x) => x.listed && x.screen).map((x) => x.key);
   const states = [{}];
@@ -47,8 +50,17 @@ const look = (where) => {
       location.hash = "#" + p;
       try { global.__render(); out.renders += 1; } catch (e) { out.problems.push(`${p} ${JSON.stringify(st)}: ${e.message}`); continue; }
       look(`${p} ${JSON.stringify(st)}`);
-      if (!Object.keys(st).length) out.pages[p] = get("page").html;
+      // The Runs tab draws into its own root (runs.js), kept with the page's.
+      if (!Object.keys(st).length) out.pages[p] = get("page").html + (p === "runs" ? get("runs-view").html : "");
+      // The page's whole width with small margins, on the Runs tab alone (the layout brief).
+      if (!Object.keys(st).length) (out.wide = out.wide || {})[p] = !!get("page").classList.on.wide;
     }
+  }
+  // The Results and Screen tabs' old addresses land on the Runs tab (PR runs view).
+  out.moved = {};
+  for (const h of ["#results", "#screen"]) {
+    location.hash = h;
+    try { global.__render(); out.moved[h] = { hash: location.hash, nav: get("nav").html }; } catch (e) { out.problems.push(`${h}: ${e.message}`); }
   }
   // A refresh with the same build draws nothing; a new build draws the same tab and switches.
   location.hash = "#knobs"; Object.assign(global.__K, { sort: "strength", unit: "se", rs: rs[0] || "" }); global.__render();

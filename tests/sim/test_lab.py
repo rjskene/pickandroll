@@ -1145,8 +1145,12 @@ JS_NUMBERS = {
 }
 #: The bare numbers app.css may hold: font weights, layers, line heights, two opacities (a
 #: leaving player's chip on the Season tab), a grid's count, row or column (the Season tab's
-#: three on a phone), an order, and a flex share.
-CSS_NUMBERS = {"0", "0.45", "0.75", "0.95", "1", "1.45", "2", "3", "4", "5", "20", "500", "600", "700"}  # fmt: skip
+#: three on a phone), an order, and a flex share; since the Runs tab's layout (the lead's third
+#: brief), its line heights (1.1 to 1.5) and its strip's flex shares (0.9, 1.3, 1.7, 2.2).
+CSS_NUMBERS = {
+    "0", "0.45", "0.75", "0.95", "1", "1.45", "2", "3", "4", "5", "20", "500", "600", "700",
+    "0.9", "1.1", "1.2", "1.25", "1.3", "1.35", "1.4", "1.5", "1.7", "2.2",
+}  # fmt: skip
 #: The numbers season.js may hold (PR viewer): a day's three steps (the solve to a quarter, the
 #: ride to six tenths), a day's seconds at one speed, the ride's slowing, the speeds, the clamp
 #: on a frame's step, the ring's turns, the charts' margins, heights and week spacing, the week
@@ -1193,9 +1197,13 @@ def test_the_page_is_titled_and_has_every_tab():
     html = (STATIC / "index.html").read_text()
     assert "<title>Season Sim Lab</title>" in html
     js = (STATIC / "app.js").read_text()
-    for tab in ("Results", "Overview", "Knobs", "Checks", "Runs", "Season", "Screen", "Openings",
+    for tab in ("Runs", "Overview", "Knobs", "Checks", "Records", "Season", "Openings",
                 "Explainer"):  # fmt: skip
         assert f'["{tab}",' in js
+    # The Results and Screen tabs became the Runs tab (PR runs view).
+    assert '["Results",' not in js and '["Screen",' not in js and "ScreenView" not in js
+    assert '<script src="/static/runs.js"></script>' in html and "screen.js" not in html
+    assert not (STATIC / "screen.js").exists()
     assert 'src="/explainer"' in js
 
 
@@ -1993,7 +2001,7 @@ def test_the_page_draws_the_capabilities_and_their_marks(tmp_path):
     )  # fmt: skip
     out = json.loads(got.stdout)
     assert out["problems"] == [] and out["marks"] == []
-    over, runs = out["pages"]["overview"], out["pages"]["runs"]
+    over, runs = out["pages"]["overview"], out["pages"]["records"]
     assert "The simulator&#x27;s capabilities" in over or "The simulator's capabilities" in over
     assert "Behind live in" in over and "#9485" in over
     assert 'class="crosses"' in over and 'class="shift"' in over and "Across a capability." in over

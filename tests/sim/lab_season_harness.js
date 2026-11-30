@@ -22,7 +22,7 @@ const get = (id) => (els[id] = els[id] || el(id));
 let frames = [];
 global.document = { getElementById: get, querySelector: () => get("top"), documentElement: { style: { setProperty() {} } }, addEventListener() {}, visibilityState: "visible" };
 global.window = { addEventListener() {}, innerWidth: 390, innerHeight: 800, scrollY: 0, scrollTo() {} };
-global.location = { hash: "#runs", search: "" };
+global.location = { hash: "#records", search: "" };
 global.setInterval = () => 1;
 global.requestAnimationFrame = (f) => { frames.push(f); return frames.length; };
 global.cancelAnimationFrame = () => {};

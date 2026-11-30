@@ -21,7 +21,7 @@ The sections, as the page has them:
   the live engine's changes from the notes, what each run was played on and was behind live
   in, and where a ruleset's figures cross a mark;
 - **results** (PR results tab): one card a screen or tune, newest first, each run's outcome in
-  plain words (:func:`results_of`);
+  plain words (:func:`results_of`), which the Runs tab's road reads;
 - **notes**: the lead's notes as given (:func:`notes_of` checks them);
 - **generated**: when, on what code, what was read and what was refused.
 """
@@ -39,6 +39,7 @@ from statistics import NormalDist
 from typing import Any
 
 from .. import capabilities as cap
+from .. import policy
 from .. import screen as sc
 from .. import tune as tn
 
@@ -46,8 +47,13 @@ from .. import tune as tn
 #: PR live screen: a screen's run names its folder and its state as played (:func:`live_state`),
 #: and the notes' ``state`` may name the planned pieces. 3 since PR results tab: the model's
 #: ``results`` (one card a screen or tune, :func:`results_of`), the Knobs page's line, and a
-#: tune's state as played (:func:`tune_state`) on its run.
-LAB_VERSION = 3
+#: tune's state as played (:func:`tune_state`) on its run. 4 since PR runs view: the model's
+#: ``road`` (the Runs tab, ``road.of``: the road's stations, lanes and marks, and one board a
+#: run), a lever's plain line (``plain`` in :data:`LEVERS`), a screen row's ``override``, a
+#: notes queue item's optional ``station``, a bracket row told apart (a screen row's ``bracket``,
+#: no difference on an outcome the standings decide, ``knobs.cannot``, the tried counts'
+#: ``bracket``), and no ``screen_view`` (the Screen tab became the Runs tab).
+LAB_VERSION = 4
 
 #: The outcomes a pair records, in the page's order, with their words and which way is better.
 OUTCOMES: Mapping[str, Mapping[str, Any]] = {
@@ -74,41 +80,50 @@ TWO_SE = 2.0 * (1.0 - NormalDist().cdf(2.0))
 #: ``FAMILY`` times in all, whatever n.
 FAMILY = 0.05
 LUCK = (
-    "a try is a played pair's cell that did something (a row that did nothing is no try); with "
-    "no real effect a difference over its SE is about normal, so about 0.317 of tries clear one "
-    "SE (0.159 each way), about 0.0455 clear two SE, and the corrected bar, the normal quantile "
-    "of 0.025 over the number of tries, is cleared by luck alone 0.05 times in all"
+    "a try is a played pair's cell that did something (a row that did nothing is no try, nor is a "
+    "bracket test: the standings are final before the bracket starts, so the measure cannot see "
+    "it); with no real effect a difference over its SE is about normal, so about 0.317 of tries "
+    "clear one SE (0.159 each way), about 0.0455 clear two SE, and the corrected bar, the normal "
+    "quantile of 0.025 over the number of tries, is cleared by luck alone 0.05 times in all"
 )
 
-#: The levers by name: a label, and what the lever is in the README's own words. A lever not
-#: here shows its name.
+#: The levers by name: a label, what the lever does for the seat in plain words (``plain``, the
+#: Runs tab's line, PR runs view) and what it is in the README's own words (``words``, the hover).
+#: A lever not here shows its name.
 LEVERS: Mapping[str, Mapping[str, str]] = {
     "protection_floor": {
         "label": "Protection floor",
+        "plain": "how much better the best pickup must be than a protected player of the seat's before he may be dropped",
         "words": "the engine's protection floor; its step is a game by scoring",
     },
     "daily_cap": {
         "label": "Daily add cap",
+        "plain": "the most adds the seat may make in a day",
         "words": "the moves a seat may queue in a day, a whole number from 1 to 3",
     },
     "plan_floor_cats": {
         "label": "Plan floor (categories)",
+        "plain": "how much a week's streaming plan must gain before the seat follows it, in a categories league",
         "words": "the gain a week plan must clear in a categories league, the gate a plan clears",
     },
     "plan_floor_points": {
         "label": "Plan floor (points)",
+        "plain": "how much a week's streaming plan must gain before the seat follows it, in a points league",
         "words": "the gain a week plan must clear in a points league",
     },
     "horizon_weight": {
         "label": "Horizon weight",
+        "plain": "how the seat's strategy weighs this week against the weeks after it and the season",
         "words": "the weighted search's mix of horizons: even, natural or season",
     },
     "three_weight": {
         "label": "Three weeks' weight",
+        "plain": "how much the next three weeks count beside this week when the seat picks a week's plan",
         "words": "under the queue's rule, the weight of the three weeks in the queue's score",
     },
     "stash_threshold": {
         "label": "Stash threshold",
+        "plain": "how much better a player must be before the seat drops an injured player of its own who is coming back",
         "words": (
             "by how much the player who keeps a spot must beat a returning player's value net "
             "of his return before the returning player may leave"
@@ -116,10 +131,12 @@ LEVERS: Mapping[str, Mapping[str, str]] = {
     },
     "faab_sizing": {
         "label": "FAAB bid sizing",
+        "plain": "how big the seat's waiver bids are, as a multiple of its usual bid",
         "words": "the live bid rule's multiplier, read in a FAAB run by a seat that bids",
     },
     "season_weight": {
         "label": "Rest-of-season weight",
+        "plain": "how much the rest of the season counts beside the next few weeks when the seat weighs a move",
         "words": (
             "the season term's weight: a set's score gains season_weight times its worth over "
             "the rest of the season; the baseline's is 0 and the nudges add a weight"
@@ -127,83 +144,103 @@ LEVERS: Mapping[str, Mapping[str, str]] = {
     },
     "playoff_weight": {
         "label": "Playoff weeks' weight",
+        "plain": "how much a game in the playoff weeks counts against a regular-season game, when the rest of the season counts",
         "words": "how many times a game in the bracket's weeks counts in the season term",
     },
     "pool": {
         "label": "Candidate pool size",
+        "plain": "how many free agents the seat looks at before it chooses its moves",
         "words": "the candidates the exact tier's set and week plan search, and the surrogate's",
     },
     "min_gain": {
         "label": "Minimum gain for a move",
+        "plain": "how much better a pickup must be before the seat makes the move",
         "words": "the least gain a candidate or a set must make, in the league's measure",
     },
     "weeks_ahead": {
         "label": "Weeks looked ahead",
+        "plain": "how far forward the seat plans, in weeks",
         "words": "the weeks a problem looks ahead, this one included",
     },
     "surrogate_days": {
         "label": "Decision days (fast tier)",
+        "plain": "the days of the week the quick version of the seat decides its moves",
         "words": "the days the surrogate solves",
     },
     "executes": {
         "label": "What the seat executes",
+        "plain": "which of the engine's answers the seat acts on: its recommended moves, its strategy's, or its queue",
         "words": "three (the recommended set), weighted (the strategy route) or queue",
     },
     "execute_plan": {
         "label": "Execute the week plan",
+        "plain": "whether the seat also makes the streaming plan's moves that fall due",
         "words": "whether the streaming plan's due steps are queued beside the set",
     },
     "system": {
         "label": "Projection source",
+        "plain": "whose player projections the seat reads: one source, the other, or a mix",
         "words": "which of the two stand-ins the seat's own forecast reads, or a mix",
     },
     "blend": {
         "label": "Projection mix",
+        "plain": "how much of each projection source the seat mixes, when it mixes",
         "words": "the mix of the two stand-ins when the system is blend",
     },
     "guard": {
         "label": "Season guard",
+        "plain": "whether the seat may make a move that helps now but hurts its rest of the season",
         "words": "block (the default, as live) or off: whether a set that loses on the rest of the season may be queued",
     },
     "stake": {
         "label": "Week's stake",
+        "plain": "how far a week that decides the playoffs makes the seat play for that week over the rest",
         "words": "how much the week's stake for the seat scales down the season term after this week",
     },
     "bid.week": {
         "label": "Bid: this week's weight",
+        "plain": "how much a pickup's help this week counts in its bid",
         "words": "the weight of the move's gain on the week",
     },
     "bid.season": {
         "label": "Bid: season's weight",
+        "plain": "how much a pickup's help over the rest of the season counts in its bid",
         "words": "the weight of the move's gain over the rest of the season",
     },
     "bid.pace.k": {
         "label": "Bid pacing strength",
+        "plain": "how hard the seat bids up when it has money to spare, and down when it is short",
         "words": "bid up when ahead of a spending path, down when behind: how hard",
     },
     "bid.pace.reserve": {
         "label": "Bid pacing reserve",
+        "plain": "how much of the budget the seat keeps back for later",
         "words": "the share of the budget the spending path keeps back",
     },
     "bid.routine": {
         "label": "Bid routine",
+        "plain": "what the seat bids on an ordinary pickup: 0 or 1 dollar",
         "words": "what a claim worth no more than a typical one bids: 0 or 1 dollars",
     },
     "bid.rival_cap": {
-        "label": "Bid cap at rivals' level",
+        "label": "Bid cap at opponents' level",
+        "plain": "never bid more than the richest other team could, plus one",
         "words": "never more than the richest other team's dollars left, plus one",
     },
     "bid.shade": {
         "label": "Bid shading",
+        "plain": "never bid more than the other teams' usual winning bids, plus one",
         "words": "never more than a quantile of the other teams' winning bids, plus one",
     },
     "guard_pool": {
         "label": "Guard's list size",
+        "plain": "how many more free agents the seat checks against the rest of its season, beside its best ones",
         "words": "the size of the guard's list the exact tier's pools take beside their best pool",
     },
     # The take-in's (PR take-in; labels since PR live screen): the odds calibration's knobs.
     "later_weeks": {
         "label": "Later weeks' roster",
+        "plain": "how the engine sees each team's later weeks: its whole roster with return dates, or its healthy players only",
         "words": (
             "the roster a team's later week is projected on: legal (live's: held slots, told "
             "return dates, each day's active spots) or uncapped (the simulator's rule before)"
@@ -211,18 +248,22 @@ LEVERS: Mapping[str, Mapping[str, str]] = {
     },
     "rate_shrink": {
         "label": "Recent-form weight",
+        "plain": "how much a player's recent games move his projection",
         "words": "the most weight a player's recent form takes in his per-game line; 0 blends none",
     },
     "rate_shrink_games": {
         "label": "Recent-form games",
+        "plain": "how many recent games it takes before recent form counts at half its weight",
         "words": "the games in the recent window at which recent form takes half its weight",
     },
     "rate_cv": {
         "label": "Line's error (spread)",
+        "plain": "how unsure the engine is of a player's per-game line, which widens a week's range",
         "words": "the per-game line's own error as a share of it, which widens the week's spread",
     },
     "miss_rate": {
         "label": "Missed games (spread)",
+        "plain": "how often the engine expects a healthy player to miss a game",
         "words": "the chance a healthy player misses a started game, which discounts the games",
     },
 }
@@ -248,13 +289,6 @@ VIEWER_NOTE = (
     "One path proves nothing: a pair is judged on its record's figures over every path, on the "
     "Knobs page."
 )
-#: What the Screen tab is (PR live screen): a screen as it is played, read from its record.
-SCREEN_VIEW = (
-    "A screen as it is played: every pair of its list on one board, the pair in play as its two "
-    "arms, the clock of its pieces, and its story from the first piece to now. Read from what the "
-    "screen writes when each pair ends, and while a pair is played from its progress file when "
-    "the run keeps one; the lab plays nothing."
-)
 
 
 class NotesError(ValueError):
@@ -262,10 +296,23 @@ class NotesError(ValueError):
 
 
 # --------------------------------------------------------------------------- the notes
+#: The Runs tab's road (PR runs view): the programme's stations in the order of work, each a
+#: key and its label (``road.station_of`` puts each run on one). A notes queue item may name
+#: its station (``station``, optional): a ruleset with no run there takes the item's state.
+ROAD_STATIONS: tuple[tuple[str, str], ...] = (
+    ("first", "First screens"),
+    ("engine", "Engine update"),
+    ("fresh", "Fresh screens"),
+    ("tunes", "Short tunes"),
+    ("situation", "Situation screens"),
+    ("dynamic", "Dynamic stage"),
+    ("exact", "Exact rows"),
+    ("many", "Many rulesets"),
+)
 #: The notes' sections: each a list of items with these fields (required, then optional), or
 #: for ``state`` one item, for ``rulesets`` a mapping by ruleset key.
 NOTE_ITEMS: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "queue": (("title", "what", "state"), ("size", "say")),
+    "queue": (("title", "what", "state"), ("size", "say", "station")),
     "assessments": (("date", "level", "text"), ("run", "ruleset")),
     "looks": (("name", "date", "what", "result"), ("issue",)),
     "openings": (("title", "why", "state"), ("cost",)),
@@ -276,7 +323,10 @@ NOTE_ITEMS: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "engine": (("date", "issue", "title", "words"), ("taken_in",)),
 }
 NOTE_CHOICES: Mapping[str, Mapping[str, tuple[str, ...]]] = {
-    "queue": {"state": ("word", "running", "later", "done", "planned")},
+    "queue": {
+        "state": ("word", "running", "later", "done", "planned"),
+        "station": tuple(k for k, _ in ROAD_STATIONS),
+    },
     "assessments": {"level": LEVELS},
     "openings": {"state": ("asked", "planned", "idea", "later", "done")},
     "proposals": {"state": ("asked", "taken", "declined")},
@@ -485,6 +535,54 @@ def diffs_of(block: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
     return {o: diff_of(block, o) for o in OUTCOMES}
 
 
+#: The one outcome a bracket test can move (:func:`is_bracket`): the regular season is over
+#: before the bracket starts, so its standings are final and only the title odds are left.
+BRACKET_OUTCOME = "title"
+#: A bracket test's difference on an outcome the standings decide: no number, never a 0.
+CANNOT_MOVE = "cannot move: the standings are final before the bracket starts"
+#: Bracket tests counted apart from the tests the league's measure can see.
+BRACKET_COUNT = "bracket tests, read on title odds"
+#: Checks: the bracket tests left out of the tries, beside their count (PR runs view, R1).
+CHECKS_APART = "bracket tests left out: the measure cannot see them"
+
+
+def split_of(lever: str | None, key: str | None) -> tuple[str, str, str] | None:
+    """A split row's knob, axis and situation, from its lever (``knob@axis``) and its key
+    (``stem@axis.situation-tag``); None for a row of one knob in every situation."""
+    lever, key = str(lever or ""), str(key or "")
+    if "@" not in lever:
+        return None
+    knob, _, axis = lever.partition("@")
+    _, _, rest = key.partition(f"@{axis}.")
+    where = rest.split("-", 1)[0]
+    if axis not in policy.SITUATIONS or where not in policy.SITUATIONS[axis]:
+        return None
+    return knob, axis, where
+
+
+def is_bracket(axis: str | None, where: str | None) -> bool:
+    """A cell of the bracket's weeks alone (``phase`` at ``bracket``): the regular season is
+    over before it starts, so only the title odds can move (:data:`BRACKET_OUTCOME`)."""
+    return (axis, where) == (policy.PHASE, policy.BRACKET)
+
+
+def bracket_row(row: Mapping[str, Any]) -> bool:
+    """A screen row that changes its knob in the bracket's weeks alone, told by its axis and
+    situation (never by a zero)."""
+    split = split_of(row.get("lever"), row.get("key"))
+    return bool(split) and is_bracket(split[1], split[2])
+
+
+def bracket_diffs(diff: Mapping[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """A bracket row's differences: the title odds' as the record has them; on every outcome
+    the standings decide, no number and ``cannot`` (the record's 0 with SE 0 is not a level
+    reading: nothing there could move)."""
+    return {
+        o: dict(d) if o == BRACKET_OUTCOME else diff_of(None, o) | {"cannot": True}
+        for o, d in diff.items()
+    }
+
+
 def domain(rows: Sequence[Mapping[str, Any]], outcome: str) -> dict[str, float]:
     """The forest's half-width for ``outcome`` over the rows that did something: in the
     outcome's units, the largest mean plus two SE rounded up at its first digit; in SEs, the
@@ -675,6 +773,11 @@ def lever_label(name: str) -> str:
     return (LEVERS.get(name) or {}).get("label", name)
 
 
+def lever_plain(name: str) -> str | None:
+    """What a lever does for the seat, in plain words (PR runs view); None for a lever not here."""
+    return (LEVERS.get(name) or {}).get("plain")
+
+
 def screen_rows(
     run: str,
     rk: str,
@@ -685,7 +788,9 @@ def screen_rows(
     """A screen's rows for the Knobs page: one for each row not played, one for each cell of a
     played row, with both arms' outcomes from the pair's record, the difference on every
     outcome, the record's own "survives" (on the league's measure, in that cell) and "did
-    nothing", the counts the tip shows and the pair's audit."""
+    nothing", the counts the tip shows and the pair's audit. A bracket row (``bracket``,
+    :func:`bracket_row`) holds no difference on an outcome the standings decide
+    (:func:`bracket_diffs`)."""
     measure = record.get("measure") or "matchup_wins"
     out = []
     for row in record.get("rows") or []:
@@ -696,6 +801,7 @@ def screen_rows(
             "lever": row.get("lever"),
             "label": lever_label(str(row.get("lever"))),
             "key": row.get("key"),
+            "override": row.get("override"),
             "nudge": row.get("nudge"),
             "values": None
             if not values
@@ -706,6 +812,7 @@ def screen_rows(
             "why": row.get("why"),
             "note": row.get("note"),
             "measure": measure,
+            "bracket": bracket_row(row),
         }
         result = row.get("result")
         if not result:
@@ -717,6 +824,7 @@ def screen_rows(
         breaches, voided = _audit(payload)
         for t, label, cell in _cells(result):
             res = (((payload or {}).get("results") or {}).get(t) or {}).get(label) or {}
+            diff = diffs_of(cell.get("difference"))
             out.append(
                 base
                 | {
@@ -729,7 +837,7 @@ def screen_rows(
                     "survives": bool(result.get("survives")) and bool(cell.get("clears")),
                     "a": outcomes_of(res.get("a")) if res else None,
                     "b": outcomes_of(res.get("b")) if res else None,
-                    "diff": diffs_of(cell.get("difference")),
+                    "diff": bracket_diffs(diff) if base["bracket"] else diff,
                     "counts": _counts(payload, t, label),
                     "breaches": breaches,
                     "voided": int(result.get("voided") or voided),
@@ -1186,7 +1294,7 @@ def shifts_of(
         earlier = {(r["key"], r["cell"]): r for r in rows if r["run"] == s1["name"] and r["played"]}
         same = []
         for r in rows:
-            if r["run"] != s2["name"] or not r["played"]:
+            if r["run"] != s2["name"] or not r["played"] or r.get("bracket"):
                 continue
             q = earlier.get((r["key"], r["cell"]))
             if q is None or q["values"] != r["values"] or (q["did_nothing"] and r["did_nothing"]):
@@ -1361,8 +1469,8 @@ def capability_flags(
     return out
 
 
-# --------------------------------------------------------------------------- the Results tab
-#: How to read a card (PR results tab), always shown at the top of the Results tab.
+# --------------------------------------------------------------------------- results
+#: How to read a card (PR results tab); the Runs tab's "i" reads the tune's words.
 READ_HOW: tuple[Mapping[str, str], ...] = (
     {
         "term": "A pair",
@@ -1970,7 +2078,8 @@ def results_of(
     names: Mapping[str, str],
     notes: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """The Results tab (PR results tab): one card a screen or tune, newest first, each with its
+    """The results (PR results tab), which the Runs tab's road reads: one card a screen or tune,
+    newest first, each with its
     head (ruleset, kind, days, state, capability; folded shut when it was played on an engine
     live has left), what it did, what came out (:func:`screen_result`, :func:`tune_result`), the
     lead's newest reading of it (:func:`reading_of`) and what it does not show
@@ -2154,7 +2263,14 @@ def build(
         by_rs[rk].setdefault("baselines", []).append((started, bl))
         info[name] = {"arm": spec.get("arm"), "baseline": bl}
         sources.append(
-            {"kind": "screen", "name": name, "record": rec, "rows": mine, "baseline": bl}
+            {
+                "kind": "screen",
+                "name": name,
+                "record": rec,
+                "rows": mine,
+                "baseline": bl,
+                "pairs": pairs,
+            }
         )
 
     # Tunes.
@@ -2365,7 +2481,7 @@ def build(
     shared = _shared(rows, shared_runs, {rs["key"]: rs["measure"] for rs in rulesets})
 
     # Checks in all, the seasons' ledger.
-    tries = [r for r in rows if r["played"] and not r["did_nothing"]]
+    tries = [r for r in rows if r["played"] and not r["did_nothing"] and not r.get("bracket")]
     all_luck = luck([r["diff"][r["measure"]]["ratio"] for r in tries])
     trace_list = sorted(
         (dict(t) for t in traces), key=lambda t: (-_t(t.get("made")), str(t.get("name")))
@@ -2397,13 +2513,19 @@ def build(
             "a withheld season (kept for a tune's confirmation) is in no record: the seasons' "
             "roles come from the notes, and there are none"
         )
-    return {
+    out = {
         "lab_version": LAB_VERSION,
         "outcomes": {k: dict(v) for k, v in OUTCOMES.items()},
         "levers": {k: dict(v) for k, v in LEVERS.items()},
         "tiers": dict(TIERS),
         "rulesets": rulesets,
-        "knobs": {"rows": rows, "domains": domains, "shared": shared, "line": KNOBS_LINE},
+        "knobs": {
+            "rows": rows,
+            "domains": domains,
+            "shared": shared,
+            "line": KNOBS_LINE,
+            "cannot": CANNOT_MOVE,
+        },
         "results": results_of(sources, by_name, {rs["key"]: rs["name"] for rs in rulesets}, notes),
         "checks": {
             "all": all_luck,
@@ -2434,9 +2556,14 @@ def build(
         "capabilities": _capabilities(engine, timeline, notes is not None, runs),
         "notes": None if notes is None else dict(notes),
         "viewer": {"title": "Season", "words": VIEWER, "note": VIEWER_NOTE},
-        "screen_view": {"title": "Screen", "words": SCREEN_VIEW},
         "generated": dict(generated) | {"lacks": sorted(dict.fromkeys(lacks))},
     }
+    # The Runs tab (PR runs view): read from the sections above and the records. Imported here,
+    # for ``road`` reads this module.
+    from . import road
+
+    out["road"] = road.of(out, sources)
+    return out
 
 
 def _capabilities(
@@ -2515,7 +2642,9 @@ def _ruleset_card(
     tunes: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
     m = rs["measure"]
-    done = [r for r in here if r["played"] and not r["did_nothing"]]
+    # A bracket row is no try on the measure (it cannot move it): counted apart, never level.
+    done = [r for r in here if r["played"] and not r["did_nothing"] and not r.get("bracket")]
+    apart = [r for r in here if r["played"] and not r["did_nothing"] and r.get("bracket")]
     cleared = [r for r in done if r["survives"]]
     better = [r for r in cleared if r["diff"][m]["side"] == "better"]
     worse = [r for r in cleared if r["diff"][m]["side"] == "worse"]
@@ -2591,6 +2720,8 @@ def _ruleset_card(
             "better": len(better),
             "worse": len(worse),
             "luck": len(done) * ONE_SE,
+            "bracket": len(apart),
+            "bracket_words": BRACKET_COUNT,
         },
         "spark": spark,
         "strongest": None
@@ -2605,7 +2736,13 @@ def _ruleset_card(
             "words": "a screen's row, not a recommendation",
         },
         "stages": stages,
-        "checks": {"luck": luck_here, "flags": flags, "level": OK},
+        "checks": {
+            "luck": luck_here,
+            "flags": flags,
+            "level": OK,
+            # The tries leave the bracket tests out (LUCK); the panel says them apart.
+            "apart": {"n": len(apart), "words": CHECKS_APART} if apart else None,
+        },
         "tunes": [t["name"] for t in tunes if t["ruleset"] == rk],
     }
 

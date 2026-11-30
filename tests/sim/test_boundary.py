@@ -256,6 +256,7 @@ CORE = (
     "trace",
     "lab.trace_view",
     "lab.screen_view",
+    "lab.road",
     "capabilities",
 )
 #: What the core never imports: files, processes, the network, stores on disk.

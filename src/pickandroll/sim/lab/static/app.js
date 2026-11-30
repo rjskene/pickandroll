@@ -33,10 +33,12 @@
     const head = `<b>${esc(r.label)}</b> <code>${esc(r.key)}</code><div style="color:var(--muted)">${esc(r.nudge)}</div>${r.values ? `<div>${vals(r)}</div>` : ""}`;
     if (!r.played) return `${head}<hr><div>${esc(r.status || "not played")}${r.why ? ": " + esc(r.why) : ""}</div>`;
     const d = r.diff[o], c = r.counts || {}, f = (v) => fx(v, 2);
+    // A bracket row on an outcome the standings decide: no difference, said why (never a 0).
+    const dd = d.cannot ? row("difference", esc(M.knobs.cannot)) : row("difference", signed(d.mean, o) + " ± " + pm(d.se, o)) + row("in SEs", fx(d.ratio, 2));
     return `${head}<hr>
       ${row(esc(r.cell), esc(r.paths) + " paths")}
       ${r.a ? row(esc(O(o).label) + ", A", val(r.a[o].mean, o)) + row(esc(O(o).label) + ", B", val(r.b[o].mean, o)) : ""}
-      ${row("difference", signed(d.mean, o) + " ± " + pm(d.se, o))}${row("in SEs", fx(d.ratio, 2))}<hr>
+      ${dd}<hr>
       ${r.a ? row("playoff odds", val(r.a.made_playoffs.mean, "made_playoffs") + " → " + val(r.b.made_playoffs.mean, "made_playoffs")) : ""}
       ${row("adds a week", f((c.a || {}).adds_per_week) + " → " + f((c.b || {}).adds_per_week))}
       ${row("survives (the screen's rule)", r.survives ? "yes" : "no")}
@@ -47,64 +49,6 @@
     const w = x.world;
     if (!w) return NR;
     return `${w.seasons.map(esc).join(", ") || "no season"} · ${esc(w.paths)} paths · seed ${esc(w.seed)} · ${w.tiers.map(esc).join(", ")}`;
-  }
-
-  // ------------------------------------------------------------------ results (PR results tab)
-  // One card a screen or tune, newest first, in plain words: every figure and every line is the
-  // model's (model.results_of); a difference inside one SE is level, never better or worse.
-  const sideOf = (d) => (d.side === "better" ? "up" : d.side === "worse" ? "down" : "lvl");
-  const judged = (d, o) => `<b class="${sideOf(d)}">${signed(d.mean, o)}</b> ± ${pm(d.se, o)} <small class="sub">${esc(d.words)}</small>`;
-  const cellOf = (x, m, many) => `<div>${many ? `<span class="sub">${esc(x.season_words)} ${esc(x.forecaster)}: </span>` : ""}${judged(x.measure, m)}<br><span class="sub">playoff odds</span> ${judged(x.made_playoffs, "made_playoffs")}</div>`;
-  const change = (e, m, many) => `<li><b>${esc(e.label)}</b>${e.values ? ` <span class="sub">${vals(e)}</span>` : ""}${e.cells.map((x) => cellOf(x, m, many)).join("")}</li>`;
-  function resScreen(c) {
-    const s = c.screen, m = c.measure, n = s.counts, many = s.cells > 1;
-    const base = s.baseline.map((b) => `<div class="hero"><div><div class="big">${val(b.measure.mean, m)}<span class="pm">± ${pm(b.measure.se, m)}</span></div><small class="sub">${esc(c.measure_words)} a season</small></div>
-        <div class="stat"><b>${val(b.made_playoffs.mean, "made_playoffs")}</b><small>makes the playoffs</small></div></div>
-      <p class="sub">${esc(b.season_words)} · ${esc(b.forecaster)} · ${esc(b.paths)} paths${s.baseline_tier ? " · " + esc(s.baseline_tier) : ""}</p>`).join("") || `<p class="empty">${esc(s.no_baseline)}</p>`;
-    const tally = [["up", n.up, "cleared one SE, better"], ["down", n.down, "cleared one SE, worse"], ["lvl", n.level, "inside one SE: level"], ["lvl", n.did_nothing, "did nothing"]]
-      .map(([k, v, w]) => `<div class="stat"><b class="${k}">${esc(v)}</b><small>${w}</small></div>`).join("");
-    const rest = [n.mixed ? `${esc(n.mixed)} better in one cell and worse in another` : "", n.not_played ? `${esc(n.not_played)} not played` : "", n.left ? `${esc(n.left)} left to play` : ""].filter(Boolean).join(" · ");
-    const up = s.up.length ? `<div class="k">Every change that cleared one SE upward, best first</div><ul class="res-list">${s.up.map((e) => change(e, m, many)).join("")}</ul>` : `<p class="sub">No change cleared one SE upward.</p>`;
-    const down = s.down.length ? `<div class="k">The largest that cleared one SE downward${s.down_more ? `, and ${esc(s.down_more)} more` : ""}</div><ul class="res-list">${s.down.map((e) => change(e, m, many)).join("")}</ul>` : "";
-    const en = s.engine;
-    const engine = !en ? "" : `<div class="res-engine"><div class="k">The engine's own update</div><p>${esc(en.words)} <span class="res-q"${tip(`<b>What the update changed</b>${en.knobs.map((k) => `<div>${esc(k)}</div>`).join("")}`)}>what it changed</span></p>${!en.played ? `<p class="empty">${esc(en.status || "not played")}</p>` : en.did_nothing ? `<p class="sub">did nothing</p>` : `<p class="sub">${esc(en.on)}</p>` + en.cells.map((x) => cellOf(x, m, many)).join("")}</div>`;
-    return `<div class="k">Today's settings</div>${base}
-      <div class="k">The single changes played, on ${esc(c.measure_words)}</div><div class="stats res-tally">${tally}</div>${rest ? `<p class="sub">${rest}</p>` : ""}
-      ${up}${down}${engine}`;
-  }
-  function resTune(c) {
-    const t = c.tune, m = c.measure, f = t.final, cf = t.confirmation;
-    const levers = t.levers.map((l) => `<li><b>${esc(l.label)}</b> <span class="sub">${l.from != null ? "from " + esc(l.from) : ""}${t.stages > 1 && l.stage ? " · " + esc(l.stage) : ""}</span> · <b class="${l.moved ? "up" : "lvl"}">${esc(l.words)}</b>${l.written_words ? `<br><span class="sub">${esc(l.written_words)}</span>` : ""}${l.held_words ? `<br><span class="sub">${esc(l.held_words)}</span>` : ""}${l.values.length ? `<ul>${l.values.map((v) => `<li>${v.values ? vals(v) : esc(v.nudge)}: ${v.mean == null ? esc(v.status || "") : judged(v, m)}${v.standing ? ` <span class="sub">(${esc(v.standing)})</span>` : ""}</li>`).join("")}</ul>` : ""}</li>`).join("");
-    const set = f ? (f.set.length ? f.set.map((x) => `${esc(x.label)} <b>${esc(x.value)}</b>`).join(" · ") : esc(f.words)) : esc(t.final_words);
-    // A test cell: the record's finish first (what the verdict reads), on playoff odds and final
-    // rank; the league's measure last, labelled and without a side's colour (it decides nothing).
-    const cells = cf.cells.map((x) => `<div class="stat res-conf"><span class="k">Against ${esc(x.rivals)} · ${esc(x.forecaster)}</span><span class="sub">finish</span> <b class="res-finish ${sideOf({ side: x.finish_side })}">${esc(x.finish || "not recorded")}</b><span class="sub">playoff odds</span> ${judged(x.made_playoffs, "made_playoffs")}<br><span class="sub">final rank, lower is better</span> ${judged(x.rank, "rank")}<div class="res-aside"><span class="sub">${esc(cf.aside)}</span><br>${signed(x.measure.mean, m)} ± ${pm(x.measure.se, m)} <small>${esc(x.measure.words)}</small></div>${x.read ? "" : `<small>not read</small>`}</div>`).join("");
-    return `${t.next ? `<p class="res-next">${esc(t.next)}</p>` : ""}<div class="k">The search, lever by lever, on ${esc(c.measure_words)}</div><ul class="res-list">${levers || `<li class="empty">No lever in its order.</li>`}</ul>
-      <div class="k">Final set</div><p>${set}</p>
-      <div class="k">The test${cf.season_words ? ` on ${esc(cf.season_words)}` : ""}: ${esc(cf.status)}</div>
-      ${cf.reads ? `<p class="res-reads">${esc(cf.reads)}</p>` : ""}${cells ? `<div class="stats">${cells}</div>` : ""}
-      ${cf.verdict ? `<p class="verdict">${esc(cf.verdict.words || cf.verdict.state)}</p>` : ""}`;
-  }
-  function resCard(c) {
-    const r = c.reading;
-    const read = r ? `<div class="entry"><div class="when"><span class="badge ${esc(r.level)}">${esc(r.level)}</span>${esc(r.date)}</div><p>${esc(r.text)}</p></div>` : `<p class="empty">${esc(c.no_reading)}</p>`;
-    const watch = c.kind === "screen" && c.folder ? ` <a href="#screen" data-screen="${esc(c.folder)}">Watch it on the Screen tab.</a>` : "";
-    return `<details class="panel res rs t${tone(c.ruleset)}"${c.folded ? "" : " open"}><summary><h2>${esc(c.title)}</h2><span class="sub">${esc(c.days || "no piece yet")} · <code>${esc(c.name)}</code> · <b class="res-state">${esc(c.state_words)}</b></span>
-        <span class="sub">played on ${capw(c.capability)}${c.folded ? " · folded: of an engine live has left" : ""}</span></summary>
-      ${c.earlier ? `<p class="caution">${esc(c.earlier)}</p>` : ""}
-      <p class="did">${esc(c.did)}${watch}</p>
-      ${c.kind === "screen" ? resScreen(c) : resTune(c)}
-      <div class="k">The lead's reading</div>${read}
-      <div class="k">What this does not show</div><ul class="res-not">${c.not_shown.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
-  }
-  function resultsPage() {
-    const R = M.results;
-    const how = `<section class="panel res-how"><h2>How to read this</h2><ul>${R.how.map((h) => `<li><b>${esc(h.term)}</b>: ${esc(h.words)}</li>`).join("")}</ul></section>`;
-    // The lead's own summary across runs, from the notes: drawn only when the notes hold one.
-    const st = R.stands;
-    const stands = !st ? "" : `<section class="panel res-stands"><h2>Where it stands</h2><p class="sub">${esc(st.label)} Written ${esc(st.date)}.</p><ul>${st.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></section>`;
-    return `<p class="lede">What each screen and tune found, in plain words, newest first. <b>Every figure is read from the records</b>; a run played on an engine live has left is folded shut.</p>
-      ${how}${stands}${R.cards.length ? R.cards.map(resCard).join("") : `<section class="panel"><p class="empty">${esc(R.none)}</p></section>`}`;
   }
 
   // ------------------------------------------------------------------ overview
@@ -132,7 +76,7 @@
       <div class="rule"></div>
       <div class="k">Changes tried in the latest screen${x.screen ? ` (<code>${esc(x.screen)}</code>)` : ""}</div>
       ${x.screen ? `<div class="tried"><div><span class="n">${esc(t.cleared)}</span> of ${esc(t.done)} cleared one SE
-        <div class="sub"><span class="up">▲ ${esc(t.better)} better</span> · <span class="down">▼ ${esc(t.worse)} worse</span> · luck alone ≈ ${fx(t.luck, 1)} · ${esc(t.did_nothing)} did nothing · ${esc(t.not_played)} not played</div></div>
+        <div class="sub"><span class="up">▲ ${esc(t.better)} better</span> · <span class="down">▼ ${esc(t.worse)} worse</span> · luck alone ≈ ${fx(t.luck, 1)} · ${esc(t.did_nothing)} did nothing · ${esc(t.not_played)} not played${t.bracket ? ` · ${esc(t.bracket)} ${esc(t.bracket_words)}, apart` : ""}</div></div>
         <div class="spark" title="each change: its effect in SEs, best to worst"><span class="band"></span><em class="hi">better</em><em class="lo">worse</em>${spark}</div></div>
       <p class="sub" style="text-align:right">each dot a change, best to worst · grey band: within one SE, the noise</p>
       ${st ? `<p class="strong">Strongest: <b>${esc(st.label)}, ${vals(st)}</b> at ${signed(st.diff.mean, m)} (${ses(st.diff.ratio)}). ${wordsOf(st.words)}.</p>` : ""}` : `<p class="empty">No screen yet.</p>`}
@@ -164,7 +108,7 @@
     if (!C) return "";
     const now = C.current, last = C.latest;
     const behind = C.behind.length ? C.behind.map((e) => `<b>${esc(e.issue)}</b> ${esc(e.title)} <span class="sub">(${esc(e.date)})</span>`).join(" · ") : C.engine.length ? "nothing outstanding" : C.noted ? "the notes list no live-engine change" : "no notes file";
-    return `<section class="panel"><h2>The simulator's capabilities</h2><p class="sub">Each change to what the simulator can do is a mark (the log is under Runs), and every run says which one it was played on. A figure that crosses a mark moved partly because the simulator did.</p>
+    return `<section class="panel"><h2>The simulator's capabilities</h2><p class="sub">Each change to what the simulator can do is a mark (the log is under Records), and every run says which one it was played on. A figure that crosses a mark moved partly because the simulator did.</p>
       <div class="capgrid"><div><span class="k">Now</span><b>${now ? `version ${esc(now.replay_version)}` : "n/a"}</b><small>${now ? `${esc(now.title)} · ${esc(now.date)}` : ""}</small></div>
       <div><span class="k">Last update</span><b>${last ? esc(last.title) : "n/a"}</b><small>${last ? `${esc(last.date)} · ${esc(last.kind)} · ${stepped(last) || "no version stepped"}` : ""}</small></div>
       <div><span class="k">Behind live in</span><small class="behind">${behind}</small>${C.earlier && C.earlier.length ? `<small>${C.earlier.length === C.of ? "every run with a version is" : `${C.earlier.map((n) => `<code>${esc(n)}</code>`).join(", ")} ${C.earlier.length === 1 ? "is" : "are"}`} of an engine live has left</small>` : ""}</div></div></section>`;
@@ -172,7 +116,7 @@
   const queueItem = (q) => `<div class="item"><b>${esc(q.title)}</b><span class="badge ${q.state === "word" ? "word" : ""}">${q.state === "word" ? "waits on your word" : esc(q.state)}</span>
     <p>${esc(q.what)}</p><span class="sub" style="text-align:right">${esc(q.size || "")}</span>${q.say ? `<p class="say">say: “${esc(q.say)}”</p>` : ""}</div>`;
   const entry = (a) => `<div class="entry"><div class="when"><span class="badge ${esc(a.level)}">${esc(a.level)}</span>${esc(a.date)}${a.run ? ` · <code>${esc(a.run)}</code>` : ""}</div><p>${esc(a.text)}</p></div>`;
-  // A ruleset with no screen and no tune is left off Overview and Checks; its runs stay on Runs.
+  // A ruleset with no screen and no tune is left off Overview and Checks; its runs stay on Records.
   const listed = () => M.rulesets.filter((x) => x.listed);
   function overview() {
     const n = notes(), rs = listed();
@@ -199,6 +143,7 @@
     if (!r.played) return `<div class="track"><span class="none">${esc(r.status || "not played")}</span></div>`;
     if (r.did_nothing) return `<div class="track"><span class="none">did nothing: no decision changed</span></div>`;
     const d = r.diff[o];
+    if (d.cannot) return `<div class="track"><span class="none">${esc(M.knobs.cannot)}</span></div>`;
     if (d.mean == null) return `<div class="track"><span class="none">not recorded</span></div>`;
     const b = O(o).better, se = d.se || 0, c = d.mean * b, u = unit === "se" ? se || 1 : 1;
     const x = (v) => 50 + 50 * Math.max(-1, Math.min(1, v / u / dom));
@@ -212,7 +157,8 @@
     const o = outOf(x), d = M.knobs.domains[x.screen][o], dom = K.unit === "se" ? d.se : d.raw;
     const rows = order(rowsOf(x), o).map((r) => {
       let v = `<div class="val"><small>${r.played ? "did nothing" : esc(r.status || "not played")}</small></div>`;
-      if (r.played && !r.did_nothing) {
+      if (r.played && !r.did_nothing && r.diff[o].cannot) v = `<div class="val"><small>cannot move</small></div>`;
+      else if (r.played && !r.did_nothing) {
         const e = r.diff[o];
         v = `<div class="val">${signed(e.mean, o)} ± ${pm(e.se, o)}<small>${ses(e.ratio)} · ${e.clears ? e.side : "inside the noise"}${o === r.measure ? "" : " · not the screen's rule"}</small></div>`;
       }
@@ -261,7 +207,7 @@
     const bars = L.tries ? L.bars.map((b) => `<div><b style="font-weight:500">${esc(b.name)}</b>${b.note ? `<br><small>${esc(b.note)}</small>` : ""}</div>
       <div class="bar"><span style="width:${(100 * b.seen) / L.tries}%"></span><em style="left:${Math.min(100, (100 * b.luck) / L.tries)}%" title="by luck alone"></em></div>
       <small>seen <b style="color:var(--text)">${esc(b.seen)}</b> · luck ${fx(b.luck, 1)}</small>`).join("") : `<p class="empty">No try yet.</p>`;
-    return `<section class="panel rs t${x.tone % 4}"><h2>${esc(x.name)}</h2><p class="sub">${esc(L.tries)} changes that did something in <code>${esc(x.screen || "no screen")}</code> · measured on ${esc(O(x.measure).label.toLowerCase())}</p>
+    return `<section class="panel rs t${x.tone % 4}"><h2>${esc(x.name)}</h2><p class="sub">${esc(L.tries)} changes that did something in <code>${esc(x.screen || "no screen")}</code>${x.checks.apart ? ` · ${esc(x.checks.apart.n)} ${esc(x.checks.apart.words)}` : ""} · measured on ${esc(O(x.measure).label.toLowerCase())}</p>
       <div class="k" style="margin-top:12px">Seen against luck alone <span style="color:var(--accent)">▏</span>= expected by luck</div><div class="luck">${bars}</div>
       ${a ? `<p class="verdict">${esc(a.text)}</p>` : ""}<div class="rule"></div>
       ${x.checks.flags.map((f) => `<div class="flag">${levelBadge(f.level)}<p><b>${esc(f.title)}.</b> ${esc(f.text)}${f.from === "notes" ? ` <span class="sub">(the lead's notes)</span>` : ""}</p></div>`).join("")}</section>`;
@@ -309,7 +255,8 @@
     const runs = M.runs, n = notes();
     const rows = runs.map((r) => {
       const x = ruleset(r.ruleset);
-      const nm = r.kind === "screen" && r.folder ? `<a href="#screen" data-screen="${esc(r.folder)}"><b>${esc(r.name)}</b></a>` : `<b>${esc(r.name)}</b>`;
+      // A run on the road opens on its board (the Runs tab); a written replay has none.
+      const nm = M.road && M.road.boards && M.road.boards[r.name] ? `<a href="#runs/${encodeURIComponent(r.name)}"><b>${esc(r.name)}</b></a>` : `<b>${esc(r.name)}</b>`;
       return `<tr><td>${nm}<br><span class="sub">${esc(r.kind)}${r.design ? " · " + esc(r.design) : ""}</span></td><td><span class="c${tone(r.ruleset)}">${esc(x ? x.name : r.ruleset)}</span></td>
       <td>${r.season_words.map(esc).join(", ") || "n/a"}<br><span class="sub">${esc(r.forecasters)}</span></td><td class="n">${esc(r.paths)}<br><span class="sub">seed ${esc(r.seed)}</span></td>
       <td class="n">${esc(r.pairs_done)}${r.pairs_left ? " · " + esc(r.pairs_left) + " left" : ""}<br><span class="sub">${esc(r.not_played)} not played</span></td><td class="n">${esc(r.cleared)}</td>
@@ -344,8 +291,6 @@
   // ------------------------------------------------------------------ season, openings, explainer
   // The Season tab is season.js's: a trace played day by day (PR viewer).
   const seasonPage = () => `<p class="lede">${esc(M.viewer.words)}</p><div id="season-view" class="sv"></div>`;
-  // The Screen tab is screen.js's: a screen as it is played (PR live screen).
-  const screenPage = () => `<p class="lede">${esc(M.screen_view.words)}</p><div id="screen-view" class="sv"></div>`;
   function openingsPage() {
     const n = notes(), st = { asked: "word", planned: "ok" };
     const props = n ? n.proposals.map((p) => `<div class="item"><b>${esc(p.title)}</b><span class="badge">${esc(p.state || p.date)}</span><p>${esc(p.text)}</p></div>`).join("") : "";
@@ -356,10 +301,17 @@
   const explainer = () => `<iframe class="exframe" src="/explainer" title="Season Sim Explained" referrerpolicy="no-referrer"></iframe>`;
 
   // ------------------------------------------------------------------ shell
-  const PAGES = { results: ["Results", resultsPage], overview: ["Overview", overview], knobs: ["Knobs", knobs], checks: ["Checks", checksPage], runs: ["Runs", runsPage], season: ["Season", seasonPage], screen: ["Screen", screenPage], openings: ["Openings", openingsPage], explainer: ["Explainer", explainer] };
+  // The Runs tab is runs.js's: the road and one run's board (PR runs view). The table of every
+  // run's records, the capability log and the tunes' tables are the Records tab.
+  const runsTab = () => (window.RunsView ? window.RunsView.page(M) : `<p class="empty">The Runs view did not load.</p>`);
+  const PAGES = { runs: ["Runs", runsTab], overview: ["Overview", overview], knobs: ["Knobs", knobs], checks: ["Checks", checksPage], records: ["Records", runsPage], season: ["Season", seasonPage], openings: ["Openings", openingsPage], explainer: ["Explainer", explainer] };
+  // The Results and Screen tabs became the Runs tab (PR runs view): their old addresses land on
+  // it, the run in play first.
+  const MOVED = { results: "runs", screen: "runs" };
   let stale = null;
-  // The first tab, Results, is the page a bare address opens (PR results tab).
-  const pageKey = () => { const id = (location.hash || "#results").slice(1); return PAGES[id] ? id : "results"; };
+  // The first tab, Runs, is the page a bare address opens (PR runs view); its hash goes on
+  // to the run, the outcome and the test in view (#runs/<run>/<outcome>/<test>).
+  const pageKey = () => { const id = (location.hash || "#runs").slice(1).split("/")[0]; return PAGES[id] ? id : "runs"; };
   function header() {
     const s = M.notes && M.notes.state, g = M.generated;
     // The status text yields to the tabs: cut when the page is narrow, its full text on hover.
@@ -374,15 +326,20 @@
   window.addEventListener("resize", topHeight);
   // keep: a redraw of the same tab after the model changed keeps the reader's scroll.
   function render(keep) {
+    const was = (location.hash || "").slice(1).split("/")[0];
+    if (MOVED[was]) { try { history.replaceState(null, "", "#" + MOVED[was]); } catch (e) { location.hash = "#" + MOVED[was]; } }
     const key = pageKey(), y = window.scrollY;
     document.getElementById("nav").innerHTML = Object.entries(PAGES).map(([k, [t]]) => `<a href="#${k}" class="${k === key ? "on" : ""}">${t}</a>`).join("");
     header();
     TIPS.length = 0; tipEl.hidden = true;
     page.classList.toggle("bleed", key === "explainer");
+    // The Runs tab uses the page's whole width with small margins; every other tab keeps its own.
+    page.classList.toggle("wide", key === "runs");
+    if (document.body && document.body.classList) document.body.classList.toggle("runs", key === "runs");
     topHeight();
     page.innerHTML = PAGES[key][1]();
     if (window.SeasonView) { if (key === "season") window.SeasonView.mount(document.getElementById("season-view"), M); else window.SeasonView.stop(); }
-    if (window.ScreenView) { if (key === "screen") window.ScreenView.mount(document.getElementById("screen-view"), M); else window.ScreenView.stop(); }
+    if (window.RunsView) { if (key === "runs") window.RunsView.mount(document.getElementById("runs-view"), M); else window.RunsView.stop(); }
     if (keep) window.scrollTo(0, y);
   }
   function showTip(el, x, y) {
@@ -397,12 +354,10 @@
     if (b) { K[b.dataset.k] = b.dataset.v; render(); return; }
     const sv = e.target.closest("button[data-sv]");
     if (sv && window.SeasonView) { window.SeasonView.act(sv.dataset.sv, sv.dataset.v); return; }
-    const sc = e.target.closest("button[data-sc]");
-    if (sc && window.ScreenView) { window.ScreenView.act(sc.dataset.sc, sc.dataset.v); return; }
+    const rv = e.target.closest("[data-rv]");
+    if (rv && window.RunsView) { window.RunsView.act(rv.dataset ? rv.dataset.rv : rv.getAttribute("data-rv"), rv.dataset ? rv.dataset.v : rv.getAttribute("data-v")); return; }
     const tr = e.target.closest("a[data-trace]");
     if (tr && window.SeasonView) window.SeasonView.choose(tr.dataset.trace);
-    const sn = e.target.closest("a[data-screen]");
-    if (sn && window.ScreenView) window.ScreenView.choose(sn.dataset.screen);
     const el = e.target.closest("[data-tip]");
     if (el) showTip(el, e.clientX, e.clientY); else tipEl.hidden = true;
   });
@@ -414,13 +369,13 @@
   page.addEventListener("mouseleave", () => { tipEl.hidden = true; });
   page.addEventListener("input", (e) => {
     if (e.target.dataset && e.target.dataset.sv === "scrub" && window.SeasonView) window.SeasonView.act("scrub", e.target.value);
-    if (e.target.dataset && e.target.dataset.sc === "scrub" && window.ScreenView) window.ScreenView.act("scrub", e.target.value);
+    if (e.target.dataset && e.target.dataset.rv === "scrub" && window.RunsView) window.RunsView.act("scrub", e.target.value);
   });
   page.addEventListener("change", (e) => {
     if (e.target.dataset && e.target.dataset.sv === "pick" && window.SeasonView) window.SeasonView.act("pick", e.target.value);
-    if (e.target.dataset && e.target.dataset.sc === "pick" && window.ScreenView) window.ScreenView.act("pick", e.target.value);
   });
   window.addEventListener("hashchange", () => { if (M) render(); });
+  document.addEventListener("keydown", (e) => { if (M && pageKey() === "runs" && window.RunsView && window.RunsView.key(e)) e.preventDefault(); });
   // The model is read again about once a minute while the tab is visible, and the page is drawn
   // again only when the model was built again (the server keeps it until the records change).
   function load() {
@@ -438,8 +393,9 @@
         if (!first && pageKey() === "explainer") { header(); return; }
         // On the Season tab a new model changes the traces' list; the trace plays on.
         if (!first && pageKey() === "season" && window.SeasonView) { header(); window.SeasonView.list(M); return; }
-        // On the Screen tab likewise: the picker's lines change; the screen's own poll moves it.
-        if (!first && pageKey() === "screen" && window.ScreenView) { header(); window.ScreenView.list(M); return; }
+        // On the Runs tab the tab draws itself again in place, keeping the reader's folds,
+        // focus and scrolls.
+        if (!first && pageKey() === "runs" && window.RunsView && window.RunsView.renew) { header(); window.RunsView.renew(M); return; }
         render(!first);
       })
       .catch((e) => {
