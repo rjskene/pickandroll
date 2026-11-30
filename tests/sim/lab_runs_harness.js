@@ -7,8 +7,9 @@
 // after it), what a poll, a step of the playback and a jump did to the test in view, and what a
 // model with no road draws. With "outcomes" and picks (run/key ...): each screen on every
 // outcome through the hash, what the outcome switch did to the hash, and the page with each pick
-// in view. With "live" (the old Screen tab's cases): the poll's period, the story at its start,
-// at its end, played back and at now, and what a poll that fails or finds no screen does.
+// in view. With "show": where a pick puts the page, by a stub's rectangles. With "live" (the
+// old Screen tab's cases): the poll's period, the story at its start, at its end, played back
+// and at now, and what a poll that fails or finds no screen does.
 "use strict";
 const fs = require("fs");
 const [runsJs, modelF, viewsF, mode, ...picks] = process.argv.slice(2);
@@ -167,6 +168,10 @@ async function outcomes(RV, root) {
   note("an unknown outcome", RV.act("outcome", "no-such-outcome"));
   await open(RV, root, `#runs/${encodeURIComponent(screens[0])}/no-such-outcome`);
   note("an unknown outcome in the hash");
+  // A test other than the default in view (the last numbered), then an outcome chosen.
+  const own = testsOf(model.road.boards[screens[0]]).filter((m) => m.test);
+  note("the last test put in view", RV.act("row", own[own.length - 1].key));
+  note("rank chosen with it in view", RV.act("outcome", "rank"));
   for (const pick of picks) {
     const i = pick.indexOf("/"), run = pick.slice(0, i), k = pick.slice(i + 1);
     await open(RV, root, `#runs/${encodeURIComponent(run)}/${model.road.boards[run].played.measure}/${encodeURIComponent(k)}`);
@@ -227,6 +232,47 @@ async function liveView(RV, root) {
   return got;
 }
 
+// Where a pick puts the page (the lead's review of the layout, N1 and T4), as far as a stub
+// reaches: the rectangles of the test panel, Played, the mark of the test in view and the page's
+// header are set a case at a time; each case gives what the act answered, the calls to the
+// panel's scrollIntoView and the window's scrollBy.
+async function show(RV, root) {
+  const run = model.road.walk.find((r) => model.road.boards[r].kind !== "tune");
+  await open(RV, root, `#runs/${encodeURIComponent(run)}`);
+  const own = testsOf(model.road.boards[run]).filter((m) => m.test);
+  const box = (top, bottom) => ({ getBoundingClientRect: () => ({ top, bottom }) });
+  const g = { tp: null, pp: null, mark: null }, calls = { into: 0, by: [] };
+  const base = root.querySelector;
+  root.querySelector = (sel) => (sel === '[id="rv-tp"]' ? g.tp : sel === ".rv-played" ? g.pp : base(sel));
+  get("rv-pbody").querySelector = (sel) => (sel === '.on[data-rv="row"]' ? g.mark : null);
+  global.document.querySelector = (sel) => (sel === ".top" ? box(0, 60) : null);
+  global.window.innerHeight = 900;
+  global.window.scrollBy = (_x, y) => calls.by.push(y);
+  const got = {};
+  const side = { tp: [100, 500], pp: [100, 1400] }, stack = { tp: [1500, 1900], pp: [100, 1400] };
+  const at = (name, lay, mark, f) => {
+    g.tp = Object.assign(box(...lay.tp), { scrollIntoView() { calls.into += 1; } });
+    g.pp = box(...lay.pp);
+    g.mark = mark ? box(...mark) : null;
+    calls.into = 0; calls.by = [];
+    const did = f();
+    got[name] = { did, into: calls.into, by: calls.by.slice(), pick: RV.state().pick };
+  };
+  const first = () => RV.act("row", own[0].key);
+  at("side: a click", side, [950, 970], () => RV.act("row", own[1].key));
+  first();
+  at("side: down, the mark below the window", side, [950, 970], () => RV.key({ key: "ArrowDown", target: { tagName: "BODY" } }));
+  at("side: the button before, the mark under the header", side, [30, 50], () => RV.act("test", -1));
+  at("side: down, the mark in sight", side, [400, 420], () => RV.key({ key: "ArrowDown", target: { tagName: "BODY" } }));
+  at("side: down, the mark above the window", side, [-200, -180], () => RV.key({ key: "ArrowDown", target: { tagName: "BODY" } }));
+  first();
+  at("side: up at the first test", side, [950, 970], () => RV.key({ key: "ArrowUp", target: { tagName: "BODY" } }));
+  at("stacked: a click", stack, [950, 970], () => RV.act("row", own[1].key));
+  at("stacked: down, the mark below the window", stack, [950, 970], () => RV.key({ key: "ArrowDown", target: { tagName: "BODY" } }));
+  at("stacked: the button after", stack, [-200, -180], () => RV.act("test", 1));
+  return got;
+}
+
 // A model with no road, and a road with no run: the tab says so and keys do nothing.
 async function noRoad(RV, root) {
   const said = {};
@@ -260,6 +306,7 @@ async function noRoad(RV, root) {
     out.jump.back = RV.state().pick;
   }
   else if (mode === "live") out.live = await liveView(RV, root);
+  else if (mode === "show") out.show = await show(RV, root);
   else await pages(RV, root);
   RV.stop();
   console.log(JSON.stringify(out));

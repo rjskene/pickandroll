@@ -1046,6 +1046,13 @@ def test_the_outcome_switch_its_hash_and_a_test_s_statistics_card(tmp_path):
     assert st["an unknown outcome"]["hash"] == st["the measure chosen"]["hash"]
     u = st["an unknown outcome in the hash"]
     assert (u["run"], u["outcome"], u["pick"]) == ("s-fresh", "matchup_wins", "up-a")
+    # A test other than the default in view: an outcome chosen keeps it, in the state and the
+    # address (the lead's review of the layout, T5).
+    last = st["the last test put in view"]
+    assert last["did"] is True and last["pick"] not in (None, "up-a")
+    kept = st["rank chosen with it in view"]
+    assert (kept["did"], kept["outcome"], kept["pick"]) == (True, "rank", last["pick"])
+    assert kept["hash"] == f"#runs/s-fresh/rank/{quote(last['pick'])}"
     # The census on the board's head: the multiplication, one season, so far while in play.
     sit, fresh = unescape(O["pages"]["s-sit/title"]), unescape(O["pages"]["s-fresh/title"])
     (census,) = re.findall(r'<div class="rv-census">.*?</div></div>', sit, flags=re.DOTALL)
@@ -1114,6 +1121,10 @@ def test_read_draws_today_the_largest_changes_and_the_rule(tmp_path):
     (today,) = re.findall(r'<div class="rv-g rv-g5">.*?</table></div>', page, re.DOTALL)
     assert "<tr><td>Final rank<small>lower is better</small></td><td><b>5.00</b></td>" in today
     assert "<td>± 0.30</td>" in today and today.count("<tr>") == len(md.OUTCOMES)
+    # A share's row: its value a percentage, its SE in points (the lead's review, T8).
+    for spec in (x for x in md.OUTCOMES.values() if x["share"]):
+        row_ = rf"<tr><td>{re.escape(spec['label'])}</td><td><b>\d+\.\d%</b></td><td>± \d+\.\d pts</td></tr>"
+        assert re.search(row_, today), (spec["label"], today)
     # The census holds the tests written and their seasons (Read's old line, said once).
     assert "<b>9</b> <small>tests played</small>" in page
     assert "<b>144</b> <small>seasons played</small>" in page
@@ -1204,6 +1215,9 @@ def test_every_board_kind_and_state_shows_its_strip_and_the_test_in_view_with_no
         (n,) = [x["test"] for x in every if x and x["key"] == pick]
         assert f"Test {n} of {P['tests']}: " in panel_of(page), run
         assert f'data-v="{pick}"' in page and 'data-rv="test"' in panel_of(page), run
+        # Its head names Played, never a side: stacked, the chart is above the panel (N2).
+        (thead,) = re.findall(r'<div class="rv-thead"><span class="k">([^<]*)</span>', page)
+        assert "Played" in thead and not re.search(r"\b(left|right|above|below)\b", thead), run
     # The default passes over a test with no number: "did nothing" stays, the first played
     # wins; with nothing played, the first test, its state in words and no number.
     assert out["state"]["k-fresh"]["pick"] == "daily_cap-plus"
@@ -1269,6 +1283,100 @@ def test_the_census_holds_one_row_and_the_test_in_view_stays_in_sight(tmp_path):
     assert "var(--rv-top" in rule  # under the page's header, which runs.js measures
     (narrow,) = re.findall(r"@media \(max-width: 1100px\) \{(.*?)\n\}", css, flags=re.DOTALL)
     assert "position: static" in css_rule(narrow, ".rv-main.rv-stick > .rv-tpanel")
+
+
+def reading_order(b: dict) -> list[dict]:
+    """A screen's tests in reading order, as runs.js reads them: a situation screen's lines, each
+    its "all situations" cell then its situations; a fresh screen's groups then live's update."""
+    P = b["played"]
+    if b["kind"] == "situation":
+        cells = [[ln.get("static")] + [ln["cells"].get(f"{c['axis']}.{c['situation']}")
+                                        for c in P["columns"]] for ln in P["lines"]]  # fmt: skip
+        return [m for line in cells for m in line if m]
+    return [x for g in P.get("groups") or [] for x in g["marks"]] + (
+        [P["engine"]] if P.get("engine") else []
+    )
+
+
+#: A row or a cell of Played that puts its test in view: its tag, its classes and its key.
+PICKABLE = re.compile(r'<(td|g) class="((?:rv-gc|rv-row)[^"]*)" data-rv="row" data-v="([^"]+)"')
+#: The panel's buttons: before or after, switched off or not, and their words.
+BUTTON = re.compile(
+    r'data-rv="test" data-v="(-1|1)"( disabled)? aria-label="[^"]+">([^<]+)</button>'
+)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_test_in_view_is_the_one_mark_and_its_buttons_stop_at_either_end(tmp_path):
+    """The lead's review of the layout, T1 to T3. With any test put in view by its address, on
+    a situation screen's grid and on a fresh screen's chart, exactly one row or cell carries the
+    mark, the test in view's (so a pick moves it). The panel's before-button is off at the first
+    numbered test and says so, the after-button at the last; between, each names its test."""
+    m = json.loads(json.dumps(kinds(), default=str))
+    out = drive(tmp_path, m, {})
+    assert out["problems"] == []
+    seen = {"situation": 0, "screen": 0}
+    for run, b in m["road"]["boards"].items():
+        if b["kind"] == "tune":
+            continue
+        order = reading_order(b)
+        for i, t in enumerate(order):
+            page = unescape(out["tests"][f"{run}/{t['key']}"])
+            marked = [(tag, k) for tag, cls, k in PICKABLE.findall(page) if "on" in cls.split()]
+            assert marked == [("td" if b["kind"] == "situation" else "g", t["key"])], (
+                run,
+                t["key"],
+            )
+            seen[b["kind"]] += 1
+            prev = next((x for x in reversed(order[:i]) if x.get("test")), None)
+            after = next((x for x in order[i + 1 :] if x.get("test")), None)
+            buttons = {
+                v: (bool(off), words.strip()) for v, off, words in BUTTON.findall(panel_of(page))
+            }
+            assert buttons["-1"] == (
+                (False, f"◀ Test {prev['test']}") if prev else (True, "◀ first")
+            )
+            assert buttons["1"] == (
+                (False, f"Test {after['test']} ▶") if after else (True, "last ▶")
+            )
+    assert seen["situation"] >= 6 and seen["screen"] >= 4
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_key_or_a_button_brings_the_test_in_view_into_the_window_a_click_only_when_stacked(
+    tmp_path,
+):
+    """The lead's review of the layout, N1 and T4, as far as a stub's rectangles reach (the
+    window 900 high, the page's header 60). Side by side: a click scrolls nothing; a key or the
+    panel's button that moves the test in view to a mark below the window, under the header or
+    above it scrolls the window by the nearest edge, and a mark in sight stays put. Stacked: a
+    click brings the panel into view once; a key or a button leaves the page where it is (the
+    reader is on the panel)."""
+    _, out = harness(tmp_path, "show")
+    assert out["problems"] == []
+    S = out["show"]
+    want = {
+        "side: a click": (True, 0, []),
+        "side: down, the mark below the window": (True, 0, [970 - 900 + 8]),
+        "side: the button before, the mark under the header": (True, 0, [30 - 60 - 8]),
+        "side: down, the mark in sight": (True, 0, []),
+        "side: down, the mark above the window": (True, 0, [-200 - 60 - 8]),
+        "side: up at the first test": (False, 0, []),
+        "stacked: a click": (True, 1, []),
+        "stacked: down, the mark below the window": (True, 0, []),
+        "stacked: the button after": (True, 0, []),
+    }
+    assert {k: (v["did"], v["into"], v["by"]) for k, v in S.items()} == want
+
+
+def test_the_runs_tab_takes_the_whole_width_and_stacks_its_panels_on_a_narrow_page():
+    """The lead's review of the layout, T6 and T7: the Runs tab's page is not capped (app.js
+    gives it ``wide``), and at 1100 px and below Played and the test in view stack in one column."""
+    css = re.sub(r"/\*.*?\*/", "", (STATIC / "app.css").read_text(), flags=re.DOTALL)
+    assert "max-width: none" in css_rule(css, "main.wide")
+    (narrow,) = re.findall(r"@media \(max-width: 1100px\) \{(.*?)\n\}", css, flags=re.DOTALL)
+    assert "grid-template-columns: minmax(0, 1fr)" in css_rule(narrow, ".rv-main, .rv-tstep")
+    assert "grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr)" in css_rule(css, ".rv-main")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

@@ -3686,7 +3686,10 @@ the test in view, the focus and the scrolls.
   view to the one before or after it in reading order (a fresh screen's chart top to bottom, a
   situation screen's grid a line at a time); the panel's two buttons do the same, and a click on
   a row or a cell puts its test in view (on a narrow page, where the panels stack, it also
-  brings the panel into view). Every point has an address, `#runs/<run>/<outcome>/<test>` (a
+  brings the panel into view). Side by side, a key or a button that moves the test in view to a
+  row or cell out of the window scrolls it in by the nearest edge, below the page's header; one
+  in sight, or one clicked, stays put. Stacked, a key or a button leaves the page where it is,
+  since the reader is on the panel. Every point has an address, `#runs/<run>/<outcome>/<test>` (a
   tune's is `#runs/<run>`). A key with Alt, Ctrl, Cmd or Shift held, a key in a field and a
   step past either end are left to the browser. A hash that names no run keeps the run in
   view; with none in view, or for a run not on the road, the tab opens on the run in play, else

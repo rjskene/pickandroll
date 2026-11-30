@@ -514,7 +514,7 @@
   function testHtml(b) {
     if (b.kind === "tune") return tuneSide(b);
     const P = b.played, m0 = picked(S.pick);
-    const head = (nav) => `<div class="rv-thead"><span class="k">The test in view · pick any test on the left</span>${nav}</div>`;
+    const head = (nav) => `<div class="rv-thead"><span class="k">The test in view · pick any test in Played</span>${nav}</div>`;
     if (!m0) return head("") + `<p class="empty">No test is listed yet.</p>`;
     const m = Object.assign({}, atT(m0)), live = view(), playing = !!live && ipKey(live) === m.key;
     if (playing) Object.assign(m, { state: "in play", mean: null });
@@ -759,6 +759,21 @@
     const a = tp.getBoundingClientRect(), b = pp.getBoundingClientRect();
     if (a.top >= b.bottom - 1) tp.scrollIntoView({ block: "start", behavior: "smooth" });
   }
+  // Side by side, a key or the panel's button that moves the test in view to a row or cell out
+  // of the window brings it in by the nearest edge (below the page's header); one in sight stays
+  // put, and so does a click's. Stacked, the reader is on the panel: the page holds still.
+  function showMark() {
+    const q = (sel) => (S.el && typeof S.el.querySelector === "function" ? S.el.querySelector(sel) : null);
+    const tp = q('[id="rv-tp"]'), pp = q(".rv-played"), pb = q('[id="rv-pbody"]');
+    const mk = pb && typeof pb.querySelector === "function" ? pb.querySelector('.on[data-rv="row"]') : null;
+    if (!tp || !pp || !mk || typeof mk.getBoundingClientRect !== "function" || typeof window.scrollBy !== "function") return;
+    if (tp.getBoundingClientRect().top >= pp.getBoundingClientRect().bottom - 1) return;
+    const hd = typeof document.querySelector === "function" ? document.querySelector(".top") : null;
+    const top = hd && typeof hd.getBoundingClientRect === "function" ? Math.max(0, hd.getBoundingClientRect().bottom) : 0;
+    const r = mk.getBoundingClientRect(), H = window.innerHeight || 0;
+    if (r.top < top) window.scrollBy(0, r.top - top - 8);
+    else if (H && r.bottom > H) window.scrollBy(0, r.bottom - H + 8);
+  }
   function pickTest(key) {
     if (!picked(key)) return false;
     S.pick = key;
@@ -771,7 +786,7 @@
     if (what === "step") { const w = R().walk, i = w.indexOf(S.run) + Number(v); if (i >= 0 && i < w.length && i !== w.indexOf(S.run)) { go(w[i]); return true; } return false; }
     if (what === "outcome") { const b = board(); if (b && (R().outcomes || []).includes(v)) { S.outcome = v === b.played.measure ? null : v; writeHash(); draw(); return true; } return false; }
     if (what === "row") { const did = pickTest(v); if (did) showTest(); return did; }
-    if (what === "test") { const b = board(); if (!b || b.kind === "tune") return false; const nb = neighbours(b), m = Number(v) < 0 ? nb.prev : nb.next; return m ? pickTest(m.key) : false; }
+    if (what === "test") { const b = board(); if (!b || b.kind === "tune") return false; const nb = neighbours(b), m = Number(v) < 0 ? nb.prev : nb.next; const did = m ? pickTest(m.key) : false; if (did) showMark(); return did; }
     if (what === "play") { play(!S.playing); return true; }
     if (what === "now") { follow(); return true; }
     if (what === "speed") { const k = Number(v); if (SPEEDS.includes(k)) { S.speed = k; draw(); return true; } return false; }
