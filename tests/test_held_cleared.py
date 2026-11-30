@@ -7,12 +7,13 @@ the claim. Nothing here opens a page.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from pickandroll.api import season_autopilot as ap
 from pickandroll.api import season_moves
+from pickandroll.api.seasons import nba_today
 from pickandroll.season import autopilot as qa
 from tests.test_moves_queue import queued
 from tests.test_season import LEAGUE, NOW, season_client, strategy_league
@@ -258,3 +259,137 @@ def test_a_claim_the_real_build_cannot_judge_says_so_and_is_no_cancel(client):
     [e] = json.loads((folder / "2026-10-20.json").read_text())["entries"]
     assert (e["rejudge"]["verdict"], e["rejudge"]["reason"]) == (None, qa.NOT_JUDGED)
     assert ap.cancel_digest_lines(client.data_dir, NOW.date()) == []
+
+
+# --------------------------------------------------------------------------- the pass's own comeback (#508)
+def comeback(at: str, player: int, outcome: str = "set", **run) -> dict:
+    """A lineup run as the log keeps it: one ``return`` step of ``player`` off IL."""
+    step = {"player": player, "from_slot": "IL", "to_slot": "BN", "kind": "return"}
+    return {
+        "at": at,
+        "day": "2026-11-30",
+        "mode": "live",
+        "trigger": "routine_moves",
+        "outcome": outcome,
+        "steps": [{**step, "outcome": outcome}],
+        **run,
+    }
+
+
+def test_a_return_saved_after_the_read_is_no_longer_held():
+    read = datetime(2026, 11, 30, 15, 15, 44, tzinfo=UTC)
+    after, before = "2026-11-30T15:19:24+00:00", "2026-11-30T15:10:00+00:00"
+    assert qa.returned_since([comeback(after, 6038)], read) == {6038}
+    # IL+ too; a time with no zone is UTC, on the run and on the read.
+    plus = comeback("2026-11-30T15:19:24", 6038)
+    plus["steps"][0]["from_slot"] = "IL+"
+    assert qa.returned_since([plus], read.replace(tzinfo=None)) == {6038}
+    # Not a comeback that landed: a failed or skipped step, a dry run, a run before the read or
+    # with no time, a step the diff shows off its target, a swap, a return from the bench.
+    assert qa.returned_since([comeback(after, 6038, "failed")], read) == set()
+    assert qa.returned_since([comeback(after, 6038, "skipped")], read) == set()
+    assert qa.returned_since([comeback(after, 6038, mode="dry_run")], read) == set()
+    assert qa.returned_since([comeback(before, 6038)], read) == set()
+    assert qa.returned_since([comeback("", 6038)], read) == set()
+    assert qa.returned_since([comeback(after, 6038, diff={"6038": "IL"})], read) == set()
+    swap = comeback(after, 6038)
+    swap["steps"][0]["kind"] = "swap"
+    assert qa.returned_since([swap], read) == set()
+    bench = comeback(after, 6038)
+    bench["steps"][0]["from_slot"] = "BN"
+    assert qa.returned_since([bench], read) == set()
+    # No read: nothing to be newer than.
+    assert qa.returned_since([comeback(after, 6038)], None) == set()
+
+
+def roster_read_at(client) -> datetime:
+    path = client.data_dir / "leagues" / LEAGUE / "season" / "state.json"
+    return datetime.fromisoformat(json.loads(path.read_text())["parts"]["roster/4"]["fetched_at"])
+
+
+def log(client, run: dict) -> None:
+    today = nba_today(client.app.state.seasons.clock())
+    ap.append_run(client.data_dir, LEAGUE, {**run, "day": today.isoformat()}, today)
+
+
+def test_the_due_route_drops_a_held_player_the_same_pass_moved_back(client):
+    """224319 on 2026-11-30: the roster read has the player on IL with status Q, the moves pass's
+    comeback moves them IL -> BN a few minutes later and saves, and the due step the add pages ask
+    next answers no ``held_cleared``: the claims go in (#508)."""
+    queued(client)
+    now = NOW + timedelta(hours=1)
+    client.app.state.seasons.clock = lambda: now
+    held = 6406
+    hold(client, held, "Q")
+    [x] = client.get(DUE).json()["held_cleared"]
+    assert x["player"] == held
+    read = roster_read_at(client)
+    assert read < now
+    # The pass's comeback saved after the read: the player is back on the bench.
+    log(client, comeback((read + timedelta(minutes=4)).isoformat(), held))
+    assert client.get(DUE).json()["held_cleared"] == []
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["failed", "skipped", "dry_run", "before_the_read", "off_target", "another_player"],
+)
+def test_a_comeback_that_failed_stayed_or_never_ran_keeps_the_held_player(client, case):
+    queued(client)
+    now = NOW + timedelta(hours=1)
+    client.app.state.seasons.clock = lambda: now
+    held = 6406
+    hold(client, held, "Q")
+    at = (roster_read_at(client) + timedelta(minutes=4)).isoformat()
+    run = {
+        "failed": comeback(at, held, "failed"),
+        "skipped": comeback(at, held, "skipped"),
+        "dry_run": comeback(at, held, mode="dry_run"),
+        "before_the_read": comeback(
+            (roster_read_at(client) - timedelta(minutes=4)).isoformat(), held
+        ),
+        "off_target": comeback(at, held, diff={str(held): "IL"}),
+        "another_player": comeback(at, 1),
+    }[case]
+    log(client, run)
+    [x] = client.get(DUE).json()["held_cleared"]
+    assert (x["player"], x["slot"], x["status"]) == (held, "IL", "Q")
+
+
+def test_a_comeback_never_run_or_logged_another_day_keeps_the_held_player(client):
+    queued(client)
+    now = NOW + timedelta(hours=1)
+    client.app.state.seasons.clock = lambda: now
+    held = 6406
+    hold(client, held, "Q")
+    assert [x["player"] for x in client.get(DUE).json()["held_cleared"]] == [held]
+    # Yesterday's log says nothing about today's read.
+    yesterday = nba_today(now) - timedelta(days=1)
+    ap.append_run(
+        client.data_dir,
+        LEAGUE,
+        {**comeback(now.isoformat(), held), "day": yesterday.isoformat()},
+        yesterday,
+    )
+    assert [x["player"] for x in client.get(DUE).json()["held_cleared"]] == [held]
+
+
+def test_a_read_newer_than_the_comeback_wins(client):
+    """A team-page read after the save is the truth: if it still shows the player on IL, they are held."""
+    queued(client)
+    now = NOW + timedelta(hours=1)
+    client.app.state.seasons.clock = lambda: now
+    held = 6406
+    hold(client, held, "Q")
+    read = roster_read_at(client)
+    log(client, comeback((read + timedelta(minutes=4)).isoformat(), held))
+    assert client.get(DUE).json()["held_cleared"] == []
+    path = client.data_dir / "leagues" / LEAGUE / "season" / "state.json"
+    roster = json.loads(path.read_text())["parts"]["roster/4"]["data"]
+    fresh = (read + timedelta(minutes=8)).isoformat()
+    r = client.post(
+        f"/seasons/{LEAGUE}/snapshot",
+        json={"parts": [{"key": "roster/4", "fetched_at": fresh, "data": roster}]},
+    )
+    assert r.status_code == 200 and r.json()["accepted"] == ["roster/4"]
+    assert [x["player"] for x in client.get(DUE).json()["held_cleared"]] == [held]

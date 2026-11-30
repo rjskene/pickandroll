@@ -1967,16 +1967,28 @@ class SeasonService:
     def _held_cleared(self, league: str, base: Any) -> list[dict[str, Any]]:
         """My players on IL or IL+ in this league whose newest status in any league no longer
         fits the slot (``qa.held_cleared``): Yahoo refuses every claim while one sits there. The
-        leagues' states are read only when someone is on IL or IL+ here."""
+        leagues' states are read only when someone is on IL or IL+ here. A player today's live
+        lineup log moved off IL or IL+ after the roster read is not held (#508): the comeback page
+        posts its read before it saves, so the stored roster is from before the pass's own
+        comeback."""
         if base.my_team_id is None:
             return []
         try:
-            spots = Season.from_parts(base, load_parts(self.data_dir, league)).rosters[
-                base.my_team_id
-            ]
+            parts = load_parts(self.data_dir, league)
+            spots = Season.from_parts(base, parts).rosters[base.my_team_id]
         except Exception:  # noqa: BLE001 - no roster read: nothing to say
             return []
-        return self._cleared_of(spots)
+        read = parts.get(roster_key(base.my_team_id))
+        try:
+            runs = (
+                season_autopilot.read_log(self.data_dir, league, nba_today(self.clock())) or {}
+            ).get(season_autopilot.LINEUP) or []
+        except season_autopilot.LogError:
+            runs = []
+        back = qa.returned_since(
+            [r for r in runs if isinstance(r, Mapping)], read.fetched_at if read else None
+        )
+        return [c for c in self._cleared_of(spots) if c["player"] not in back]
 
     def _cleared_of(self, spots: Iterable[Any]) -> list[dict[str, Any]]:
         """:meth:`_held_cleared` on a roster already read: its spots."""

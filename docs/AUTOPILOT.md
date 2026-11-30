@@ -659,6 +659,13 @@ page, from PR 2:
       - Since #403 a cleared player takes an open active spot before anyone is dropped. A
         comeback needs a drop only on a full roster (#318), so a roster with room shows a return,
         not a chain.
+    - **The comeback counts at once (#508).** The comeback page posts its read before it saves,
+      so the stored `roster/<team>` still holds the player on IL after the save. The due route
+      therefore leaves out of `held_cleared` a player that today's lineup log moved off IL or
+      IL+ after that read: a live run whose `return` step is `set`, with the player not in its
+      `diff`. A team-page read newer than the run wins. On 2026-11-30 in 224319 the comeback
+      moved 6038 IL → BN at 09:19:24 CT. The due answer at 09:19:47, from the 09:15:44 read,
+      still named them, and both add pages skipped two claims Yahoo would have taken.
   - **A placed claim judged again when a held player clears (#345, PR 1).** A claim keeps its place
     until Yahoo settles it, and his comeback then dropped the least valuable active player (by
     per-game value until #360 PR 3, below), the claim's add included (31153, 2026-11-09: a $2 claim won at 04:17 and its add dropped by the

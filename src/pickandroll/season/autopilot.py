@@ -983,6 +983,39 @@ def held_cleared(
     return out
 
 
+def returned_since(runs: Iterable[Mapping[str, Any]], read_at: datetime | None) -> set[int]:
+    """The players a live lineup run of ``runs`` (the day's log) moved off IL or IL+ after the
+    roster read at ``read_at``: a ``return`` step whose outcome is ``set`` and whose player the
+    run's ``diff`` does not show off target. The comeback page posts its read before it
+    saves, so the stored roster still holds the player there until the next read; the claims of
+    the same pass must not wait on them (#508). A read newer than the run wins; none, or a run with no
+    time, says nothing."""
+    if read_at is None:
+        return set()
+    read_at = read_at if read_at.tzinfo else read_at.replace(tzinfo=UTC)
+    out: set[int] = set()
+    for run in runs:
+        if run.get("mode") != "live":
+            continue
+        try:
+            at = datetime.fromisoformat(str(run.get("at")))
+        except ValueError:
+            continue
+        if (at if at.tzinfo else at.replace(tzinfo=UTC)) <= read_at:
+            continue
+        diff = run.get("diff") if isinstance(run.get("diff"), Mapping) else {}
+        for s in run.get("steps") or ():
+            if (
+                isinstance(s, Mapping)
+                and s.get("kind") == "return"
+                and s.get("outcome") == "set"
+                and s.get("from_slot") in CLEARED_SLOTS
+                and str(s.get("player")) not in diff
+            ):
+                out.add(int(s["player"]))
+    return out
+
+
 # --------------------------------------------------------------------------- a claim re-judged (#345)
 #: A placed claim's verdict once a held player cleared: it still pays, or it is cancelled.
 KEEP = "keep"
