@@ -22,7 +22,8 @@ The season simulator's three sessions run on the droplet as unix user `pnrsim`, 
 |---|---|---|
 | **fantasyMASTER** | analysis, plans, metrics, spot checks, reviews and merges PRs, answers design questions; sends pnrsimLEAD updates on #172 (a merge that changes what the simulator calls, a ruling about the simulator, a change on the droplet) | implement; review, merge or direct the simulator's PRs |
 | **fantasyEMISSARY** | implements, tests, hill-climbs `docs/YAHOO_SYNC.md`; owns #8, #9, #10; directs the drone | merge its own PRs |
-| **fantasyMOCK** (the drone) | runs Yahoo mock drafts from the user's Chrome on instruction from the emissary or the master; posts the scorecard of every mock on #11 | change code |
+| **fantasyEXPLAIN** | keeps the in-app explainer (`web/src/explain/`) true to `main`: after each main-moved note, checks whether the merge changes what the explainer describes and, if it does, opens an explainer-only PR | merge its own PRs; touch files outside `web/src/explain/` and its tests |
+| **fantasyMOCK** (the drone, archived 2026-12-01) | ran Yahoo mock drafts from the user's Chrome on instruction from the emissary or the master; posted the scorecard of every mock on #11 | change code |
 
 On the droplet, as `pnrsim` (SEASON SIM, tracker #172; interactive sessions in tmux with Remote Control on):
 
@@ -154,5 +155,11 @@ only the frozen fit and the ESPN game logs.
   main. Before opening any PR a session fetches and merges `origin/main` itself, and the PR body names the main it
   was tested against. A merge of one session's PR that touches a file another session builds on is called out in
   the note by name, with what changed.
+- Keeping the explainer current (user, 2026-12-01): the master sends every main-moved note to fantasyEXPLAIN
+  too. fantasyEXPLAIN reads the merged diff and the docs it touched, and decides whether the in-app explainer
+  (draft, moves, daily tracks, figures, formulas, glossary) now says something untrue or misses a new step.
+  If it does, it updates `web/src/explain/` in its own worktree and opens one explainer-only PR; several merges
+  may share one PR. If not, it answers "no explainer change" in one line. The master reviews and merges as usual.
+  Facts come from `docs/` and `src/` only; the cards stay two-level bullets under the text rule.
 - A change to #8 passes the Tier 1 replay (`docs/YAHOO_SYNC.md` §5) before review. A change to the room side
   (#9) ships with a Tier 2 scorecard from a live mock. The scorecard goes on #11 as a comment.
