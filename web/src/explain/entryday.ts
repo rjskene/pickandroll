@@ -108,7 +108,7 @@ export function entryGates(t: number, strike: Strike): Gate[] {
       ? g("off", "a pass opens the add page: not for a struck entry")
       : t < T.pass
         ? g(t < T.exec ? "off" : "no", "a pass opens the add page: the next is 09:15")
-        : g("ok", "the 09:15 pass opened the page: available · drop on the roster · under the cap · not struck · one live run a league"),
+        : g("ok", "the 09:15 pass read my team page fresh, then the add page: available · drop on the roster · under the cap · not struck"),
     dead
       ? g("off", "claimed")
       : t < T.pass
@@ -119,7 +119,7 @@ export function entryGates(t: number, strike: Strike): Gate[] {
     dead
       ? g("off", "Yahoo's run and the daily's read")
       : t < T.run
-        ? g("off", "Yahoo's run at 04:00 decides it; the 05:00 daily reads won or lost from the transactions")
+        ? g("off", "Yahoo's run at 04:00 decides it; the 05:00 daily reads won or lost, or lapsed when nothing settles it past its clear day")
         : t < T.read
           ? g("ok", "Yahoo's run at 04:00: the claim cleared; the paired drop takes effect now")
           : g("ok", "the 05:00 daily read the transaction: won; the adds left this week count it"),

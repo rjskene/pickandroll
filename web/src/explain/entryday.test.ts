@@ -59,7 +59,7 @@ test("the clock reads the next day past midnight", () => {
 });
 
 test("wrap keeps every line under the limit and loses no word", () => {
-  const text = "the 09:15 pass opened the page: available · drop on the roster · under the cap · not struck · one live run a league";
+  const text = "the 09:15 pass read my team page fresh, then the add page: available · drop on the roster · under the cap · not struck";
   const lines = wrap(text, 64);
   assert.ok(lines.length >= 2);
   for (const l of lines) assert.ok(l.length <= 64, l);

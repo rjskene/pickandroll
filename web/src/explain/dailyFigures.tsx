@@ -1,6 +1,6 @@
 // The daily track's figures (#286): the sign-in check, the daily chain, the host and its
 // watchdog, one queue entry's day under its own clock, the executor modes with the live guard,
-// the late pass, the evening build and the evening pass with its hard stop. The day line itself
+// the late pass, the pre-tip pass, the evening build and the evening pass with its hard stop. The day line itself
 // (step 1) is figures.tsx's DayLine on dayline.ts.
 import { useState } from "react";
 import { ENTRY_EVENTS, ENTRY_MAX, ENTRY_MIN, ENTRY_NODES, ENTRY_SECONDS, STRIKES, T, entryGates, entryHhmm, entryState, wrap } from "./entryday";
@@ -11,26 +11,29 @@ import { useClock } from "./useClock";
 /** Both sites' signed-in state, read the honest way; either out is an alert. */
 export function SigninCheck() {
   return (
-    <svg viewBox="0 0 420 150" role="img" aria-label="The sign-in check: both sites signed in, or an alert">
+    <svg viewBox="0 0 420 172" role="img" aria-label="The sign-in check: both sites signed in, or an alert">
       <Arrow id="ex-ah-signin" bad />
       <rect className="win g" x="12" y="24" width="190" height="44" rx="22" />
       <text className="lbl" x="107" y="46" textAnchor="middle">
         Yahoo · signed in
       </text>
       <text className="sm" x="107" y="61" textAnchor="middle">
-        the My Team page, not a toolbar link
+        the league page's My Team link
       </text>
       <rect className="win g" x="218" y="24" width="190" height="44" rx="22" />
       <text className="lbl" x="313" y="46" textAnchor="middle">
         projections · signed in
       </text>
       <text className="sm" x="313" y="61" textAnchor="middle">
-        the export link is present
+        the front page's Logout link
       </text>
       <path className="arrow bad" d="M210 80v26" markerEnd="url(#ex-ah-signin)" />
       <rect className="stop" x="40" y="108" width="340" height="30" rx="6" />
       <text className="t bad" x="210" y="127" textAnchor="middle">
-        either out → an alert naming the one command the user runs
+        signed out → an alert naming the one command the user runs
+      </text>
+      <text className="sm" x="210" y="160" textAnchor="middle">
+        a page that did not load: three tries, 15 s and 45 s apart, then "not a sign-out"
       </text>
     </svg>
   );
@@ -42,8 +45,8 @@ const CHAIN: [string, string][] = [
   ["refresh", "paced + retry"],
   ["solve", "decision log"],
   ["Start Active", "where due"],
-  ["lineups", "today, tomorrow"],
-  ["queue", "from the sets"],
+  ["lineups", "comebacks drop first"],
+  ["queue", "after any re-solve"],
   ["digest", "to the tracker"],
 ];
 
@@ -78,7 +81,7 @@ export function DailyFlow() {
       })}
       <path className="arrow" d={`M${x4} ${20 + h}v${120 - 20 - h}`} markerEnd="url(#ex-ah-daily)" />
       <text className="sm" x="10" y="186">
-        each step one line in today's marker; a failed step posts an alert
+        each step a line in the run's log, eight in the marker; a failed step alerts
       </text>
       <text className="sm" x="10" y="200">
         a routine outside its window refuses to run
@@ -121,7 +124,7 @@ export function HostWatchdog() {
         data folder
       </text>
       <text className="sm" x="80" y="135" textAnchor="middle">
-        copy stamp fresh ✓
+        copy under 72 h ✓
       </text>
       <rect className="win a" x="150" y="100" width="120" height="44" rx="7" />
       <text className="lbl" x="210" y="119" textAnchor="middle">
@@ -330,10 +333,10 @@ export function ExecutorModes() {
         the page check: available · drop on the roster · under the cap · not struck
       </text>
       <text className="sm" x="20" y="190">
-        a page that does not match is logged and skipped, never forced · one live run
+        a page that does not match is logged and skipped, never forced · each entry's
       </text>
       <text className="sm" x="20" y="202">
-        per league per pass
+        submit clicked once · my team page read fresh first, comebacks before claims
       </text>
       <text className="sm" x="20" y="216">
         the private league is always off and refuses the switch
@@ -343,8 +346,8 @@ export function ExecutorModes() {
 }
 
 const LATE: [string, string][] = [
-  ["lineups", "today's news"],
-  ["moves", "still due"],
+  ["lineups", "or the pre-tip's"],
+  ["moves", "fresh read first"],
   ["IL", "stash or return"],
   ["Start Active", "after a change"],
 ];
@@ -381,7 +384,7 @@ export function LatePass() {
         window to 20:30; lineups before the first tip-off, on the baseline Start Active
       </text>
       <text className="sm" x="20" y="154">
-        Players set
+        Players set; every league opened is solved again
       </text>
     </svg>
   );
@@ -397,7 +400,7 @@ const BUILD: [string, boolean][] = [
 /** The evening build: the morning's chain again, shorter, the queue rebuilt. */
 export function EveningBuild() {
   return (
-    <svg viewBox="0 0 420 154" role="img" aria-label="The evening build">
+    <svg viewBox="0 0 420 166" role="img" aria-label="The evening build">
       <Arrow id="ex-ah-build" />
       {BUILD.map(([name, hot], i) => {
         const x = 20 + i * 100;
@@ -423,6 +426,9 @@ export function EveningBuild() {
       <text className="sm" x="20" y="132">
         parked as superseded
       </text>
+      <text className="ac sm" x="20" y="152">
+        each placed claim judged again: a cancel verdict goes to the 22:40 pass
+      </text>
     </svg>
   );
 }
@@ -430,7 +436,7 @@ export function EveningBuild() {
 /** The evening pass, Sunday's own execute time, and the hard stop. */
 export function EveningPass() {
   return (
-    <svg viewBox="0 0 420 152" role="img" aria-label="The evening pass and its hard stop">
+    <svg viewBox="0 0 420 176" role="img" aria-label="The evening pass and its hard stop">
       <line className="axis" x1="30" y1="70" x2="400" y2="70" />
       <rect className="band g" x="180" y="56" width="110" height="28" rx="4" />
       <circle className="dot g" cx="180" cy="70" r="6" />
@@ -450,6 +456,68 @@ export function EveningPass() {
       </text>
       <text className="sm" x="30" y="140">
         past the stop ends where it is
+      </text>
+      <text className="ac sm" x="30" y="160">
+        in order: IL moves placed claims need · cancels · fresh reads · claims ·
+      </text>
+      <text className="ac sm" x="30" y="172">
+        Start Active · one read of a pending claim's page
+      </text>
+    </svg>
+  );
+}
+
+/** The pre-tip pass (#355): the five-minute check from 09:00, each slate due from an hour before
+ * its tip-off to fifteen minutes before, no start after 20:40; the example's tip-offs at 18:00
+ * and 21:00. */
+export function PreTip() {
+  const t0 = 9 * 60;
+  const t1 = 21 * 60 + 30;
+  const x = (m: number) => 30 + ((m - t0) * 370) / (t1 - t0);
+  const ticks: number[] = [];
+  for (let m = t0; m <= 21 * 60; m += 30) ticks.push(m);
+  return (
+    <svg viewBox="0 0 420 196" role="img" aria-label="The pre-tip pass: a check every five minutes from 09:00, each slate due from an hour before its tip-off until fifteen minutes before">
+      <text className="lbl xs" x="30" y="16">
+        off until the user turns it on; shown on
+      </text>
+      <line className="axis" x1="30" y1="80" x2="400" y2="80" />
+      {ticks.map((m) => (
+        <line key={m} className="ref" x1={x(m)} y1="76" x2={x(m)} y2="84" />
+      ))}
+      <rect className="band g" x={x(17 * 60)} y="62" width={x(17 * 60 + 45) - x(17 * 60)} height="36" rx="4" />
+      <rect className="band g" x={x(20 * 60)} y="62" width={x(20 * 60 + 40) - x(20 * 60)} height="36" rx="4" />
+      <circle className="dot m" cx={x(18 * 60)} cy="80" r="5" />
+      <circle className="dot m" cx={x(21 * 60)} cy="80" r="5" />
+      <text className="sm" x={x(18 * 60)} y="54" textAnchor="middle">
+        18:00 tip
+      </text>
+      <text className="sm" x={x(21 * 60)} y="54" textAnchor="middle">
+        21:00 tip
+      </text>
+      <text className="sm" x="30" y="114">
+        09:00
+      </text>
+      <text className="ac sm" x={x(17 * 60)} y="114" textAnchor="middle">
+        17:00
+      </text>
+      <text className="ac sm" x={x(20 * 60)} y="114" textAnchor="middle">
+        20:00
+      </text>
+      <text className="sm" x="30" y="40">
+        a check every 5 min
+      </text>
+      <text className="sm" x="30" y="140">
+        due from an hour before a tip-off to 15 min before; a late slate 150 min or more
+      </text>
+      <text className="sm" x="30" y="152">
+        after the first gets its own pass; no pass starts after 20:40
+      </text>
+      <text className="ac sm" x="30" y="172">
+        the private league: exports, pages, solve, suggestions pushed; clicks nothing
+      </text>
+      <text className="ac sm" x="30" y="186">
+        then the public leagues' lineups for today, once a slate
       </text>
     </svg>
   );

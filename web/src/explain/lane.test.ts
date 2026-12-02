@@ -73,20 +73,36 @@ test("the recorder runs on Mondays only, inside its window", () => {
   assert.equal(laneState(week, M(6, 10)).k, "block");
 });
 
-test("the working-agreement lane is open between windows and blocked inside; a draft room blocks the day", () => {
-  const g = lane(dayLanes("week", false), "pull");
+test("the deploy is refused near and during a routine, clear between; a live draft room refuses it all day", () => {
+  const g = lane(dayLanes("week", false), "deploy");
   assert.equal(laneState(g, M(2)).k, "open");
-  assert.equal(laneState(g, M(5, 30)).k, "block");
+  assert.equal(laneState(g, M(4, 45)).k, "block");
+  assert.match(laneState(g, M(4, 45)).l, /sign-in check and the 05:00 daily/);
+  assert.equal(laneState(g, M(5, 20)).k, "block");
   assert.equal(laneState(g, M(7)).k, "open");
-  assert.equal(laneState(g, M(10)).k, "block");
+  assert.equal(laneState(g, M(9, 10)).k, "block");
+  assert.equal(laneState(g, M(12)).k, "open");
+  assert.match(laneState(g, M(17, 5)).l, /pre-tip pass runs/);
+  assert.equal(laneState(g, M(22, 35)).k, "block");
   assert.equal(laneState(g, M(23, 30)).k, "open");
-  const monday = lane(dayLanes("mon", false), "pull");
-  assert.equal(laneState(monday, M(7)).k, "block");
-  assert.match(laneState(monday, M(7)).l, /05:00 to 14:30/);
+  const monday = lane(dayLanes("mon", false), "deploy");
+  assert.equal(laneState(monday, M(6, 10)).k, "block");
+  assert.match(laneState(monday, M(6, 10)).l, /Monday recorder/);
+  assert.equal(laneState(monday, M(7)).k, "open");
   const room = dayLanes("week", true);
-  assert.equal(laneState(lane(room, "pull"), M(12)).k, "block");
-  assert.equal(laneState(lane(room, "morning pass"), M(9, 20)).k, "block");
+  assert.equal(laneState(lane(room, "deploy"), M(12)).k, "block");
+  assert.equal(laneState(lane(room, "morning pass"), M(9, 20)).k, "run", "a room holds the deploy, not the passes");
   assert.equal(laneState(lane(room, "daily chain"), M(5, 10)).k, "run");
+});
+
+test("the pre-tip pass, shown on, runs an hour before the first tip-off inside its check window", () => {
+  const p = lane(dayLanes("week", false), "pre-tip");
+  assert.equal(laneState(p, M(8)).k, "block");
+  assert.equal(laneState(p, M(12)).k, "idle");
+  assert.equal(laneState(p, M(17, 5)).k, "run");
+  assert.equal(laneState(p, M(19)).k, "after");
+  assert.equal(laneState(p, M(21, 30)).k, "block");
+  assert.match(laneState(lane(dayLanes("week", false), "late pass"), M(15, 5)).l, /left to the pre-tip pass/);
 });
 
 test("the evening pass stops hard at 22:58 and the lineup lane locks at tip-off", () => {

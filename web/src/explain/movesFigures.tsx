@@ -14,7 +14,7 @@ export function MovesIntro() {
   const x = (m: number) => 40 + ((m - t0) * 360) / (M(23) - t0);
   const steps: [string, string][] = [
     ["build", "refresh and solve"],
-    ["rank", "two horizons, guard"],
+    ["rank", "week first, guard"],
     ["queue", "veto, then execute"],
     ["act", "claims, lineups"],
   ];
@@ -196,8 +196,68 @@ export function KeepRule() {
   );
 }
 
+/** How the queue chooses a league's moves (#332, #434, #436): the user's picks first, then a week
+ * plan against the three weeks' set on one score, the plan trimmed, the last add held back. */
+export function QueueChoice() {
+  return (
+    <svg viewBox="0 0 420 330" role="img" aria-label="The queue's choice: the user's picks first, then the week plan or the three weeks' set on one score, trimmed, with the week's last add in reserve">
+      <Arrow id="ex-ah-queue" />
+      <rect className="node" x="20" y="12" width="380" height="38" rx="7" />
+      <text className="lbl" x="32" y="28">
+        the user's picks, first
+      </text>
+      <text className="sm" x="32" y="42">
+        their drop or the cheapest · the keep rule holds; the guard and the floor do not
+      </text>
+      <path className="arrow" d="M210 50v16" markerEnd="url(#ex-ah-queue)" />
+      <rect className="win a" x="20" y="72" width="185" height="40" rx="7" />
+      <text className="lbl" x="112" y="89" textAnchor="middle">
+        a week plan
+      </text>
+      <text className="sm" x="112" y="103" textAnchor="middle">
+        up to four dated steps, this week
+      </text>
+      <rect className="win b" x="215" y="72" width="185" height="40" rx="7" />
+      <text className="lbl" x="307" y="89" textAnchor="middle">
+        the three weeks' set
+      </text>
+      <text className="sm" x="307" y="103" textAnchor="middle">
+        the Moves card's recommended set
+      </text>
+      <text className="ac sm" x="210" y="128" textAnchor="middle">
+        score: week + 0.33 × weeks 2–4
+      </text>
+      <path className="arrow" d="M112 112v30H196" markerEnd="url(#ex-ah-queue)" />
+      <path className="arrow" d="M307 112v30H224" markerEnd="url(#ex-ah-queue)" />
+      <rect className="node hot" x="20" y="150" width="380" height="38" rx="7" />
+      <text className="lbl ink" x="32" y="166">
+        the plan leads if it beats the set by the plan floor
+      </text>
+      <text className="sm ink" x="32" y="180">
+        0.10 categories · a playoff week: the matchup odds alone, the floor 0.03
+      </text>
+      <path className="arrow" d="M210 188v14" markerEnd="url(#ex-ah-queue)" />
+      <rect className="node" x="20" y="208" width="380" height="34" rx="7" />
+      <text className="lbl" x="32" y="229">
+        trim: a step worth under half the floor spends no add
+      </text>
+      <path className="arrow" d="M210 242v14" markerEnd="url(#ex-ah-queue)" />
+      <rect className="node" x="20" y="262" width="380" height="38" rx="7" />
+      <text className="lbl" x="32" y="278">
+        the week's last add, in reserve until Friday
+      </text>
+      <text className="sm" x="32" y="292">
+        for a move over the typical gain, an add or must-add flag, or a pick
+      </text>
+      <text className="sm" x="20" y="320">
+        each step is queued in order and waits until the steps before it have landed
+      </text>
+    </svg>
+  );
+}
+
 const PUBLIC = ["continuous waivers, 2 days", "every available player is W", "claims land at the overnight run", "cleared free agent: $0, at once", "4 adds a week", "bid queued with its reason", "struck bid: a $0 claim", "an armed league claims it live"];
-const PRIVATE = ["free agents, not waivers", "an add plays the same night", "1-day waivers by priority", "no FAAB, so no bid", "odds at an assumed rival rate", "5 adds a week", "suggestions only", "every move is the user's own"];
+const PRIVATE = ["free agents, not waivers", "an add plays the same night", "1-day waivers by priority", "no FAAB, so no bid", "odds at an assumed rival rate", "5 adds a week", "a week is one win: matchup odds", "suggestions only, by hand"];
 
 /** How a bid is sized, the two kinds of league apart, and what a trade score reports. */
 export function BidsTrades() {
@@ -210,14 +270,14 @@ export function BidsTrades() {
         gain in typicals
       </text>
       <text className="sm" x="75" y="53" textAnchor="middle">
-        rounded, at least 1
+        rounded; 1 or less: $0
       </text>
       <rect className="node" x="155" y="20" width="110" height="40" rx="7" />
       <text className="lbl" x="210" y="38" textAnchor="middle">
         times the flag
       </text>
       <text className="sm" x="210" y="53" textAnchor="middle">
-        doubled or tripled
+        ×2 or ×3 unless lifted
       </text>
       <rect className="node hot" x="290" y="20" width="110" height="40" rx="7" />
       <text className="lbl ink" x="345" y="38" textAnchor="middle">
@@ -249,7 +309,7 @@ export function BidsTrades() {
         the margin that makes it neutral reported · nothing sends or accepts a trade
       </text>
       <text className="sm" x="20" y="326">
-        the hill-climb may tune the bid sizing within bounds
+        the sizing knob stays at 1.0: the hill-climb does not step it
       </text>
     </svg>
   );

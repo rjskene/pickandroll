@@ -471,7 +471,15 @@ const categoryOdds: Formula = (() => {
     what: "My lead over the opponent, measured in our combined spread, read off the normal curve",
     lines: [
       [v("P"), "=", PHI, par(frac([sub(v("T"), "1"), "−", sub(v("T"), "2")], root))],
-      [sup(sub(v("σ"), v("i")), "2"), "=", sub(v("φ"), v("c")), sub(v("T"), v("i"))],
+      [
+        sup(sub(v("σ"), v("i")), "2"),
+        "=",
+        sub(v("φ"), v("c")),
+        sub(v("T"), v("i")),
+        "+",
+        big("Σ", v("p")),
+        par([sub(v("v"), v("p")), sup(sub(v("r"), v("p")), "2"), "+", sup(par([v("κ"), sub(v("n"), v("p")), sub(v("r"), v("p"))]), "2")]),
+      ],
       [sub(v("P"), "TO"), "=", PHI, par(frac([sub(v("T"), "2"), "−", sub(v("T"), "1")], root))],
     ],
     vars: [
@@ -479,6 +487,11 @@ const categoryOdds: Formula = (() => {
       { sym: sub(v("T"), "2"), meaning: "the opponent's final, the same way" },
       { sym: [s2("1"), ", ", s2("2")], meaning: "the variance of each final" },
       { sym: sub(v("φ"), v("c")), meaning: "the category's fitted dispersion: variance per unit of total; points 3.17" },
+      { sym: big("Σ", v("p")), meaning: "over the team's started players with games left: the extras shrink as the week is played" },
+      { sym: sub(v("n"), v("p")), meaning: "player p's games expected in the rest: each started game less its chance of being missed" },
+      { sym: sub(v("v"), v("p")), meaning: "the variance of those games: each game's miss chance times one less it" },
+      { sym: sub(v("r"), v("p")), meaning: "his per-game line in the category" },
+      { sym: v("κ"), meaning: "the line's own error, as a share of it: 0.25 by default" },
       { sym: "%", meaning: "a percentage uses the binomial variance of makes on the attempts instead" },
       { sym: PHI, meaning: "the standard normal CDF" },
       { sym: v("P"), meaning: "the odds of winning the category; the nine sum to expected categories won" },
@@ -487,6 +500,7 @@ const categoryOdds: Formula = (() => {
       { sym: sub(v("T"), "1"), value: fmt(I.t1), say: "my points: so far plus the rest of the week" },
       { sym: sub(v("T"), "2"), value: fmt(I.t2), say: "the opponent's points" },
       { sym: sub(v("φ"), "PTS"), value: fmt(I.f, 2), say: "the points dispersion" },
+      { sym: v("κ"), value: "0", say: "both extras at 0 here, as with no miss chance and no line error" },
     ],
     steps: [
       step("my variance", [fmt(I.f, 2), "·", fmt(I.t1)], 1933.7, dp(1)),
@@ -496,7 +510,7 @@ const categoryOdds: Formula = (() => {
       step("the odds of winning points", [PHI, "(", fmt(z, 2), ")"], 0.74, dp(2)),
     ],
     check: () => [v1, v2, sd, z, phi(z)],
-    source: "api/season_week.py",
+    source: "season/weekly.py · team_week; season/spread.py",
   };
 })();
 
@@ -514,14 +528,14 @@ const bid: Formula = (() => {
       [v("b"), "=", "min", par(["⌊", v("B"), "⌋", ",", "round", par([v("f"), "·", v("s"), "·", v("m")])])],
     ],
     vars: [
-      { sym: v("g"), meaning: "the move's gain on the judging horizon, in expected categories won" },
+      { sym: v("g"), meaning: "the move's gain on its horizon; a plan step or a pick: its score, the week gain in a playoff week" },
       { sym: gbar, meaning: "the typical gain: the fortnight's median recommended move, or the plan floor at first" },
       { sym: v("m"), meaning: "the gain in typical gains, rounded; 1 or less with no flag is a routine stream, bid $0" },
-      { sym: v("f"), meaning: "the flag factor: 1, or 2 for a breakout flag, 3 for a strong one" },
-      { sym: v("s"), meaning: "the FAAB sizing knob, 1.0 while unset; the hill-climb may tune it" },
+      { sym: v("f"), meaning: "the flag factor: 1, or 2 for a breakout flag, 3 for a strong one; 1 when the flag lifted the line" },
+      { sym: v("s"), meaning: "the FAAB sizing knob, 1.0 while unset; the hill-climb does not step it" },
       { sym: v("B"), meaning: "the budget left, in dollars" },
       { sym: "round", meaning: "half up; a free agent costs $0, and a struck bid is a $0 claim" },
-      { sym: v("b"), meaning: "the bid, with its reason in the queue" },
+      { sym: v("b"), meaning: "the bid, with its reason in the queue; a pick with the user's own bid takes theirs" },
     ],
     given: [
       { sym: v("g"), value: fmt(I.g, 2), say: "the move's gain" },
@@ -580,12 +594,14 @@ const executesAt: Formula = (() => {
       [tx, "=", "max", par([sub(v("t"), "q"), "+", "60 min", ",", sub(v("t"), "e")])],
       ["due when", " ", tx, "≤", "now"],
       ["and not struck, with no outcome yet"],
+      ["and, for a week plan's step, every step before it landed"],
     ],
     vars: [
       { sym: sub(v("t"), "q"), meaning: "when the entry was queued" },
       { sym: "60 min", meaning: "the veto window: the hour the user has to strike it" },
       { sym: sub(v("t"), "e"), meaning: "the day's execute time: 07:00 Central by default, Sunday's own 22:30" },
       { sym: tx, meaning: "the earliest a pass may act on the entry" },
+      { sym: "a plan's step", meaning: "queued in the plan's order: it waits until each earlier step has landed" },
     ],
     given: [
       { sym: sub(v("t"), "e"), value: hhmm(I.e), say: "the user's execute time" },
