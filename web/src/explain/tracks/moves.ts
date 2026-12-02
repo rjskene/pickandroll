@@ -76,11 +76,11 @@ export const moves: Track = {
       figure: "weekly-odds",
       bullets: [
         {
-          text: "Each player's per-game rates times the games he is expected to play, on the ten startable slots",
+          text: "Each player's per-game rates times the games they are expected to play, on the ten startable slots",
           sub: [
             "rates: the source's line moved toward [recent-form|recent form], Yahoo's seven-day line, or a [blend]",
             "each day the players with a game fill the slots exactly, best first",
-            "a started game counts less its chance of being missed, by his status and the days ahead",
+            "a started game counts less its chance of being missed, by status and the days ahead",
           ],
         },
         {
@@ -143,7 +143,7 @@ export const moves: Track = {
           text: "The search values single moves exactly, then builds the set under the weekly add limit",
           sub: [
             "among the 30 best adds, then 30 more the season guard admits: greedy swaps, a replacement pass",
-            "placed claims count as made, each add on the roster from his clear day",
+            "placed claims count as made, each add on the roster from their clear day",
             "a heuristic, 90 seconds a solve: the UI says recommended, never a stronger word",
           ],
         },
@@ -182,11 +182,11 @@ export const moves: Track = {
       bullets: [
         { text: "A three-week horizon values a player out for three weeks at about nothing, so the keep rule stands outside it" },
         {
-          text: "[protected|Protected]: all three, on his rest-of-season line; then never a drop on any horizon",
+          text: "[protected|Protected]: all three, on their rest-of-season line; then never a drop on any horizon",
           sub: [
             "net positive: above the pool's average",
             "not beaten by the best available add by the [floor|protection floor]",
-            "back this season, an INJ from his ESPN return date; out, he goes to an open IL slot",
+            "back this season, an INJ from their ESPN return date; out, they go to an open IL slot",
           ],
         },
         {
@@ -194,7 +194,7 @@ export const moves: Track = {
           sub: ["a replacement-level player out a few days is streamed like any other"],
         },
         { text: "Yahoo's can't-cut list protects on its own" },
-        { text: "A cleared IL player takes an open spot; with none, his drop is chosen on the queue's score" },
+        { text: "A cleared IL player takes an open spot; with none, their drop is chosen on the queue's score" },
         {
           text: "The [guard|season guard] holds every recommended set to a rest of the season of zero or more",
           sub: ["it says what it held back, and what the guarded set forgoes"],
@@ -221,7 +221,7 @@ export const moves: Track = {
           ],
         },
         read: [
-          { text: "Player A stays though out twelve days: a three-week horizon alone would drop him" },
+          { text: "Player A stays though out twelve days: a three-week horizon alone would drop them" },
           { text: "With the floor at zero, neither Player B nor Player C would be kept" },
         ],
       },
@@ -308,7 +308,7 @@ export const moves: Track = {
           formula: "claim-odds",
           sub: [
             "an add before a player's game plays that night",
-            "no bid: the odds that no team ahead in priority claims him, at an assumed rate, shown as assumed",
+            "no bid: the odds that no team ahead in priority claims them, at an assumed rate, shown as assumed",
             "one win a week, valued on matchup odds; suggestions by hand, each passing the queue's checks",
           ],
         },

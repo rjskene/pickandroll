@@ -252,7 +252,7 @@ export const daily: Track = {
         { text: "Window 07:45 to 14:30; the timer at 09:15, after the user's execute time" },
         {
           text: "First my team page in each league with something due, read fresh: the claims are judged on it",
-          sub: ["a cleared player still on IL blocks claims: his comeback runs first where lineups are live"],
+          sub: ["a cleared player still on IL blocks claims: their comeback runs first where lineups are live"],
         },
         {
           text: "Then each due entry's page, IL moves before add pages; the extension re-reads each one",
@@ -304,7 +304,7 @@ export const daily: Track = {
           sub: [
             "today's lineups, unless the pre-tip pass is on",
             "fresh team-page reads, comebacks, the claims due",
-            "IL moves: an eligible player out to an open IL slot; a cleared one back, his drop first if full",
+            "IL moves: an eligible player out to an open IL slot; a cleared one back, their drop first if full",
             "Start Active Players after any roster change; every league opened is solved again",
           ],
         },
@@ -341,7 +341,7 @@ export const daily: Track = {
           ],
         },
         read: [
-          { text: "A player whose game has begun keeps his slot: his group is skipped whole" },
+          { text: "A player whose game has begun keeps their slot: their group is skipped whole" },
           { text: "With the pre-tip pass on, the lineups wait for it, an hour before the tip-off" },
         ],
       },

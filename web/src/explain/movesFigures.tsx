@@ -144,11 +144,11 @@ export function KeepRule() {
       <Arrow id="ex-ah-keep" />
       <rect className="node" x="20" y="16" width="230" height="38" rx="7" />
       <text className="lbl" x="135" y="40" textAnchor="middle">
-        net positive on his season line?
+        net positive on their season line?
       </text>
       <rect className="node" x="20" y="82" width="230" height="38" rx="7" />
       <text className="lbl" x="135" y="106" textAnchor="middle">
-        best add beats him by the floor?
+        best add beats them by the floor?
       </text>
       <rect className="node" x="20" y="148" width="230" height="38" rx="7" />
       <text className="lbl" x="135" y="172" textAnchor="middle">

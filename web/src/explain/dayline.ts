@@ -139,11 +139,11 @@ export function dayLanes(day: Day, room: boolean): Lane[] {
     { name: "evening pass", sub: "22:40 · hard stop 22:58", marks: [{ at: M(22, 58), k: "stop" }], segs: routine(WIN.evening, M(22, 50), sun ? "the IL moves and cancels placed claims need, then Sunday's claims, due since 22:30; then the adds-left report for the new week" : "the IL moves placed claims need, the cancels the build judged, fresh reads, the remaining due claims, Start Active, one read of a pending claim's page", "open to the hard stop", "from 22:58 it opens nothing: the queue's day ends at 23:00") },
     {
       name: "lineup move · tip-off 18:00",
-      sub: "no veto window: reversible until his tip-off",
+      sub: "no veto window: reversible until their tip-off",
       marks: [{ at: TIP, k: "tick" }],
       segs: [
         { a: 0, b: TIP, k: "open", l: "allowed: a lineup is reversible until tip-off, so the passes set today and tomorrow without a veto window" },
-        { a: TIP, b: DAY_END, k: "block", l: "his game has begun: a step touching him is skipped and held slots are never touched; the team page's day is tomorrow, and the rest-of-week projection's first day flips with it (19:00 ET)" },
+        { a: TIP, b: DAY_END, k: "block", l: "their game has begun: a step touching them is skipped and held slots are never touched; the team page's day is tomorrow, and the rest-of-week projection's first day flips with it (19:00 ET)" },
       ],
     },
     { name: "deploy · update.sh", sub: "the VM's guarded pull after a merge", segs: deployGuard(mon, room) },
