@@ -1294,7 +1294,8 @@ claim whose base is 1 or less with no breakout flag is a routine stream and bids
 reason "$0: a routine stream"; neither `faab_sizing` nor the budget lifts it. Any other claim
 bids the base (at least 1 for a flagged claim, as before #391), doubled for a breakout flag and
 tripled for a strong one, times `faab_sizing` (1.0 while it is unset), clamped to the budget
-left and nothing else. A move lifted by its add's flag (#435, its logged move carries `lift`)
+left and nothing else. The hill-climb does not tune the sizing (as built): `faab_sizing` is not
+in `progress.HOOKED`, so the Monday step never changes it; only a hand edit of the knob file does. A move lifted by its add's flag (#435, its logged move carries `lift`)
 bids as a flagged claim, its base at least 1, with no flag factor: the flag counts once, in the
 gain (the master's ruling, 2026-11-19); a flagged add whose move is not lifted keeps the factor.
 A struck bid is a $0 claim, and a routine stream's $0 takes the same
