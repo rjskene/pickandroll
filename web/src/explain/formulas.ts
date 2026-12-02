@@ -594,14 +594,14 @@ const executesAt: Formula = (() => {
       [tx, "=", "max", par([sub(v("t"), "q"), "+", "60 min", ",", sub(v("t"), "e")])],
       ["due when", " ", tx, "≤", "now"],
       ["and not struck, with no outcome yet"],
-      ["and, for a week plan's step, every step before it landed"],
+      ["and, for a week plan's step, each earlier step it needs landed"],
     ],
     vars: [
       { sym: sub(v("t"), "q"), meaning: "when the entry was queued" },
       { sym: "60 min", meaning: "the veto window: the hour the user has to strike it" },
       { sym: sub(v("t"), "e"), meaning: "the day's execute time: 07:00 Central by default, Sunday's own 22:30" },
       { sym: tx, meaning: "the earliest a pass may act on the entry" },
-      { sym: "a plan's step", meaning: "queued in the plan's order: it waits until each earlier step has landed" },
+      { sym: "a plan's step", meaning: "waits on each earlier step it cannot stand without: one whose add it drops, or needs to fit" },
     ],
     given: [
       { sym: sub(v("t"), "e"), value: hhmm(I.e), say: "the user's execute time" },

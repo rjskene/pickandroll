@@ -250,7 +250,7 @@ export function QueueChoice() {
         for a move over the typical gain, an add or must-add flag, or a pick
       </text>
       <text className="sm" x="20" y="320">
-        each step is queued in order and waits until the steps before it have landed
+        a step waits only for the earlier steps it cannot stand without
       </text>
     </svg>
   );
