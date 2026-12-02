@@ -1,7 +1,7 @@
-// The daily automation track (#286): nine steps on the hour line, Central time. The whole day
+// The daily automation track (#286): ten steps on the hour line, Central time. The whole day
 // first under one sweeping clock, then the day one gate at a time: the sign-in check, the daily
 // chain, the watchdog and its host, the execute time and one entry's day, the morning pass, the
-// late pass, the evening build and the evening pass with its hard stop.
+// late pass, the pre-tip pass (#355), the evening build and the evening pass with its hard stop.
 import type { Track } from "../types";
 
 export const daily: Track = {
@@ -9,8 +9,8 @@ export const daily: Track = {
   title: "Daily play",
   short: "Daily",
   lede: "Central time. The armed public leagues run from a VM; the pinned private league (31822) gets suggestions only.",
-  labels: ["The day", "Sign-in", "Daily", "Watchdog", "Execute", "Morning pass", "Late pass", "Evening build", "Evening pass"],
-  hours: [null, 4.83, 5, 6.75, 9, 9.25, 15, 21, 22.67],
+  labels: ["The day", "Sign-in", "Daily", "Watchdog", "Execute", "Morning pass", "Late pass", "Pre-tip", "Evening build", "Evening pass"],
+  hours: [null, 4.83, 5, 6.75, 9, 9.25, 15, 17, 21, 22.67],
   steps: [
     {
       id: "the-day",
@@ -31,15 +31,15 @@ export const daily: Track = {
           sub: [
             "Sunday: the 22:30 [execute-time|execute time] holds the day's claims for the evening pass",
             "Monday: the recorder's window opens at 06:00",
-            "a draft room on the server: the sessions' rule closes the passes and the restarts",
+            "a draft room live on the API: the deploy is refused all day; the routines run as ever",
           ],
         },
-        { text: "The steps that follow take the day one gate at a time" },
+        { text: "The steps that follow take the day one gate at a time; the pre-tip pass is shown on, though off by default" },
       ],
-      source: ["routine/routines.py · the windows and the hard stop", "season/autopilot.py · executes_at, due", "docs/AUTOPILOT.md"],
+      source: ["routine/routines.py · the windows and the hard stop", "season/autopilot.py · executes_at, due", "ops/vm/update.sh · the deploy's guard", "docs/AUTOPILOT.md"],
       example: {
         title: "A weekday as the logs saw it",
-        lead: [{ text: "The armed public leagues and the pinned private league (31822); the counts are made up" }],
+        lead: [{ text: "The armed public leagues and the pinned private league (31822); the counts are made up", sub: ["the pre-tip pass on, for an 18:00 first tip-off"] }],
         table: {
           head: ["Time", "routine", "what it did"],
           rows: [
@@ -47,12 +47,13 @@ export const daily: Track = {
             ["05:00–05:26", "daily", "exports, refresh, solve, lineups; four entries queued"],
             ["06:45", "watchdog", "marker, API and copy stamp all fresh"],
             ["09:15", "morning pass", "three claims placed, one page skipped"],
-            ["15:00", "late pass", "lineups set before the 18:00 tip-off; one IL move"],
-            ["21:00–21:12", "evening build", "solved again; two new entries queued"],
+            ["15:00", "late pass", "one claim and one IL move; today's lineups left to the pre-tip pass"],
+            ["17:00", "pre-tip pass", "the private league solved again and pushed; then today's public lineups"],
+            ["21:00–21:12", "evening build", "solved again; two new entries queued, placed claims judged again"],
             ["22:40", "evening pass", "two claims placed, done by 22:47"],
           ],
         },
-        read: [{ text: "Every line is one routine's row in the day's marker or a league's day log" }],
+        read: [{ text: "Every line is one routine's run log; each league's clicks are in its own day log" }],
       },
     },
     {
@@ -62,35 +63,39 @@ export const daily: Track = {
       figure: "signin-check",
       bullets: [
         {
-          text: "Ten minutes before the daily, the headed browser opens each site's own page",
+          text: "Ten minutes before the daily, the headed browser opens one page on each site",
           sub: [
-            "Yahoo: the My Team page, never a toolbar link that reads \"Sign in\" either way",
-            "the projection source: its export link present",
+            "Yahoo: the private league's page, its My Team link waited for up to 15 s; never a Sign in link",
+            "the projection source: its front page's Logout link",
+            "a page that did not load is tried three times, 15 s and 45 s apart: an outage, not a sign-out",
           ],
         },
         {
-          text: "Either site out: a failed step and an alert",
+          text: "A site signed out: a failed step and an alert naming the one command the user runs on the Mac",
           sub: [
-            "the alert names the one command the user runs on the Mac to sign the VM's browser in again",
-            "the day's API steps still run; the browser steps wait for the sign-in",
+            "each later browser step checks again: that site's steps fail, the other site's still run",
+            "the day's API steps still run",
           ],
         },
         { text: "No session ever handles a credential: the sign-in is the user's own" },
       ],
-      source: ["routine/routines.py · signin", "docs/OPS.md · the re-sign-in", "the routines' skill files · the My Team rule"],
+      source: ["routine/routines.py · signin", "routine/chromium.py · the check pages", "docs/OPS.md §3 · the sign-in check"],
       example: {
         title: "A morning with the projection source signed out",
         lead: [{ text: "The headed browser opens both sites' own pages at 04:50" }],
         table: {
           head: ["Time", "check", "result"],
           rows: [
-            ["04:50", "Yahoo: the My Team page", "found: signed in"],
-            ["04:50", "projections: the export link", "missing: a failed step"],
+            ["04:50", "Yahoo: the league page's My Team link", "found: signed in"],
+            ["04:50", "projections: the front page's Logout link", "missing: a failed step"],
             ["04:51", "the alert", "names the one command the user runs on the Mac"],
-            ["05:00", "the daily", "the API steps run; the browser steps wait for the sign-in"],
+            ["05:00", "the daily", "the exports fail; the Yahoo pages and the API steps run"],
           ],
         },
-        read: [{ text: "The user signs in through that command; no session types a password" }],
+        read: [
+          { text: "The user signs in through that command; no session types a password" },
+          { text: "Had the page not loaded in three tries, the alert would say: not a sign-out" },
+        ],
       },
     },
     {
@@ -101,15 +106,16 @@ export const daily: Track = {
       bullets: [
         {
           text: "Window 05:00 to 06:20; a timer that fires late (a reboot, a busy box) is refused",
-          sub: ["each step writes its own line to the day's marker; a failed step posts an alert"],
+          sub: ["each step's line goes to the run's log, eight of them to the marker; a failed step alerts"],
         },
         {
           text: "The chain, in order",
           sub: [
             "the exports through the signed-in browser; the private league's pages opened read-only",
             "every public league refreshed from Yahoo, paced, with a retry pass before 05:45",
-            "the moves solve per league with its decision-log entry; Start Active Players where due",
-            "lineups for today and tomorrow; the [queue] from the armed leagues' sets; the digest posted",
+            "the moves solve per league, 90 seconds each, with its decision-log entry; Start Active where due",
+            "lineups for today and tomorrow, a cleared IL player's comeback with its drop first",
+            "a league whose roster changed is solved again; then the [queue] and the digest",
           ],
         },
         {
@@ -120,9 +126,9 @@ export const daily: Track = {
           ],
         },
       ],
-      source: ["routine/routines.py · daily, monday, WINDOWS", "docs/AUTOPILOT.md · the weekly loop"],
+      source: ["routine/routines.py · daily, monday, WINDOWS", "routine/report.py · the run log, the marker", "docs/AUTOPILOT.md · the weekly loop"],
       example: {
-        title: "One day's marker, a line per step",
+        title: "One day's run log, a line per step",
         lead: [{ text: "The window is 05:00 to 06:20; the times here are made up" }],
         table: {
           head: ["Step", "at", "result"],
@@ -132,12 +138,13 @@ export const daily: Track = {
             ["public refresh", "05:04", "ok; one league retried at 05:31"],
             ["moves solve", "05:36", "ok; a decision-log entry per league"],
             ["Start Active Players", "05:41", "pressed where due"],
-            ["lineups", "05:43", "today and tomorrow set"],
-            ["queue", "05:47", "four entries"],
-            ["digest", "05:49", "posted"],
+            ["lineups", "05:43", "today and tomorrow set; one comeback, its drop first"],
+            ["re-solve", "05:46", "the comeback's league, on its new roster"],
+            ["queue", "05:48", "four entries"],
+            ["digest", "05:50", "posted"],
           ],
         },
-        read: [{ text: "A failed line posts an alert, and the watchdog reads this marker at 06:45" }],
+        read: [{ text: "A failed line posts an alert; the watchdog reads the marker's eight steps at 06:45" }],
       },
     },
     {
@@ -154,16 +161,24 @@ export const daily: Track = {
           ],
         },
         {
+          text: "One browser profile: a run waits up to 20 minutes for it, then fails with an alert",
+          sub: ["the pre-tip pass waits a quarter hour, then stays due; the evening pass never past its stop"],
+        },
+        {
           text: "The watchdog checks three things at 06:45",
           sub: [
             "today's daily marker present, with no failed step",
             "the API answering",
-            "the nightly copy's stamp fresh: the VM's data folder to the Mac at 03:30, never a delete",
+            "the Mac's copy stamp under 72 hours old: the data folder copied at 03:30, never a delete",
           ],
         },
         { text: "Anything else posts an alert and a line on the ops issue" },
+        {
+          text: "A deploy is update.sh's guarded pull: refused while a routine runs or fires within 10 minutes",
+          sub: ["refused too under a live draft room; asked again just before it restarts the API"],
+        },
       ],
-      source: ["ops/vm · the timers, watchdog.sh", "docs/OPS.md"],
+      source: ["ops/vm · the timers, watchdog.sh, update.sh", "routine/routines.py · the lock waits", "docs/OPS.md"],
       example: {
         title: "06:45 on a good morning and on a bad one",
         lead: [{ text: "Three checks, read at 06:45 Central" }],
@@ -172,11 +187,11 @@ export const daily: Track = {
           rows: [
             ["today's marker", "eight steps, none failed", "the refresh failed"],
             ["the API", "answers", "answers"],
-            ["the copy stamp", "03:31 today", "03:30 yesterday"],
+            ["the copy stamp", "03:31 today", "03:30 four days ago"],
             ["the verdict", "silent", "an alert, and a line on the ops issue"],
           ],
         },
-        read: [{ text: "A stale stamp means last night's copy of the data folder to the Mac did not run" }],
+        read: [{ text: "A stamp over 72 hours old means the nightly copies to the Mac have stopped" }],
       },
     },
     {
@@ -198,13 +213,14 @@ export const daily: Track = {
           sub: [
             "an hour after it was queued: the [veto-window|veto window]",
             "the day's [execute-time|execute time]: 07:00 Central by default; the user's own is 09:00",
+            "a week plan's step also waits for each earlier step it cannot stand without",
           ],
         },
         {
           text: "Until then the user can [strike] the entry, or its bid alone, from the Queue screen",
           sub: ["a struck bid stands as a $0 claim; a struck entry makes no claim and stays struck by id"],
         },
-        { text: "The pinned private league (31822): its set is listed as suggestions to make by hand" },
+        { text: "The pinned private league (31822): suggestions to make by hand, once they pass the queue's checks" },
         { text: "Press play, or strike the entry, and watch each gate open or close as the clock passes it" },
       ],
       source: ["season/autopilot.py · executes_at, due, effective_bid", "docs/AUTOPILOT.md · the queue"],
@@ -235,11 +251,15 @@ export const daily: Track = {
       bullets: [
         { text: "Window 07:45 to 14:30; the timer at 09:15, after the user's execute time" },
         {
-          text: "Each due entry's add page is opened with the moves fragment; the extension re-reads it",
+          text: "First my team page in each league with something due, read fresh: the claims are judged on it",
+          sub: ["a cleared player still on IL blocks claims: their comeback runs first where lineups are live"],
+        },
+        {
+          text: "Then each due entry's page, IL moves before add pages; the extension re-reads each one",
           sub: [
             "the page check: add available, drop on the roster and not protected, under the cap, not struck",
             "[dry-run|dry run]: logs what it would claim; live: places the claim at the queued bid",
-            "a page that does not match is logged and skipped, never forced; one live run per league per pass",
+            "a page that does not match is logged and skipped, never forced; each entry's submit clicked once",
           ],
         },
         {
@@ -249,7 +269,7 @@ export const daily: Track = {
             "a STOP file halts every executor at once; the private league is always off and refuses the switch",
           ],
         },
-        { text: "Every click goes to the league's day log with the page before and after; then Start Active Players where due" },
+        { text: "Every click goes to the league's day log with the page before and after; then Start Active where opened" },
       ],
       source: ["routine/routines.py · morning", "docs/AUTOPILOT.md · the modes, the live guard, STOP, the page check"],
       example: {
@@ -259,6 +279,7 @@ export const daily: Track = {
           head: ["Check", "the page and the log say", "passes"],
           rows: [
             ["the mode", "live, the live guard passed", "yes"],
+            ["my team page", "read fresh at 09:15: no cleared player on IL", "yes"],
             ["not struck", "no strike since 05:40", "yes"],
             ["Player A available", "the claim form for this league and team", "yes"],
             ["Player B droppable", "on my roster, not protected", "yes"],
@@ -279,47 +300,97 @@ export const daily: Track = {
       figure: "late-pass",
       bullets: [
         {
-          text: "Window 15:00 to 20:30; four jobs, in order",
+          text: "Window 15:00 to 20:30; in order",
           sub: [
-            "the lineup for today, now with the day's news, before the first tip-off",
-            "the claims still due",
-            "IL moves: a player out to an open IL slot, a returning one back",
-            "Start Active Players after any roster change",
+            "today's lineups, unless the pre-tip pass is on",
+            "fresh team-page reads, comebacks, the claims due",
+            "IL moves: an eligible player out to an open IL slot; a cleared one back, their drop first if full",
+            "Start Active Players after any roster change; every league opened is solved again",
           ],
         },
         {
-          text: "Start Active Players is Yahoo's own baseline; the lineup executor sets its days on top",
+          text: "Start Active Players, Yahoo's baseline: live if either switch is",
           sub: [
-            "pressed at the week's start, after a roster change or IL move, after a lineup set for a later day",
-            "a later day's only: Yahoo's button runs today at once and could undo a swap set for today",
-            "no press after an add: in the live leagues an add is a claim until Yahoo's overnight run",
+            "pressed at the week's start, after a roster change or a later day's lineup",
+            "never while a player sat today has yet to tip off; never after an add, a claim until the run",
           ],
         },
         {
-          text: "A crowded day's recommended starters are the set with the most expected categories won this week",
+          text: "A crowded day's starters: the set with the most expected categories won this week",
           sub: [
-            "every legal set of the largest size is scored against this week's opponent",
-            "later weeks and an unread matchup rank by value",
-            "a near-tie keeps Yahoo's starters, so the two passes do not re-set the lineup on noise",
-            "a player whose game has begun stays where Yahoo has him, and the search works around him",
+            "every legal set is scored; a smaller one sits a player only for 0.05 more, to guard a close % or TO",
+            "a one-win league on matchup odds; later weeks and an unread matchup by value",
+            "a near-tie keeps Yahoo's starters, never re-set",
           ],
         },
-        { text: "A player whose game has begun is never touched: his group is skipped whole; held slots never" },
+        { text: "A player whose game has begun is never touched, nor a held slot" },
       ],
-      source: ["routine/routines.py · late", "docs/AUTOPILOT.md · the steps, the live run, §2 the reasons (lineup_set)"],
+      source: ["routine/routines.py · late", "season/lineup.py · SIT_MARGIN", "docs/AUTOPILOT.md · the steps, the live run, §2 the reasons (lineup_set)"],
       example: {
         title: "15:00 in one league",
-        lead: [{ text: "One armed public league; the players and times are made up" }],
+        lead: [{ text: "One armed public league, the pre-tip pass off; the players and times are made up" }],
         table: {
           head: ["Job", "what it did"],
           rows: [
             ["lineups", "today's starters set before the 18:00 tip-off; Player C, out, to the bench"],
+            ["fresh read", "my team page read at 15:02: no cleared player on IL"],
             ["moves", "the entry queued at 08:30, due since 09:30: claimed at $2"],
-            ["IL", "Player D, out, to the open IL slot"],
+            ["IL", "Player D, out and listed eligible, to the open IL slot"],
             ["Start Active Players", "pressed after the roster change"],
+            ["solve", "the league solved again on its new roster"],
           ],
         },
-        read: [{ text: "A player whose game has begun keeps his slot: his group is skipped whole" }],
+        read: [
+          { text: "A player whose game has begun keeps their slot: their group is skipped whole" },
+          { text: "With the pre-tip pass on, the lineups wait for it, an hour before the tip-off" },
+        ],
+      },
+    },
+    {
+      id: "pretip",
+      title: "The pre-tip pass: solve again just before the tip-off",
+      kicker: "17:00 · the pre-tip pass",
+      figure: "pre-tip",
+      bullets: [
+        {
+          text: "Off until the user turns it on; a check every five minutes from 09:00 asks if a slate is due",
+          sub: ["while it is on, the late pass leaves today's lineups to it"],
+        },
+        {
+          text: "A slate is due from an hour before its tip-off until 15 minutes before",
+          sub: [
+            "the first tip-off's slate; a late slate when a tip-off is 150 minutes or more after the first",
+            "no pass starts after 20:40, so each is over before the 21:00 build",
+          ],
+        },
+        {
+          text: "Due: the private league's exports, pages and solve; its suggestions pushed to the user privately",
+          sub: ["suggestions only: nothing is clicked in the private league"],
+        },
+        {
+          text: "Then the public leagues' lineups for today, once a slate",
+          sub: [
+            "a lock, a failed solve or a failed push leaves the slate due for the next check",
+            "a slate never done in its window is missed: an alert, and the daily's lineups stand",
+          ],
+        },
+      ],
+      source: ["routine/routines.py · pretip, WINDOWS", "api/season_pretip.py · the slates, the knobs", "docs/AUTOPILOT.md §3 · the pre-tip pass"],
+      example: {
+        title: "A day with two slates, the pass on",
+        lead: [{ text: "Tip-offs at 18:00 and 21:00; a check every five minutes", sub: ["the times of each run are made up"] }],
+        table: {
+          head: ["Time", "the check", "what it did"],
+          rows: [
+            ["09:00 to 16:55", "not due", "refused: no slate within the hour"],
+            ["15:00", "the late pass", "claims and IL; today's lineups left to the pre-tip pass"],
+            ["17:00", "the 18:00 slate due", "exports, the private league solved, its suggestions pushed"],
+            ["17:08", "the same run", "the public leagues' lineups for today, once"],
+            ["20:00", "the 21:00 slate due", "a late slate: solved and pushed again, its lineups once"],
+            ["20:45", "past the late slate's window", "nothing more today"],
+          ],
+        },
+        read: [{ text: "Had the 18:00 slate failed every check to 17:45, it would be missed: an alert, the daily's lineups" }],
       },
     },
     {
@@ -336,8 +407,12 @@ export const daily: Track = {
           text: "A rebuild keeps struck and executed entries by id, so a morning veto holds",
           sub: ["an entry the evening's solve no longer recommends is parked as superseded, never deleted"],
         },
+        {
+          text: "Each placed claim is judged again on the evening's solve",
+          sub: ["a cancel verdict is carried out by the 22:40 pass; in a dry-run league it reads cancel by hand"],
+        },
       ],
-      source: ["routine/routines.py · evening_build", "season/autopilot.py · merge, SUPERSEDED"],
+      source: ["routine/routines.py · evening_build", "season/autopilot.py · merge, SUPERSEDED", "docs/AUTOPILOT.md · the re-judge"],
       example: {
         title: "The morning's queue and the evening's rebuild",
         lead: [{ text: "The 21:00 build reads Yahoo again and solves again; the queue is rebuilt, not replaced" }],
@@ -350,7 +425,10 @@ export const daily: Track = {
             ["add G, drop H", "—", "new: queued at 21:08"],
           ],
         },
-        read: [{ text: "A veto holds overnight: the rebuild keeps struck and executed entries by id" }],
+        read: [
+          { text: "A veto holds overnight: the rebuild keeps struck and executed entries by id" },
+          { text: "The claim on A is judged again: kept, or cancelled by the 22:40 pass" },
+        ],
       },
     },
     {
@@ -359,7 +437,14 @@ export const daily: Track = {
       kicker: "22:40 · the evening pass",
       figure: "evening-pass",
       bullets: [
-        { text: "The remaining claims on the evening's solve, with the same page check and one live run per league" },
+        {
+          text: "In order: the IL moves my placed claims need, then the cancels the build judged",
+          sub: ["an IL move that fails makes its claim's cancel due at once, in the same pass"],
+        },
+        {
+          text: "Then my team pages read fresh, the remaining claims, Start Active, one read of a pending claim's page",
+          sub: ["no comeback this late: the drop's or the player's game has begun"],
+        },
         {
           text: "A hard stop at 22:58: from then it opens nothing; the queue's day ends at 23:00",
           sub: ["a run past the stop ends where it is"],
@@ -370,14 +455,14 @@ export const daily: Track = {
         },
         { text: "At 03:30 the VM's data folder is copied to the Mac; the day begins again at 04:50" },
       ],
-      source: ["routine/routines.py · evening_pass, EVENING_HARD_STOP", "season/autopilot.py · day_time", "docs/AUTOPILOT.md · the Sunday turn"],
+      source: ["routine/routines.py · evening_pass, EVENING_HARD_STOP", "season/autopilot.py · day_time", "docs/AUTOPILOT.md · the cancels, the Sunday turn"],
       example: {
         title: "A weekday evening and a Sunday evening",
         lead: [{ text: "Sunday's entries wait for 22:30, so their claims clear on Monday, in the new week" }],
         table: {
           head: ["Day", "execute time", "the 22:40 pass", "from 22:58"],
           rows: [
-            ["weekday", "09:00, the user's own", "claims what is still due", "opens nothing"],
+            ["weekday", "09:00, the user's own", "IL moves, cancels, then what is still due", "opens nothing"],
             ["Sunday", "22:30", "claims the day's entries", "opens nothing"],
           ],
         },

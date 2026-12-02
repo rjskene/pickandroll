@@ -188,13 +188,13 @@ export const draft: Track = {
     },
     {
       id: "survival",
-      title: "How likely is he still there at my next pick?",
+      title: "How likely are they still there at my next pick?",
       kicker: "survival",
       figure: "survival",
       bullets: [
         {
           text: "A value becomes a plan only through [survival], always read conditionally from the current pick",
-          sub: ["what counts is the chance he lasts from here to my pick, not from pick one"],
+          sub: ["what counts is the chance they last from here to my pick, not from pick one"],
         },
         {
           text: "First the league's own record, shrunk toward the ADP formula by how many drafts it holds",
@@ -205,7 +205,7 @@ export const draft: Track = {
         {
           text: "Then the [adp|ADP] formula, with the league's ADP-bias shift, where a table has no row",
           formula: "adp-survival",
-          sub: ["a normal draft slot around his ADP, wider for later picks"],
+          sub: ["a normal draft slot around their ADP, wider for later picks"],
         },
         { text: "The record carries what the formula cannot: the players who are never drafted at all" },
       ],
@@ -230,7 +230,7 @@ export const draft: Track = {
           ],
         },
         read: [
-          { text: "Player A is still here at 21, past his ADP; he will not last to 28", sub: ["take him now, or plan without him"] },
+          { text: "Player A is still here at 21, past their ADP; they will not last to 28", sub: ["take them now, or plan without them"] },
           { text: "Player C lasts to 28 about two times in three, read from now" },
           { text: "The last column is the one the plan uses: each player is known to be here at 21" },
         ],
@@ -304,7 +304,7 @@ export const draft: Track = {
           text: "The [horizon-plan|rolling-horizon model] plans one player for each of my remaining picks",
           formula: "plan-value",
           sub: [
-            "each player's value discounted by the chance he lasts to that pick",
+            "each player's value discounted by the chance they last to that pick",
             "every slot filled once, every player at most once, the final roster placed in Yahoo's slots",
             "stars go early; late picks lean on players who will actually be there",
           ],
@@ -322,7 +322,7 @@ export const draft: Track = {
         lead: [
           {
             text: "Total z over the nine categories, for brevity; the solver keeps each category apart",
-            sub: ["lasts: the chance he is on the board at that pick, read from now"],
+            sub: ["lasts: the chance they are on the board at that pick, read from now"],
           },
         ],
         table: {
@@ -336,7 +336,7 @@ export const draft: Track = {
           ],
         },
         read: [
-          { text: "At 28 the plan takes Player D: less z than Player C, but he will be there" },
+          { text: "At 28 the plan takes Player D: less z than Player C, but they will be there" },
           { text: "Only pick 21 is made; after the next real pick the whole plan is solved again" },
         ],
       },
@@ -348,9 +348,9 @@ export const draft: Track = {
       figure: "price",
       bullets: [
         {
-          text: "Each candidate is forced to be the first pick in turn; the objective lost is his [price] now",
+          text: "Each candidate is forced to be the first pick in turn; the objective lost is their [price] now",
           formula: "price",
-          sub: ["waiting risk included: the chance he is gone by my next pick is already in the plan"],
+          sub: ["waiting risk included: the chance they are gone by my next pick is already in the plan"],
         },
         { text: "Candidates within 0.05 categories of the best are a [tie], listed in ADP order, not a decree" },
         {
@@ -399,7 +399,7 @@ export const draft: Track = {
           sub: [
             "snapshot the board under the session lock, so picks can land while it runs",
             "solve the plan, then price every candidate: first order from the curve's slopes, then exactly",
-            "solve the \"if he is gone\" scenarios, publish a recommendation event",
+            "solve the \"if they are gone\" scenarios, publish a recommendation event",
           ],
         },
         {
@@ -420,7 +420,7 @@ export const draft: Track = {
             ["0–9", "the plan is solved on the snapshot"],
             ["6", "pick 18 lands mid-solve: the result is marked stale, one more round queued"],
             ["9–15", "every candidate priced: first order at once, then exactly"],
-            ["15–20", "the \"if he is gone\" scenarios; the recommendation is published"],
+            ["15–20", "the \"if they are gone\" scenarios; the recommendation is published"],
             ["20", "the queued round starts on the board with pick 18 and any picks since"],
           ],
         },
@@ -434,19 +434,19 @@ export const draft: Track = {
       figure: "keeper-snake",
       bullets: [
         {
-          text: "A [keeper] is (team position, round, player); his overall pick follows from the draw",
+          text: "A [keeper] is (team position, round, player); their overall pick follows from the draw",
           formula: "snake",
           sub: ["a snake draft: odd rounds run forward, even rounds back"],
         },
         {
           text: "The pick log stays contiguous",
           sub: [
-            "when the clock reaches a keeper slot his pick is appended; a different player there is refused",
+            "when the clock reaches a keeper slot their pick is appended; a different player there is refused",
             "keepers sit on their teams' rosters from pick one",
           ],
         },
         {
-          text: "Every remaining player's ADP moves up by the keepers ranked ahead of him",
+          text: "Every remaining player's ADP moves up by the keepers ranked ahead of them",
           sub: ["in that [keeper-adp|keeper-adjusted] space the league drafts to ADP with no bias"],
         },
       ],
@@ -465,7 +465,7 @@ export const draft: Track = {
         read: [
           { text: "Each keeper's pick is appended to the log when the clock reaches 57 and 112" },
           {
-            text: "A player with ADP 40 and six keepers ranked ahead of him moves to 34",
+            text: "A player with ADP 40 and six keepers ranked ahead of them moves to 34",
             sub: ["keeper-adjusted ADP: in that space the league drafts to ADP"],
           },
         ],

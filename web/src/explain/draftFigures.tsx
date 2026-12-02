@@ -239,7 +239,7 @@ export function Survival() {
         ADP 110
       </text>
       <text className="sm" x="40" y="240">
-        read from now: given he is here, does he last; the league's own table carries the
+        read from now: given they are here, do they last; the league's own table carries the
       </text>
       <text className="sm" x="40" y="252">
         never-drafted share the normal model lacks
@@ -365,7 +365,7 @@ export function Plan() {
         pick 13
       </text>
       <text className="sm" x="20" y="114">
-        each box: the chance he lasts to it; value is z times that · every slot once, every player once
+        each box: the chance they last to it; value is z times that · every slot once, every player once
       </text>
       <text className="ac sm" x="20" y="148">
         only pick 1 is acted on; after the next real pick the whole plan is solved again
@@ -386,7 +386,7 @@ export function Price() {
   return (
     <svg viewBox="0 0 420 170" role="img" aria-label="The objective if each candidate is the next pick: the best, its ties, the priced rest">
       <text className="lbl" x="20" y="20">
-        objective if he is my next pick
+        objective if they are my next pick
       </text>
       {CANDS.map(([n, w, l, tie], i) => (
         <g key={n}>

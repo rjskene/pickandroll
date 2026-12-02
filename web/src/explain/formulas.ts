@@ -61,7 +61,7 @@ const zscore: Formula = (() => {
     ],
     vars: [
       { sym: zpc, meaning: "player p's score in category c, in the pool's spreads" },
-      { sym: sub(v("x"), [v("p"), ",", v("c")]), meaning: "his projected total in c over the horizon" },
+      { sym: sub(v("x"), [v("p"), ",", v("c")]), meaning: "their projected total in c over the horizon" },
       { sym: sub(v("x̄"), v("c")), meaning: "the pool's mean total in c" },
       { sym: sub(v("s"), v("c")), meaning: "the pool's spread in c: its standard deviation over the pool" },
       { sym: "pool", meaning: "as many players as the league's rosters hold, by total z, found in three passes" },
@@ -86,28 +86,28 @@ const impact: Formula = (() => {
   return {
     id: "impact",
     name: "Impact, for a percentage",
-    what: "The makes a player adds above a pool-average shooter on his own attempts, then scored like a count",
+    what: "The makes a player adds above a pool-average shooter on their own attempts, then scored like a count",
     lines: [
       [sub(v("I"), v("p")), "=", sub(v("m"), v("p")), "−", v("p̄"), "·", sub(v("a"), v("p"))],
       [v("p̄"), "=", frac(sum("m"), sum("a")), "    ", sub(v("z"), v("p")), "=", frac(sub(v("I"), v("p")), sub(v("s"), v("I")))],
       ["team %", "=", frac(sum("m"), sum("a")), "=", v("p̄"), "+", frac(sum("I"), sum("a"))],
     ],
     vars: [
-      { sym: sub(v("I"), v("p")), meaning: "player p's impact: his makes above a pool-average shooter" },
-      { sym: [sub(v("m"), v("p")), ", ", sub(v("a"), v("p"))], meaning: "his makes and his attempts over the horizon" },
+      { sym: sub(v("I"), v("p")), meaning: "player p's impact: their makes above a pool-average shooter" },
+      { sym: [sub(v("m"), v("p")), ", ", sub(v("a"), v("p"))], meaning: "their makes and their attempts over the horizon" },
       { sym: v("p̄"), meaning: "the pool's percentage: the pool's makes over its attempts" },
       { sym: sub(v("s"), v("I")), meaning: "the pool's spread of impact; its mean impact is zero, so z needs no mean" },
       { sym: "team %", meaning: "over a roster the sums give the team's percentage exactly: why impact adds" },
     ],
     given: [
       { sym: v("m"), value: fmt(I.m), say: "Player B's field goals made" },
-      { sym: v("a"), value: fmt(I.a), say: "his field goals attempted" },
+      { sym: v("a"), value: fmt(I.a), say: "their field goals attempted" },
       { sym: v("p̄"), value: fmt(I.p, 3), say: "the pool's field goal percentage" },
       { sym: sub(v("s"), v("I")), value: fmt(I.s), say: "the pool's spread of impact, in makes" },
     ],
     steps: [
-      step("a pool shooter's makes on his attempts", [fmt(I.p, 3), "·", fmt(I.a)], 470, dp(1)),
-      step("his makes above that", [fmt(I.m), "−", fmt(pool, 1)], 50, dp(1)),
+      step("a pool shooter's makes on their attempts", [fmt(I.p, 3), "·", fmt(I.a)], 470, dp(1)),
+      step("their makes above that", [fmt(I.m), "−", fmt(pool, 1)], 50, dp(1)),
       step("in the pool's spreads", frac(fmt(imp, 1), fmt(I.s)), 1.25, dp(2)),
     ],
     check: () => [I.p * I.a, I.m - I.p * I.a, (I.m - I.p * I.a) / I.s],
@@ -184,8 +184,8 @@ const impactSpread: Formula = (() => {
       [sub(v("s"), v("I")), "=", sqrt([frac("1", v("N")), big("Σ", v("p")), sup(Ip, "2")])],
     ],
     vars: [
-      { sym: Ip, meaning: "player p's impact: his makes above a pool-average shooter on his own attempts" },
-      { sym: [sub(v("m"), v("p")), ", ", sub(v("a"), v("p"))], meaning: "his makes and his attempts over the horizon" },
+      { sym: Ip, meaning: "player p's impact: their makes above a pool-average shooter on their own attempts" },
+      { sym: [sub(v("m"), v("p")), ", ", sub(v("a"), v("p"))], meaning: "their makes and their attempts over the horizon" },
       { sym: v("p̄"), meaning: "the pool's percentage: all its makes over all its attempts" },
       { sym: [sum(Ip), " = 0"], meaning: "the percentage times the pool's attempts is the pool's makes, so the mean impact is zero" },
       { sym: v("N"), meaning: "the pool's size, as for a count" },
@@ -221,8 +221,8 @@ const leagueBlend: Formula = (() => {
     what: "Each survival cell weighs the league's own drafts against the ADP formula by how many drafts there are",
     lines: [[v("S"), "(", v("k"), ")", "=", frac(v("D"), [v("D"), "+", "1"]), "·", Sk("rec"), "+", frac("1", [v("D"), "+", "1"]), "·", Sk("ADP")]],
     vars: [
-      { sym: [v("S"), "(", v("k"), ")"], meaning: "the chance he is still on the board at overall pick k" },
-      { sym: Sk("rec"), meaning: "the share of the league's drafts with him still there at k, by keeper-adjusted ADP" },
+      { sym: [v("S"), "(", v("k"), ")"], meaning: "the chance they are still on the board at overall pick k" },
+      { sym: Sk("rec"), meaning: "the share of the league's drafts with them still there at k, by keeper-adjusted ADP" },
       { sym: Sk("ADP"), meaning: "the ADP formula's chance at the same pick" },
       { sym: v("D"), meaning: "the drafts on record, by weight: a draft of another format counts for less" },
     ],
@@ -248,7 +248,7 @@ const adpSurvival: Formula = (() => {
   return {
     id: "adp-survival",
     name: "Survival from ADP",
-    what: "The chance a player is still on the board at a pick, from a normal draft slot around his ADP",
+    what: "The chance a player is still on the board at a pick, from a normal draft slot around their ADP",
     lines: [
       [v("S"), "(", v("k"), ")", "=", "1", "−", PHI, par(frac([v("k"), "−", v("a")], v("s")))],
       [v("s"), "=", "1.5", "+", "0.15", v("a")],
@@ -257,11 +257,11 @@ const adpSurvival: Formula = (() => {
     vars: [
       { sym: v("k"), meaning: "the overall pick asked about: my next pick" },
       { sym: v("n"), meaning: "the overall pick now" },
-      { sym: v("a"), meaning: "his ADP, shifted by the league's ADP bias where one is fitted" },
-      { sym: v("s"), meaning: "the spread of his draft slot, in picks: wider for a later ADP" },
+      { sym: v("a"), meaning: "their ADP, shifted by the league's ADP bias where one is fitted" },
+      { sym: v("s"), meaning: "the spread of their draft slot, in picks: wider for a later ADP" },
       { sym: PHI, meaning: "the standard normal CDF: the chance a normal draw falls below" },
-      { sym: [v("S"), "(", v("k"), ")"], meaning: "the chance he lasts to pick k, counted from pick one" },
-      { sym: [v("S"), "(", v("k"), " | ", v("n"), ")"], meaning: "the same, given he is on the board now: the one the plan uses" },
+      { sym: [v("S"), "(", v("k"), ")"], meaning: "the chance they last to pick k, counted from pick one" },
+      { sym: [v("S"), "(", v("k"), " | ", v("n"), ")"], meaning: "the same, given they are on the board now: the one the plan uses" },
     ],
     given: [
       { sym: v("a"), value: fmt(I.a), say: "Player C's ADP, no bias" },
@@ -269,7 +269,7 @@ const adpSurvival: Formula = (() => {
       { sym: v("k"), value: fmt(I.k), say: "my next pick" },
     ],
     steps: [
-      step("his spread", [fmt(1.5, 1), "+", fmt(0.15, 2), "·", fmt(I.a)], 6, dp(1)),
+      step("their spread", [fmt(1.5, 1), "+", fmt(0.15, 2), "·", fmt(I.a)], 6, dp(1)),
       step("lasts to 28, from pick one", at(I.k), 0.63, dp(2)),
       step("lasts to 21, from pick one", at(I.n), 0.93, dp(2)),
       step("lasts from 21 to 28", frac(fmt(S(I.k), 2), fmt(S(I.n), 2)), 0.68, dp(2)),
@@ -362,27 +362,27 @@ const planValue: Formula = (() => {
   return {
     id: "plan-value",
     name: "A planned pick's value",
-    what: "A player planned for a later pick counts only as far as he is likely to be there",
+    what: "A player planned for a later pick counts only as far as they are likely to be there",
     lines: [[sub(v("T"), c), "=", big("Σ", v("j")), big("Σ", v("p")), sub(v("z"), pc), sub(v("A"), pj), sub(v("y"), pj), "+", big("Σ", v("l")), sub(v("z"), [v("l"), ",", c])]],
     vars: [
       { sym: v("j"), meaning: "each of my remaining picks" },
       { sym: v("p"), meaning: "each available player" },
-      { sym: sub(v("z"), pc), meaning: "his z in category c" },
-      { sym: sub(v("A"), pj), meaning: "the chance he lasts to my j-th pick, read from now: 1 for the pick on the clock" },
-      { sym: sub(v("y"), pj), meaning: "1 when he is the plan for pick j, else 0: one player a pick, a player once" },
+      { sym: sub(v("z"), pc), meaning: "their z in category c" },
+      { sym: sub(v("A"), pj), meaning: "the chance they last to my j-th pick, read from now: 1 for the pick on the clock" },
+      { sym: sub(v("y"), pj), meaning: "1 when they are the plan for pick j, else 0: one player a pick, a player once" },
       { sym: v("l"), meaning: "the players already mine, keepers included, counted in full" },
       { sym: sub(v("T"), c), meaning: "the roster's expected total in c: what the objective scores" },
     ],
     given: [
       { sym: sub(v("z"), "C"), value: fmt(I.zc, 1), say: "Player C's total z, the nine summed for brevity" },
-      { sym: sub(v("A"), "C"), value: fmt(I.ac, 2), say: "his chance to last to my pick 28" },
+      { sym: sub(v("A"), "C"), value: fmt(I.ac, 2), say: "their chance to last to my pick 28" },
       { sym: sub(v("z"), "D"), value: fmt(I.zd, 1), say: "Player D's total z" },
-      { sym: sub(v("A"), "D"), value: fmt(I.ad, 2), say: "his chance to last to my pick 28" },
+      { sym: sub(v("A"), "D"), value: fmt(I.ad, 2), say: "their chance to last to my pick 28" },
     ],
     steps: [
       step("Player C at pick 28", [fmt(I.zc, 1), "·", fmt(I.ac, 2)], 2.72, dp(2)),
       step("Player D at pick 28", [fmt(I.zd, 1), "·", fmt(I.ad, 2)], 3.1, dp(2)),
-      step("Player D ahead, so the plan takes him", [fmt(I.zd * I.ad, 2), "−", fmt(I.zc * I.ac, 2)], 0.38, dp(2)),
+      step("Player D ahead, so the plan takes them", [fmt(I.zd * I.ad, 2), "−", fmt(I.zc * I.ac, 2)], 0.38, dp(2)),
     ],
     check: () => [I.zc * I.ac, I.zd * I.ad, I.zd * I.ad - I.zc * I.ac],
     source: "optim/horizon.py under src/",
@@ -395,7 +395,7 @@ const price: Formula = (() => {
   return {
     id: "price",
     name: "A candidate's price",
-    what: "Force the candidate to be my pick now and solve again; the categories lost are his price",
+    what: "Force the candidate to be my pick now and solve again; the categories lost are their price",
     lines: [
       [sub("price", v("i")), "=", sup(v("E"), "*"), "−", Ei],
       ["a tie when", " ", sub("price", v("i")), "≤", "0.05"],
@@ -471,7 +471,15 @@ const categoryOdds: Formula = (() => {
     what: "My lead over the opponent, measured in our combined spread, read off the normal curve",
     lines: [
       [v("P"), "=", PHI, par(frac([sub(v("T"), "1"), "−", sub(v("T"), "2")], root))],
-      [sup(sub(v("σ"), v("i")), "2"), "=", sub(v("φ"), v("c")), sub(v("T"), v("i"))],
+      [
+        sup(sub(v("σ"), v("i")), "2"),
+        "=",
+        sub(v("φ"), v("c")),
+        sub(v("T"), v("i")),
+        "+",
+        big("Σ", v("p")),
+        par([sub(v("v"), v("p")), sup(sub(v("r"), v("p")), "2"), "+", sup(par([v("κ"), sub(v("n"), v("p")), sub(v("r"), v("p"))]), "2")]),
+      ],
       [sub(v("P"), "TO"), "=", PHI, par(frac([sub(v("T"), "2"), "−", sub(v("T"), "1")], root))],
     ],
     vars: [
@@ -479,6 +487,11 @@ const categoryOdds: Formula = (() => {
       { sym: sub(v("T"), "2"), meaning: "the opponent's final, the same way" },
       { sym: [s2("1"), ", ", s2("2")], meaning: "the variance of each final" },
       { sym: sub(v("φ"), v("c")), meaning: "the category's fitted dispersion: variance per unit of total; points 3.17" },
+      { sym: big("Σ", v("p")), meaning: "over the team's started players with games left: the extras shrink as the week is played" },
+      { sym: sub(v("n"), v("p")), meaning: "player p's games expected in the rest: each started game less its chance of being missed" },
+      { sym: sub(v("v"), v("p")), meaning: "the variance of those games: each game's miss chance times one less it" },
+      { sym: sub(v("r"), v("p")), meaning: "their per-game line in the category" },
+      { sym: v("κ"), meaning: "the line's own error, as a share of it: 0.25 by default" },
       { sym: "%", meaning: "a percentage uses the binomial variance of makes on the attempts instead" },
       { sym: PHI, meaning: "the standard normal CDF" },
       { sym: v("P"), meaning: "the odds of winning the category; the nine sum to expected categories won" },
@@ -487,6 +500,7 @@ const categoryOdds: Formula = (() => {
       { sym: sub(v("T"), "1"), value: fmt(I.t1), say: "my points: so far plus the rest of the week" },
       { sym: sub(v("T"), "2"), value: fmt(I.t2), say: "the opponent's points" },
       { sym: sub(v("φ"), "PTS"), value: fmt(I.f, 2), say: "the points dispersion" },
+      { sym: v("κ"), value: "0", say: "both extras at 0 here, as with no miss chance and no line error" },
     ],
     steps: [
       step("my variance", [fmt(I.f, 2), "·", fmt(I.t1)], 1933.7, dp(1)),
@@ -496,7 +510,7 @@ const categoryOdds: Formula = (() => {
       step("the odds of winning points", [PHI, "(", fmt(z, 2), ")"], 0.74, dp(2)),
     ],
     check: () => [v1, v2, sd, z, phi(z)],
-    source: "api/season_week.py",
+    source: "season/weekly.py · team_week; season/spread.py",
   };
 })();
 
@@ -514,14 +528,14 @@ const bid: Formula = (() => {
       [v("b"), "=", "min", par(["⌊", v("B"), "⌋", ",", "round", par([v("f"), "·", v("s"), "·", v("m")])])],
     ],
     vars: [
-      { sym: v("g"), meaning: "the move's gain on the judging horizon, in expected categories won" },
+      { sym: v("g"), meaning: "the move's gain on its horizon; a plan step or a pick: its score, the week gain in a playoff week" },
       { sym: gbar, meaning: "the typical gain: the fortnight's median recommended move, or the plan floor at first" },
       { sym: v("m"), meaning: "the gain in typical gains, rounded; 1 or less with no flag is a routine stream, bid $0" },
-      { sym: v("f"), meaning: "the flag factor: 1, or 2 for a breakout flag, 3 for a strong one" },
-      { sym: v("s"), meaning: "the FAAB sizing knob, 1.0 while unset; the hill-climb may tune it" },
+      { sym: v("f"), meaning: "the flag factor: 1, or 2 for a breakout flag, 3 for a strong one; 1 when the flag lifted the line" },
+      { sym: v("s"), meaning: "the FAAB sizing knob, 1.0 while unset; the hill-climb does not step it" },
       { sym: v("B"), meaning: "the budget left, in dollars" },
       { sym: "round", meaning: "half up; a free agent costs $0, and a struck bid is a $0 claim" },
-      { sym: v("b"), meaning: "the bid, with its reason in the queue" },
+      { sym: v("b"), meaning: "the bid, with its reason in the queue; a pick with the user's own bid takes theirs" },
     ],
     given: [
       { sym: v("g"), value: fmt(I.g, 2), say: "the move's gain" },
@@ -559,7 +573,7 @@ const claimOdds: Formula = (() => {
     ],
     steps: [
       step("teams ahead of me", [fmt(I.p), "−", "1"], 3, dp(0)),
-      step("each one passes on him", ["1", "−", fmt(I.q, 1)], 0.7, dp(1)),
+      step("each one passes on them", ["1", "−", fmt(I.q, 1)], 0.7, dp(1)),
       step("all of them pass", sup(fmt(1 - I.q, 1), fmt(I.p - 1)), 0.343, dp(3)),
     ],
     check: () => [I.p - 1, 1 - I.q, (1 - I.q) ** (I.p - 1)],
@@ -580,12 +594,14 @@ const executesAt: Formula = (() => {
       [tx, "=", "max", par([sub(v("t"), "q"), "+", "60 min", ",", sub(v("t"), "e")])],
       ["due when", " ", tx, "≤", "now"],
       ["and not struck, with no outcome yet"],
+      ["and, for a week plan's step, each earlier step it needs landed"],
     ],
     vars: [
       { sym: sub(v("t"), "q"), meaning: "when the entry was queued" },
       { sym: "60 min", meaning: "the veto window: the hour the user has to strike it" },
       { sym: sub(v("t"), "e"), meaning: "the day's execute time: 07:00 Central by default, Sunday's own 22:30" },
       { sym: tx, meaning: "the earliest a pass may act on the entry" },
+      { sym: "a plan's step", meaning: "waits on each earlier step it cannot stand without: one whose add it drops, or needs to fit" },
     ],
     given: [
       { sym: sub(v("t"), "e"), value: hhmm(I.e), say: "the user's execute time" },

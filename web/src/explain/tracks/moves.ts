@@ -1,8 +1,9 @@
-// The moves and trades track (#285): the overview (#282), then four steps, from the weekly odds
-// to bids, claims and trades. Every card is bullets: key ideas with their sub-ideas, two levels,
-// no paragraphs (the user's rule, #282). Sources are docs/ADD_DROP.md, docs/AUTOPILOT.md,
-// api/season_week.py, api/season_queue.py and the keep rule in season/moves.py; the overview's
-// times are the routines' (the daily track's day line).
+// The moves and trades track (#285): the overview (#282), then five steps, from the weekly odds
+// to the queue's choice and to bids, claims and trades. Every card is bullets: key ideas with
+// their sub-ideas, two levels, no paragraphs (the user's rule, #282). Sources are docs/ADD_DROP.md,
+// docs/AUTOPILOT.md, season/weekly.py, season/plans.py, season/picks.py, season/reserve.py,
+// api/season_queue.py and the keep rule in season/moves.py; the overview's times are the
+// routines' (the daily track's day line).
 import type { Track } from "../types";
 
 export const moves: Track = {
@@ -10,7 +11,7 @@ export const moves: Track = {
   title: "Moves & trades",
   short: "Moves",
   lede: "Which add and drop raises my expected categories, this week and over three, without costing the season.",
-  labels: ["Overview", "Weekly odds", "Horizons", "Keep rule", "Bids & trades"],
+  labels: ["Overview", "Weekly odds", "Horizons", "Keep rule", "The queue", "Bids & trades"],
   steps: [
     {
       id: "overview",
@@ -19,11 +20,11 @@ export const moves: Track = {
       intro: true,
       figure: "moves-intro",
       bullets: [
-        { text: "The goal: the most [ecw|expected categories won] each week, [season-first|never trading the season] for one week" },
-        { text: "Every add and drop is ranked on weekly odds: this week, and weeks 2 to 4, the season beside" },
+        { text: "The goal: the most [ecw|expected categories won] a week, or matchup odds where a week is one win; [season-first|season first]" },
+        { text: "The [queue] scores this week plus 0.33 times weeks 2 to 4, the season beside; the user's [pick|picks] go first" },
         {
           text: "The [protected|keep rule] and the [guard|season guard] stand outside the horizons",
-          sub: ["a protected player is never dropped; every set keeps the rest of the season at zero or more"],
+          sub: ["a protected player is never dropped; every recommended set keeps the season at zero or more"],
         },
         {
           text: "Claims: a sized [faab|FAAB] bid in the public leagues; claim odds in the private league",
@@ -32,7 +33,7 @@ export const moves: Track = {
         {
           text: "Automated on the VM: the day's [queue] is built at 05:00 and again at 21:00",
           sub: [
-            "passes at 09:15, 15:00 and 22:40 place the claims; the 15:00 pass sets the lineups",
+            "passes at 09:15, 15:00 and 22:40 place claims; lineups at 05:00, then 15:00 or the pre-tip pass",
             "no claim goes before the [execute-time|execute time]; until then the user can [strike] it",
           ],
         },
@@ -54,7 +55,7 @@ export const moves: Track = {
           head: ["Time", "what happens"],
           rows: [
             ["05:00", "the daily exports, reads Yahoo and solves: the week projected on my slots"],
-            ["05:20", "add Player A, drop Player B: +0.30 this week, +0.12 on weeks 2 to 4, the season +0.4"],
+            ["05:20", "add Player A, drop Player B: +0.30 this week, +0.12 on weeks 2 to 4, score 0.34, season +0.4"],
             ["05:24", "the move is queued with a $5 bid; it executes at 09:00, at least an hour after queueing"],
             ["07:40", "the user reads the Queue screen and lets it stand; a strike would stop it"],
             ["09:15", "the morning pass opens the add page, checks it and places the $5 claim"],
@@ -75,27 +76,34 @@ export const moves: Track = {
       figure: "weekly-odds",
       bullets: [
         {
-          text: "Each player's per-game rates times his team's games in the week, on the ten startable slots",
+          text: "Each player's per-game rates times the games they are expected to play, on the ten startable slots",
           sub: [
-            "rates: the source's rest-of-season line, Yahoo's seven-day projection, or a [blend]",
+            "rates: the source's line moved toward [recent-form|recent form], Yahoo's seven-day line, or a [blend]",
             "each day the players with a game fill the slots exactly, best first",
+            "a started game counts less its chance of being missed, by status and the days ahead",
           ],
         },
-        { text: "A category's variance is a fitted dispersion times its weekly total" },
+        {
+          text: "A category's variance: a fitted dispersion times its total, plus the line's error and missed games",
+          sub: ["the extras count only the games left, so the spread narrows as the week is played"],
+        },
         {
           text: "The odds of winning a category: my lead over the opponent, measured in our combined spread",
           formula: "category-odds",
           sub: ["the matchup's week so far is added to both totals first"],
         },
-        { text: "[ecw|Expected categories won] is the sum of the nine" },
+        {
+          text: "[ecw|Expected categories won] is the sum of the nine",
+          sub: ["where a week is one win, moves are valued on the odds of winning the matchup instead"],
+        },
       ],
-      source: ["docs/ADD_DROP.md · the weekly projection", "api/season_week.py"],
+      source: ["docs/ADD_DROP.md · the weekly projection", "season/weekly.py · team_week", "season/spread.py, season/recent.py"],
       example: {
         title: "One matchup week: four of the nine",
         lead: [
           {
             text: "My finals and the opponent's: the week so far plus the projected rest",
-            sub: ["the spread from each category's fitted dispersion: points 3.17, rebounds 1.34"],
+            sub: ["the spread from the fitted dispersion alone: points 3.17, rebounds 1.34", "the line's error and missed games set at zero, to keep the sums short"],
           },
         ],
         table: {
@@ -126,22 +134,23 @@ export const moves: Track = {
         },
         {
           text: "Three weeks: weeks 2 to 4 against the field",
-          sub: ["the mean over the other teams of the per-opponent odds on their projected rosters"],
+          sub: ["the mean of per-opponent odds; every roster legal, an O or INJ out until ESPN's return date"],
         },
         {
           text: "[season-first|Season first]: the rest of the season sits beside both, in value units",
-          sub: ["every move shows both gains, whichever horizon chose it"],
         },
         {
-          text: "The search tries every (add, drop) pair exactly, on the same evaluator as the Matchup card",
-          sub: ["the set under the weekly add limit: greedy swaps, then a replacement pass", "so the UI says recommended, never a stronger word"],
+          text: "The search values single moves exactly, then builds the set under the weekly add limit",
+          sub: [
+            "among the 30 best adds, then 30 more the season guard admits: greedy swaps, a replacement pass",
+            "placed claims count as made, each add on the roster from their clear day",
+            "a heuristic, 90 seconds a solve: the UI says recommended, never a stronger word",
+          ],
         },
-        {
-          text: "A player I dropped within the league's waiver days is never added back the same stretch",
-          sub: ["a re-add would be a claim on my own drop"],
-        },
+        { text: "A flagged add against one of my three marginal players, or no drop, plays on a [lift|lifted line]" },
+        { text: "A player I dropped within the league's waiver days is never added back the same stretch" },
       ],
-      source: ["docs/ADD_DROP.md · horizons, the search", "api/season_week.py · first_day", "api/season_queue.py · dropped_recently"],
+      source: ["docs/ADD_DROP.md · horizons, the search", "season/pool.py, season/lift.py", "api/season_week.py · first_day", "api/season_queue.py · dropped_recently"],
       example: {
         title: "Three candidate moves on both horizons",
         lead: [
@@ -173,11 +182,11 @@ export const moves: Track = {
       bullets: [
         { text: "A three-week horizon values a player out for three weeks at about nothing, so the keep rule stands outside it" },
         {
-          text: "[protected|Protected]: all three, on his rest-of-season line; then never a drop on any horizon",
+          text: "[protected|Protected]: all three, on their rest-of-season line; then never a drop on any horizon",
           sub: [
             "net positive: above the pool's average",
             "not beaten by the best available add by the [floor|protection floor]",
-            "back this season; out, he goes to an open IL slot instead",
+            "back this season, an INJ from their ESPN return date; out, they go to an open IL slot",
           ],
         },
         {
@@ -185,6 +194,7 @@ export const moves: Track = {
           sub: ["a replacement-level player out a few days is streamed like any other"],
         },
         { text: "Yahoo's can't-cut list protects on its own" },
+        { text: "A cleared IL player takes an open spot; with none, their drop is chosen on the queue's score" },
         {
           text: "The [guard|season guard] holds every recommended set to a rest of the season of zero or more",
           sub: ["it says what it held back, and what the guarded set forgoes"],
@@ -211,8 +221,70 @@ export const moves: Track = {
           ],
         },
         read: [
-          { text: "Player A stays though out twelve days: a three-week horizon alone would drop him" },
+          { text: "Player A stays though out twelve days: a three-week horizon alone would drop them" },
           { text: "With the floor at zero, neither Player B nor Player C would be kept" },
+        ],
+      },
+    },
+    {
+      id: "queue",
+      title: "Choose the week's moves: picks, a plan or the set",
+      kicker: "the queue's choice",
+      figure: "queue-choice",
+      bullets: [
+        {
+          text: "The user's [pick|picks] come first, each with the drop they named or the one that costs least",
+          sub: [
+            "the keep rule and held slots hold; the season guard, the floor and the re-add rule do not",
+            "a pick leaves once its player is on any team, or after seven days",
+          ],
+        },
+        {
+          text: "Then a [week-plan|week plan] or the three weeks' set, each scored: this week plus 0.33 times weeks 2 to 4",
+          sub: [
+            "the plan leads when it keeps the rules and beats the set's score by the plan floor, 0.10",
+            "where a week is one win, both are scored in matchup odds and the floor is 0.03",
+          ],
+        },
+        { text: "A playoff week counts the matchup odds alone, on a 0.03 floor" },
+        {
+          text: "A plan step whose loss costs under half the floor is trimmed: no add or claim is spent on it",
+          sub: ["the Moves card keeps the plan as searched; the queue and what executes are the trimmed plan"],
+        },
+        {
+          text: "The week's last add is a [reserve] until Friday",
+          sub: [
+            "only a move worth more than the typical gain, an add or must-add flag, or a pick uses it",
+            "[recut|no quick re-cut]: a player added within three days goes only for that much, or when out",
+          ],
+        },
+      ],
+      source: ["docs/ADD_DROP.md · week plans", "docs/AUTOPILOT.md · the queue, picks", "season/plans.py · for_queue, trimmed", "season/picks.py, season/reserve.py"],
+      example: {
+        title: "One public league's queue on a Tuesday",
+        lead: [
+          {
+            text: "All four of the week's adds left; the plan floor 0.10, the typical gain 0.15",
+            sub: ["score: this week plus 0.33 times weeks 2 to 4; the players and gains are made up"],
+          },
+        ],
+        table: {
+          head: ["Line", "this week", "three weeks", "score"],
+          num: [1, 2, 3],
+          rows: [
+            ["the user's pick: Player F for Player G", "+0.08", "+0.10", "0.11"],
+            ["the three weeks' set: Player C for Player D", "+0.05", "+0.40", "0.18"],
+            ["plan step 1, Tuesday: Player A for Player B", "+0.24", "+0.12", "0.28"],
+            ["plan step 2, Thursday: Player E for Player A", "+0.07", "0.00", "0.07"],
+            ["plan step 3, Saturday: Player H for Player E", "+0.02", "0.00", "0.02"],
+            ["the week plan, trimmed to steps 1 and 2", "+0.31", "+0.12", "0.35"],
+          ],
+        },
+        read: [
+          { text: "The pick goes first; the keep rule judges it, the guard and the floor leave it to the user" },
+          { text: "Step 3 is trimmed: leaving it out costs 0.02, under half the 0.10 floor" },
+          { text: "The plan leads: 0.35 beats the set's 0.18 by 0.17, more than the floor" },
+          { text: "Step 2 waits for step 1 to land; the fourth add stays in reserve until Friday" },
         ],
       },
     },
@@ -227,8 +299,8 @@ export const moves: Track = {
           formula: "bid",
           sub: [
             "a cleared free agent is added at once for $0; a claim lands at Yahoo's overnight run",
-            "the bid: the gain in multiples of the typical gain, at least $1; doubled or tripled for a flag",
-            "clamped to the budget left; [queue|queued] with its reason, and a [strike|struck] bid is a $0 claim",
+            "the bid: the gain in typical gains; one or less with no flag is a routine stream at $0",
+            "a flag doubles or triples it, unless the flag already lifted the move's line; [queue|queued] with its reason",
           ],
         },
         {
@@ -236,17 +308,17 @@ export const moves: Track = {
           formula: "claim-odds",
           sub: [
             "an add before a player's game plays that night",
-            "no bid: the odds that no team ahead in priority claims him, at an assumed rate, shown as assumed",
-            "suggestions only: every move there is the user's own",
+            "no bid: the odds that no team ahead in priority claims them, at an assumed rate, shown as assumed",
+            "one win a week, valued on matchup odds; suggestions by hand, each passing the queue's checks",
           ],
         },
         {
           text: "A proposed trade is scored on both horizons with the season beside",
-          sub: ["the least costly drop and the best fill named; the margin that makes it neutral reported", "nothing sends or accepts a trade"],
+          sub: ["the least costly drop and the best fill named; the margin that makes it neutral reported"],
         },
-        { text: "The hill-climb may tune the bid sizing within bounds" },
+        { text: "The bid sizing is a knob at 1.0; the hill-climb does not step it" },
       ],
-      source: ["docs/ADD_DROP.md · the two kinds of league, trades", "docs/AUTOPILOT.md · the bid rule", "api/season_queue.py"],
+      source: ["docs/ADD_DROP.md · the two kinds of league, trades", "docs/AUTOPILOT.md · the bid rule", "season/autopilot.py · bid_of", "api/season_queue.py"],
       example: {
         title: "A claim in a public league, and one in the private league",
         lead: [
@@ -266,6 +338,7 @@ export const moves: Track = {
           ],
         },
         read: [
+          { text: "Had the flag lifted the move's line, the bid would stay $3: the gain already counts it" },
           { text: "A struck bid stands as a $0 claim; a cleared free agent is added at once for $0" },
           { text: "A trade is scored the same way, both horizons and the season beside; nothing sends it" },
         ],

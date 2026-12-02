@@ -4,11 +4,11 @@
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import AnimFrame from "./AnimFrame";
-import { DailyFlow, EntryDay, EveningBuild, EveningPass, ExecutorModes, HostWatchdog, LatePass, SigninCheck } from "./dailyFigures";
+import { DailyFlow, EntryDay, EveningBuild, EveningPass, ExecutorModes, HostWatchdog, LatePass, PreTip, SigninCheck } from "./dailyFigures";
 import { DAY_END, DAY_SECONDS, dayLanes, dayNow, dayTicks } from "./dayline";
 import type { Day } from "./dayline";
 import { DraftIntro, KeeperSnake, Objective, Plan, PoolPasses, Price, SolveAhead, Survival, YahooRoom } from "./draftFigures";
-import { BidsTrades, Horizons, KeepRule, MovesIntro } from "./movesFigures";
+import { BidsTrades, Horizons, KeepRule, MovesIntro, QueueChoice } from "./movesFigures";
 import { Arrow } from "./svg";
 import type { FigureId } from "./types";
 
@@ -75,7 +75,7 @@ function WeeklyOdds() {
         the odds: my lead Δ, measured in our combined spread
       </text>
       <text className="sm" x="30" y="228">
-        each spread: a fitted dispersion times the weekly total
+        each spread: a fitted dispersion times the total, plus the line's error and missed games
       </text>
       <line className="axis" x1="30" y1="170" x2="400" y2="170" />
     </svg>
@@ -106,7 +106,7 @@ function DayLine() {
       hint={`play runs the day in ${DAY_SECONDS} s; drag the slider, or step from event to event`}
       rangeLabel="time of day, in minutes"
       label="The day's actions on one 24-hour line, each lit while it may run and hatched while it may not, under a sweeping clock"
-      caption="One lane per action, Central time. The windows, the execute time and the veto rule, the tip-off lock, the hard stop and the Sunday turn are the routines' and the docs'; the run lengths, the 05:40 entry and the 18:00 tip-off are an example day. The last lane is the sessions' working agreement, not a gate in the code: no pull, checkout, source edit or API restart while a routine window is open or a draft room is on the server. Reduced motion shows the final frame."
+      caption="One lane per action, Central time. The windows, the execute time and the veto rule, the tip-off lock, the hard stop, the Sunday turn and the pre-tip slate are the routines' and the docs'; the run lengths, the 05:40 entry and the 18:00 tip-off are an example day, the pre-tip pass shown on (it is off by default). The last lane is the deploy's own guard: update.sh refuses while a routine runs or fires within 10 minutes, and under a live draft room. Reduced motion shows the final frame."
     >
       <span className="seg small" role="group" aria-label="which day">
         {DAYS.map((d) => (
@@ -116,7 +116,7 @@ function DayLine() {
         ))}
       </span>
       <label className="ex-chk">
-        <input type="checkbox" checked={room} onChange={(e) => setRoom(e.target.checked)} /> a draft room is on the server
+        <input type="checkbox" checked={room} onChange={(e) => setRoom(e.target.checked)} /> a draft room is live
       </label>
     </AnimFrame>
   );
@@ -137,6 +137,7 @@ export const FIGURES: Record<FigureId, () => ReactElement> = {
   "weekly-odds": WeeklyOdds,
   horizons: Horizons,
   "keep-rule": KeepRule,
+  "queue-choice": QueueChoice,
   "bids-trades": BidsTrades,
   "day-line": DayLine,
   "signin-check": SigninCheck,
@@ -145,6 +146,7 @@ export const FIGURES: Record<FigureId, () => ReactElement> = {
   "entry-day": EntryDay,
   "executor-modes": ExecutorModes,
   "late-pass": LatePass,
+  "pre-tip": PreTip,
   "evening-build": EveningBuild,
   "evening-pass": EveningPass,
 };

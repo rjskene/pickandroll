@@ -28,6 +28,7 @@ export type FigureId =
   | "weekly-odds"
   | "horizons"
   | "keep-rule"
+  | "queue-choice"
   | "bids-trades"
   | "day-line"
   | "signin-check"
@@ -36,6 +37,7 @@ export type FigureId =
   | "entry-day"
   | "executor-modes"
   | "late-pass"
+  | "pre-tip"
   | "evening-build"
   | "evening-pass";
 
