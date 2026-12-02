@@ -114,6 +114,8 @@ games.
   categories, or fantasy points). Augmenting paths let a starter move to another slot to make
   room, so the assignment is exact. `weekly.starters` takes any value vector, for #94.
 - **Totals.** Per-game rate times games started, summed; FG% and FT% from makes and attempts.
+  Since #487 each started game counts less its chance of being missed, `sum (1 − m)` ("The
+  week's spread and missed games", below); the games and starts shown stay whole games.
 - **Two systems.** Basketball Monster, the default: the newest rest-of-season export, per game
   as totals over games, matched to Yahoo ids. Yahoo: the players page's Next 7 Days (proj) view
   (`S_PS7`), its seven-day totals over its GP. The public refresh reads that view after the
@@ -134,7 +136,9 @@ games.
   file's system reaches the routines' solves (the digest's moves and lineups) and not the panel.
   The decision log records it on each entry (`knobs.file_system`), and the scorecard projects a
   week on the system in force when the week began ("Scorecard", below).
-- **Spread.** A counting category's weekly variance is φ_c times its weekly total. A percentage's
+- **Spread.** A counting category's weekly variance is φ_c times its weekly total, plus (since #487)
+  the variance of the games played and the line's own error ("The week's spread and missed games",
+  below). A percentage's
   variance sums, over started games, the binomial variance of makes on the attempts plus the
   attempts' own variance times (p − p_team)², taken over the team's total attempts. A points
   league uses Σ w_s² φ_s total_s. φ was fitted on ESPN's public 2025-26 game logs: 245 players
