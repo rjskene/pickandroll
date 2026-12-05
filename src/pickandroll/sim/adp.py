@@ -149,7 +149,12 @@ class Draft:
     how the named seats draft: under :data:`OWN_DRAFT`, the default here and the rule before the
     PR, on a board of their own (:func:`seat_board`); under :data:`MARKET_DRAFT` as the rival in
     that seat on that path would, on the same draw, less the players the seat's own forecaster
-    has no value for (:func:`market_seat_board`)."""
+    has no value for (:func:`market_seat_board`).
+
+    ``handicap`` (PR handicap, a harder test league): the rounds the arm's seat forfeits, its
+    picks in the first ``handicap`` rounds made up after the last (``state.board_draft``'s
+    ``forfeit``). It names one seat, drafting under :data:`MARKET_DRAFT`; 0, the default, is
+    the draft before the PR. No board and no draw reads it."""
 
     picks: Mapping[int, float]
     spread: Spread
@@ -157,12 +162,28 @@ class Draft:
     path: int
     seats: Mapping[int, Mapping[int, Mapping[str, float]]] = field(default_factory=dict)
     rule: str = OWN_DRAFT
+    handicap: int = 0
 
     def __post_init__(self) -> None:
         if self.rule not in SEAT_DRAFTS:
             raise ValueError(
                 f"a seat's draft rule is one of {', '.join(SEAT_DRAFTS)}, not {self.rule!r}"
             )
+        if isinstance(self.handicap, bool) or not isinstance(self.handicap, int):
+            raise TypeError(f"a seat's handicap is a whole number of rounds, not {self.handicap!r}")
+        if self.handicap < 0:
+            raise ValueError(f"a seat's handicap is 0 or more rounds, not {self.handicap}")
+        if self.handicap and (self.rule != MARKET_DRAFT or len(self.seats) != 1):
+            raise ValueError(
+                f"a handicap of {self.handicap} round(s) is one arm's seat's, drafting as the "
+                f"market does ({MARKET_DRAFT}); this draft names {len(self.seats)} seat(s) "
+                f"under {self.rule}"
+            )
+
+    def forfeit(self) -> dict[int, int]:
+        """The rounds each seat forfeits (``state.board_draft``'s ``forfeit``): the named
+        seat's handicap, nobody's at 0."""
+        return dict.fromkeys(self.seats, self.handicap) if self.handicap else {}
 
 
 def rival_board(
