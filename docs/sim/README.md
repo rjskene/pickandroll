@@ -1995,7 +1995,7 @@ What does not move:
   table and a room's record are as they were.
 - A screen's record takes only a cell's `difference`, so it gains nothing.
 - The finish measures add keys and move no outcome, so `replay_version` did not move, as with
-  `by_path` (the capability log dates them, `pr-` mark, kind `measure`).
+  `by_path` (the capability log dates them: mark `pr-512`, kind `measure`).
 - A record written before them has none, and every reader takes a record with or without them.
 
 **The league rules** (`shapes.LeagueRules`, PR D4c, PR Fa, PR Fb, the format PR). How the run's

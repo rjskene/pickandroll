@@ -87,7 +87,7 @@ DYNAMIC_PR = 503
 #: The draft handicap's pull request (#172, PR handicap), set when it is opened.
 HANDICAP_PR = 511
 #: The finish measures' pull request (#172, PR measures), set when it is opened.
-MEASURES_PR = 0
+MEASURES_PR = 512
 #: The log, oldest first (by the day it landed, then by pull request).
 LOG: tuple[Mark, ...] = (
     Mark(
