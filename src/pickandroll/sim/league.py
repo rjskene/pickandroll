@@ -481,3 +481,71 @@ def summary(result: SeasonResult, me: int) -> dict[str, Any]:
         "matchup_wins": o.matchup_wins,
         "record": list(o.record),
     }
+
+
+# --------------------------------------------------------------------------- finish measures
+#: The finish measures a pair's record adds beside its five outcomes (#172, PR measures): read
+#: from the season's own weekly totals and standings, so no season is played otherwise.
+FINISH = ("all_play", "playoff_margin")
+
+
+def _result_of(r: WeekResult, each: bool) -> float:
+    """A week's result in the format's units: categories won (a tie half) in a league that counts
+    every category, else the matchup (1, a tie 0.5, 0)."""
+    if each:
+        return r.category_wins
+    return {"W": 1.0, "T": 0.5, "L": 0.0}[r.outcome]
+
+
+def all_play(spec: LeagueSpec, totals: Mapping[int, Mapping[int, Totals]], me: int) -> float | None:
+    """My all-play result (PR measures): each regular week, my week scored against every other
+    team's (:func:`week_result`, as a matchup is) in the format's units, the mean over those
+    teams; then the mean over the regular weeks. In a one-win or a points league it is the share
+    of all those matchups I win (a tie half), in a league that counts every category the
+    categories I win in one (a tie half). It reads every team's week, not the schedule's pairs,
+    so it does not ride on whom the schedule drew. None with no other team or no regular week."""
+    others = [t for t in spec.teams if t != me]
+    weeks = spec.regular_weeks
+    if not others or not weeks:
+        return None
+    each = each_category(spec)
+    means = []
+    for week in weeks:
+        got = totals.get(week, {})
+        mine = got.get(me, {})
+        means.append(
+            sum(_result_of(week_result(mine, got.get(t, {}), spec), each) for t in others)
+            / len(others)
+        )
+    return sum(means) / len(means)
+
+
+def standing_measure(s: Standing, spec: LeagueSpec) -> float:
+    """What the standings count for ``s`` (PR measures): its category wins (a tie half) in a
+    league that counts every category, else its matchup wins (a tie half)."""
+    return s.category_wins if each_category(spec) else s.wins + 0.5 * s.ties
+
+
+def playoff_margin(result: SeasonResult, spec: LeagueSpec, me: int) -> float | None:
+    """My margin to the playoff line after the regular weeks (PR measures), in the standings'
+    units (:func:`standing_measure`): when I am in, my measure less the first team out's; when I
+    am out, less the last team in's. So it is above 0 for a seat clear of the line, below 0 for
+    one short of it, and 0 for a seat level with the line (the tiebreak decided). None in a
+    league with no line: no playoff team, or every team in."""
+    line = spec.playoff_teams
+    table = {s.rank: s for s in result.standings}
+    if not 0 < line < len(table):
+        return None
+    mine = next(s for s in result.standings if s.team == me)
+    other = table[line + 1] if mine.rank <= line else table[line]
+    return standing_measure(mine, spec) - standing_measure(other, spec)
+
+
+def finish(
+    spec: LeagueSpec, totals: Mapping[int, Mapping[int, Totals]], result: SeasonResult, me: int
+) -> dict[str, float | None]:
+    """My finish measures (:data:`FINISH`) of a season played on ``totals``."""
+    return {
+        "all_play": all_play(spec, totals, me),
+        "playoff_margin": playoff_margin(result, spec, me),
+    }

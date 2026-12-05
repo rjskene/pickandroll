@@ -1964,6 +1964,40 @@ every reader takes a record with it or without it. The knob reads table is one
 per arm, as before: no axis of the grid changes what a seat reads (`policy.Shape`), and a test
 says so.
 
+**The finish measures** (PR measures). Rank, playoff odds and title odds are coarse, and they
+ride on the draw of the schedule and the bracket. So since PR measures each cell of a pair's
+record keeps two finish measures beside the five outcomes. They sit under the cell's own
+`finish`, by arm (`a`, `b`) and as the difference (`difference`, B less A), each a mean with its
+SE and count over the paths that stand. The record's top-level `finish` names them in words in
+the run's league units (`cli.finish_words`). Both are read from each path's own weekly totals
+and standings (`league.finish`, from `VariantResult.totals`), so no season is played otherwise.
+- **`all_play`** (`league.all_play`). Each regular week, the seat's week is scored against every
+  other team's, as a matchup is, and averaged over those teams; then averaged over the regular
+  weeks. In a one-win league it is the share of those matchups the seat wins (a tie half); in a
+  points league the same on fantasy points; in a league that counts every category, the
+  categories it wins in one matchup (a tie half). It reads every team's week, not the schedule's
+  pairs, so whom the schedule drew does not move it.
+- **`playoff_margin`** (`league.playoff_margin`). After the regular weeks, the seat's standing
+  measure less the line's, in the standings' units: its category wins in a league that counts
+  every category, else its matchup wins (a tie half).
+  - When the seat is in, the line is the first team out; when it is out, the last team in.
+  - So the margin is above 0 for a seat clear of the line, below 0 for one short of it, and 0 for
+    one level with it (the tiebreak decided).
+  - A league with no line (no playoff team, or every team in) has none.
+- **Expected title** is not recorded. The title is one draw of the bracket, and an exact
+  expectation would need each round's odds, which no path holds; any model of them would not be
+  exact.
+
+What does not move:
+- The screens and the tunes still search on their measure. No verdict and no default reads the
+  finish measures.
+- The five outcomes, `by_path` (and so a trace's check), the paths' distinctness, the by-axis
+  table and a room's record are as they were.
+- A screen's record takes only a cell's `difference`, so it gains nothing.
+- The finish measures add keys and move no outcome, so `replay_version` did not move, as with
+  `by_path` (the capability log dates them, `pr-` mark, kind `measure`).
+- A record written before them has none, and every reader takes a record with or without them.
+
 **The league rules** (`shapes.LeagueRules`, PR D4c, PR Fa, PR Fb, the format PR). How the run's
 league scores, what it holds, how it waives and how its standings count: one set for every path of a run, never an axis of the grid. The grid is the user's ruling
 and its order is part of every record; as axes they would multiply it by twelve (two scorings,

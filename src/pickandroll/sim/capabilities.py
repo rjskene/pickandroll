@@ -86,6 +86,8 @@ TAKEIN_PR = 502
 DYNAMIC_PR = 503
 #: The draft handicap's pull request (#172, PR handicap), set when it is opened.
 HANDICAP_PR = 511
+#: The finish measures' pull request (#172, PR measures), set when it is opened.
+MEASURES_PR = 0
 #: The log, oldest first (by the day it landed, then by pull request).
 LOG: tuple[Mark, ...] = (
     Mark(
@@ -284,6 +286,11 @@ LOG: tuple[Mark, ...] = (
         "A harder test league: the arm's seat may forfeit its first draft rounds and make them "
         "up after the last; with none named, the figures are the previous version's.",
         replay_version=24,
+    ),
+    Mark(
+        f"pr-{MEASURES_PR}", "2026-12-05", MEASURES_PR, "measure", "Finish measures",
+        "A pair's record adds the seat's all-play result and its margin to the playoff line "
+        "beside the five outcomes, read from the season's own weeks; no figure moves.",
     ),
 )  # fmt: skip
 

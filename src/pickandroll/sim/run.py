@@ -63,6 +63,9 @@ Rates = Mapping[str, float]
 KNOBS = policy.KNOBS
 #: The metrics a path reports for a seat.
 METRICS = ("made_playoffs", "rank", "category_wins", "matchup_wins", "title")
+#: The finish measures a pair's path reports for its seat beside :data:`METRICS` (PR measures,
+#: ``league.FINISH``): its own key in a pair's task result, so nothing that reads the five moves.
+FINISH = lg.FINISH
 #: How workers are counted when not given: the machine's cores less two.
 SPARE_CORES = 2
 NICE = 10
@@ -804,8 +807,8 @@ class VariantResult:
     #: The audit's breaches in this variant: any one voids the path.
     breaches: tuple[audit.Breach, ...] = ()
     #: Every week's totals at the season's end, week to team to totals (PR trace: the last day's
-    #: are in no day record); empty in a league whose bracket is not read. Nothing reads it but a
-    #: trace.
+    #: are in no day record); empty in a league whose bracket is not read. A trace reads it, and
+    #: a pair's finish measures (PR measures, :func:`finish_of`).
     totals: Mapping[int, Mapping[int, Mapping[str, float]]] = field(default_factory=dict)
 
 
@@ -1433,6 +1436,14 @@ def _metrics(summary: Mapping[str, Any] | None) -> dict[str, float | None]:
     }
 
 
+def finish_of(setup: Setup, r: VariantResult, me: int) -> dict[str, float | None]:
+    """``me``'s finish measures in the season ``r`` (``league.finish``, PR measures), from its
+    weekly totals and standings; each None in a league whose bracket is not read."""
+    if setup.spec is None or r.result is None:
+        return dict.fromkeys(FINISH)
+    return lg.finish(setup.spec, r.totals, r.result, me)
+
+
 def _counted(arms: Sequence[Arm], seated: Mapping[int, Arm]) -> dict[int, tuple[str, ...]]:
     """What a run of ``arms`` counts on the seats ``seated`` (an arm by team), name by name
     (:func:`counted_of`): the season fields any of the run's arms names, on each seat whose
@@ -1608,13 +1619,21 @@ def paired_apart(
 def _pair_result(
     setup: Setup, ra: VariantResult, rb: VariantResult, me: int, scale: dict[str, Any]
 ) -> dict[str, Any]:
-    """A pair's task result from its two seasons (:func:`paired`, :func:`paired_apart`)."""
+    """A pair's task result from its two seasons (:func:`paired`, :func:`paired_apart`), with
+    the seat's finish measures by arm and their difference under their own key (``finish``, PR
+    measures), so the five outcomes, the paths' distinctness and a trace's check do not move."""
     ma, mb = _metrics(ra.summaries.get(me)), _metrics(rb.summaries.get(me))
+    fa, fb = finish_of(setup, ra, me), finish_of(setup, rb, me)
     rivals = [t for t in setup.teams if t != me]
     return {
         "a": ma,
         "b": mb,
         "delta": {k: None if ma[k] is None or mb[k] is None else mb[k] - ma[k] for k in METRICS},
+        "finish": {
+            "a": fa,
+            "b": fb,
+            "delta": {k: None if fa[k] is None or fb[k] is None else fb[k] - fa[k] for k in FINISH},
+        },
         "solves": ra.solves + rb.solves,
         "solves_by_arm": [ra.solves, rb.solves],
         "shared": rb.shared,
@@ -2188,6 +2207,7 @@ def drafted_unprojected(setup: Setup) -> int:
 
 
 __all__ = [
+    "FINISH",
     "KNOBS",
     "METRICS",
     "OPENING_DAYS",

@@ -791,6 +791,42 @@ SCALE_NOTE_ONE_WIN = (
 )
 
 
+#: What a pair record's finish measures are (PR measures), beside :func:`finish_words`.
+FINISH_NOTE = (
+    "two finish measures beside the five outcomes, under each cell's finish: each arm's (a, b) "
+    "and the difference (b less a), each a mean with its SE over the paths that stand, read "
+    "from each path's own weekly totals and standings (no season is played otherwise); the "
+    "screens and the tunes do not search on them, and a record written before them has none"
+)
+
+
+def finish_words(scoring: str = "categories", h2h: str = ONE_WIN) -> dict[str, str]:
+    """Each finish measure in words, in the units of the run's league (PR measures,
+    ``league.all_play``, ``league.playoff_margin``)."""
+    each = scoring != "points" and h2h == EACH_CATEGORY
+    unit = (
+        "the categories it wins in one matchup (a tie half)"
+        if each
+        else "the share of those matchups it wins on fantasy points (a tie half)"
+        if scoring == "points"
+        else "the share of those matchups it wins (a tie half)"
+    )
+    standing = "category wins" if each else "matchup wins"
+    return {
+        "all_play": (
+            "all-play: each regular week the seat's week scored against every other team's, as a "
+            "matchup is, the mean over those teams, then the mean over the regular weeks: "
+            f"{unit}; it reads every team's week, not the schedule's pairs"
+        ),
+        "playoff_margin": (
+            f"the margin to the playoff line: after the regular weeks the seat's {standing} (a "
+            "tie half) less the first team out's when it is in, or the last team in's when it "
+            "is out; above 0 clear of the line, below 0 short of it, 0 level with it; none in a "
+            "league with no line"
+        ),
+    }
+
+
 def scale_note(scoring: str = "categories", h2h: str = ONE_WIN) -> str:
     """The season scale's note for a run that scores by ``scoring`` in the head-to-head format
     ``h2h``: a points run's and a one-win run's say what the gain is there; a run that counts
@@ -3706,7 +3742,10 @@ def paired_blocks(
     unprojected count by cell and arm, the seat rule and each path's seat, and the rivals each arm faced. On a grid of
     more than one league shape, the by-axis table (:func:`by_axis`, #172, PR D4b). Each path
     that stands with each arm's outcomes, by season and forecaster (``by_path``, PR trace: what
-    a trace of one path checks itself on; it adds a key and moves no outcome)."""
+    a trace of one path checks itself on; it adds a key and moves no outcome). Each cell keeps
+    the finish measures beside the five outcomes, by arm and as the difference, under its own
+    ``finish``, and the record names them in words under ``finish`` (PR measures: they add keys
+    and move no outcome)."""
     rows: dict[str, dict[str, list[Mapping[str, Any]]]] = {}
     by_path: dict[str, dict[str, list[tuple[Mapping[str, Any], Mapping[str, Any]]]]] = {}
     scales: dict[str, dict[str, list[Any]]] = {}
@@ -3717,11 +3756,22 @@ def paired_blocks(
         for side in PAIR:
             scales.setdefault(t, {}).setdefault(side, []).append(res["scale"][side])
 
+    def finish(rs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        # PR measures: beside the five, from each path's own key (none when a task has none).
+        if not rs or any("finish" not in r for r in rs):
+            return {}
+        got = {
+            side: rn.aggregate([r["finish"][k] for r in rs], rn.FINISH)
+            for side, k in (("a", "a"), ("b", "b"), ("difference", "delta"))
+        }
+        return {"finish": got}
+
     def cell(rs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         return {
             "a": rn.aggregate([r["a"] for r in rs]),
             "b": rn.aggregate([r["b"] for r in rs]),
             "difference": rn.aggregate([r["delta"] for r in rs]),
+            **finish(rs),
             "paths": len(rs),
             "distinct": distinct(rs),
         }
@@ -3742,6 +3792,7 @@ def paired_blocks(
         **({"by_axis": by_axis(keys, results, grid)} if len(grid.shapes) > 1 else {}),
         "distinct_note": DISTINCT_NOTE,
         "difference": "b less a",
+        "finish": {"note": FINISH_NOTE, "measures": finish_words(scoring, h2h)},
         "results": {t: {label: cell(rs) for label, rs in d.items()} for t, d in rows.items()},
         "by_path": {
             "note": BY_PATH_NOTE,
