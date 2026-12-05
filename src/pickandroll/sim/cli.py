@@ -3756,22 +3756,16 @@ def paired_blocks(
         for side in PAIR:
             scales.setdefault(t, {}).setdefault(side, []).append(res["scale"][side])
 
-    def finish(rs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-        # PR measures: beside the five, from each path's own key (none when a task has none).
-        if not rs or any("finish" not in r for r in rs):
-            return {}
-        got = {
-            side: rn.aggregate([r["finish"][k] for r in rs], rn.FINISH)
-            for side, k in (("a", "a"), ("b", "b"), ("difference", "delta"))
-        }
-        return {"finish": got}
-
     def cell(rs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         return {
             "a": rn.aggregate([r["a"] for r in rs]),
             "b": rn.aggregate([r["b"] for r in rs]),
             "difference": rn.aggregate([r["delta"] for r in rs]),
-            **finish(rs),
+            # PR measures: beside the five, under the cell's own key, from each path's own.
+            "finish": {
+                side: rn.aggregate([r["finish"][k] for r in rs], rn.FINISH)
+                for side, k in (("a", "a"), ("b", "b"), ("difference", "delta"))
+            },
             "paths": len(rs),
             "distinct": distinct(rs),
         }

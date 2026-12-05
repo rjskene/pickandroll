@@ -128,6 +128,8 @@ def test_with_two_seats_all_play_is_the_seat_s_own_matchups_and_no_line(records,
     a, b = (c["finish"][s]["all_play"]["mean"] for s in ("a", "b"))
     assert d == pytest.approx(b - a)
     assert words in p["finish"]["measures"]["all_play"]
+    standing = "category wins" if kind == "each-category" else "matchup wins"
+    assert f"the seat's {standing} (a tie half) less" in p["finish"]["measures"]["playoff_margin"]
 
 
 def test_an_arm_against_itself_differs_by_nothing(records):
