@@ -77,7 +77,7 @@ def test_the_capability_a_run_was_played_on():
     for nothing in (None, 0, True, "21", 2.5):
         assert cap.at(nothing) is None
     assert cap.current().replay_version == cli.REPLAY_VERSION
-    assert cap.latest() is cap.LOG[-1] and cap.latest().id == "replay-23"
+    assert cap.latest() is cap.LOG[-1] and cap.latest().id == "replay-24"
     # a mark that took a live change in closes it: the take-in closes the odds calibration's
     # three (#485, #486, #487); #488 was display and the scorecard, nothing to take in
     assert cap.taken_in("#424").id == "replay-20"

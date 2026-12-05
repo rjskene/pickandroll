@@ -995,7 +995,7 @@ def test_the_rule_is_part_of_the_league_kind_and_a_screens_world_names_it_only_w
     is another kind, the default rule the kind it was. A screen's world records the flag only
     when it is named, so a screen that names none records the world it did before."""
     assert "lineup_from" in ss.KIND_FLAGS and "lineup_from" in ss.SCREEN_WORLD
-    assert ss.WORLD_IF_NAMED == ("lineup_from",)
+    assert ss.WORLD_IF_NAMED == ("lineup_from", "seat_handicap")
     grid = shapes.FIXED_GRID
 
     def kind(rule):

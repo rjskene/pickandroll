@@ -1986,7 +1986,9 @@ def replay_setup(
     instead (:func:`draft_boards`, ``state.board_draft``): every member with a game in the
     opening days who is projected or listed can be drafted, each seat takes the best player
     left on its own board, and the market's view is the table's (``adp.market_view``). None is
-    the draft on ``projection`` alone, as before.
+    the draft on ``projection`` alone, as before. A draft's ``handicap`` (PR handicap): the
+    arm's seat forfeits its picks in the first rounds and makes them up after the last
+    (``adp.Draft.forfeit``); the boards are as without one.
 
     A league shape (#172, PR D4b) is passed as its keywords (``shapes.LeagueShape.setup_args``):
     ``teams``, ``slots``, ``weekly_adds`` (None: no limit), ``playoff_teams`` and
@@ -2062,7 +2064,7 @@ def replay_setup(
         market = {k: value.get(k, 0.0) for k in projected}
     else:
         boards = draft_boards(draft, draftable, value, ids, members, cats, table)
-        rosters = board_draft(boards, ids, spots)
+        rosters = board_draft(boards, ids, spots, draft.forfeit())
         market = adp.market_view(draft.picks, value, list(members))
     taken = {k for r in rosters.values() for k, _ in r}
     # A points league's spec names no category and its setup's one is fantasy points, the

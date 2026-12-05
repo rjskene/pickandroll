@@ -1290,7 +1290,7 @@ Each command runs as `python -m pickandroll.sim <command>`:
   default. `--grid full` visits the grid of league shapes and `--league` names one, and
   `--scoring points` (with `--points`), `--held`, `--waivers` (with `--waiver-days` and
   `--waiver-rule`, and under `faab` `--budget`, `--rival-scale` and `--rival-bids`) and `--h2h` set
-  the run's league rules ("The league shapes"). The payload (`replay_version` 23) keys by season
+  the run's league rules ("The league shapes"). The payload (`replay_version` 24) keys by season
   what is one season's: the forecasters,
   the sources, the weights, the players, the shape, the results, the counts, the season scale and
   the unprojected count; `cells` says which were served and why the others were not, and `adp` what
@@ -1478,7 +1478,10 @@ bracket week**); 20 since the union pool as an arm's choice (PR pool), its figur
 today, `--lineup-from today`), its figures version 20's with the rule left off (**A league whose
 adds play the same day**); and 22 since live's odds calibration (PR take-in), its figures
 version 21's with every change of it off (**Live's odds calibration**), while an arm that names
-none of its knobs now plays live's engine of 2026-11-23. #500 moved live to the simulator's
+none of its knobs now plays live's engine of 2026-11-23; 23 since dynamic knobs (PR dynamic
+knobs), its figures version 22's for an arm that names no override (**Dynamic knobs**); and 24
+since the seat's draft handicap (PR handicap, `--seat-handicap`), its figures version 23's with
+none named (**The seat's draft handicap**). #500 moved live to the simulator's
 split-seat table (one mixed table valued once, the rule since version 3), so no version moved for
 it. Each step, and each of the screen's and the tune's, has its mark in the capability log
 (**The capability log**, PR capabilities): a version stepped without a mark fails the
@@ -1758,6 +1761,37 @@ the snake, the best player left on its own board:
   leagues, both built before either world, and both leagues' seasons are compared ("The no-peek
   check", above).
 
+**The seat's draft handicap** (`--seat-handicap R`, PR handicap). On a real season the arm's
+seat, drafting as a rival does, could finish near the top with its playoff odds at the ceiling,
+so its finish could not tell two settings apart. The user agreed to a harder test league
+(2026-12-05). Its form is the lead's working default: the arms' seat forfeits its picks in the
+first `R` rounds and makes them up after the last round, in the league as it otherwise is.
+
+- **The draft** (`state.board_draft`'s `forfeit`, `adp.Draft.handicap`). In the first `R` rounds
+  the seat's turn is skipped: nobody picks in its place, and every other seat keeps its own
+  turn. After the last round the snake goes on with the seat alone until it has picked `R` more
+  times, from what the whole draft left. So it still fills every active spot, its last `R`
+  players at about the wire's level.
+- **What it does not move.** No board reads it: every seat's board, the seat's own included, and
+  every draw are those of the draft without it. The rest of the league is the same as well: the
+  calendar, the pairings, the schedule, the market's view and the rules. Only who holds whom
+  differs, and so the wire. The first waiver priority stays the reverse of the draft's order,
+  which the handicap does not change.
+- **Who may name it.** A pair (`--arms`) under a table (`--adp espn`) whose seat drafts as the
+  market does (`--seat-draft market`, the default). These are refused by name before any path:
+  a run without a table, one under `own`, a room (`--seats`, where every seat is an arm's), an
+  `R` past the rounds of the smallest league the run plays, and anything but a whole number
+  from 0. At 0, the default, there is no handicap. Both arms of a pair draft under it, so a
+  pair still shares its draft wherever the two drafts come out the same league.
+- **What a run records.** When `R` is above 0, the `adp` block names it (`seat_handicap`) and
+  says its rule in words (`handicap`). At 0 the block is the one before. A screen's and a
+  tune's world name it the same way: only above 0, as it is in force. So a screen started with
+  none is taken up by a command naming `--seat-handicap 0`, and refused by one naming another.
+  A tune refuses a screen played at another handicap, since its survivors were chosen in another
+  league. The league kind does not move: a tune's looks are counted by the league's own kind.
+- **Rule 1.** With none named, or 0, a replay's record is the record before the PR key for key,
+  apart from the version and its reason (`replay_version` 24).
+
 `--adp none`, the default, is the draft as it was: a snake on the run's forecaster's values, the
 market's view the same values. It is there so that a run before PR D4a can be run again and
 compared: what the market changes is read against it.
@@ -1770,7 +1804,8 @@ log lists, those listed, those at the ceiling, those with no figure), the log's 
 drafted players the run's forecaster does not project over the drafts of the paths that stand.
 A pair also says whether its two arms shared one draft or each drafted apart, and
 `drafts_per_path` lists the counts its paths met: under `market` one, for every pair the command
-can name (above); under `own` one or two. The figures stay in the log. A dry run prints each
+can name (above); under `own` one or two. A run whose seat forfeits rounds names them
+(`seat_handicap`, above). The figures stay in the log. A dry run prints each
 season's table in counts, the seat's rule and the first task's drafts.
 
 **The two rules.**
@@ -3093,7 +3128,8 @@ baseline. The SE is over the paths, not over the season's own chance.
   the price book (`--rival-bids book`), the book's. Another spec is refused by name. The
   seat's draft rule is held as it is in force, not as typed: a screen started under a table
   with no rule named is `market`'s, so the same command naming `--seat-draft market` takes it
-  up and one naming `own` is refused. Each piece records the code's commit it ran on, and a
+  up and one naming `own` is refused. The seat's handicap is held the same way, recorded only
+  above 0 (PR handicap). Each piece records the code's commit it ran on, and a
   piece on another commit than the first says so. A run with nothing left to play is no piece:
   it writes the record again from the pairs' files and prints the table.
 - `--max-minutes N` starts no pair whose estimate would pass N minutes from the start; the screen
@@ -3147,6 +3183,9 @@ word.
     `--confirm` naming another one.)
   - The league kind is read in force: the screen's shapes as its flags name them, whatever
     order they were typed in, and its rules.
+  - The arm's seat's draft handicap (PR handicap): a screen played at another one than the
+    tune's is refused, since its survivors were chosen in another league. A screen whose world
+    names none played at 0.
   - A screen played under another `replay_version`, `screen_version`, fit, seed, paths or cells
     than the tune's is **not refused: it is said**. The tune prints what differs and keeps it in
     its record (`screen.differs`). The survivors and their order are taken as they stand, and
@@ -4099,7 +4138,9 @@ its paths' outcomes (`by_path`) is compared on them too.
   the take-in (replay version 21 or lower) drifts on its version, and under `--drifted` its arms
   play the take-in's five knobs at today's defaults (live's engine), not as the record played them.
   A record of version 22 drifts on its version too (PR dynamic knobs). Its arms name no override,
-  so under `--drifted` they play version 22's season, outcome for outcome.
+  so under `--drifted` they play version 22's season, outcome for outcome. A record of version
+  23 drifts on its version as well (PR handicap). It names no handicap, so under `--drifted` it
+  plays version 23's season, outcome for outcome.
 - **not from a record:** the arms form has nothing to check on.
 
 **What a trace holds.** The run's common part (the fit's and the code's hashes, the hash seed,

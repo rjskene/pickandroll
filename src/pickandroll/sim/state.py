@@ -483,17 +483,37 @@ def snake_draft(
 
 
 def board_draft(
-    boards: Mapping[int, Sequence[int]], teams: Sequence[int], spots: int
+    boards: Mapping[int, Sequence[int]],
+    teams: Sequence[int],
+    spots: int,
+    forfeit: Mapping[int, int] | None = None,
 ) -> dict[int, Roster]:
     """A snake in which every seat takes the best player left on its own board (#172, PR D4a),
     ``spots`` players each, everyone on the bench. A seat whose board has no one left takes no
-    one at that pick. Every seat on one board is :func:`snake_draft` on that board's order."""
+    one at that pick. Every seat on one board is :func:`snake_draft` on that board's order.
+
+    ``forfeit`` (PR handicap): a seat it names with ``r`` rounds forfeits its picks in the
+    first ``r`` rounds and makes them up after the last: its turn in those rounds is skipped
+    (nobody picks in its place, and every other seat keeps its own turn), and once every round
+    is done the snake goes on, round by round, with only the seats that still owe a pick. Such
+    a seat still takes ``spots`` players, its last ``r`` from what the whole draft left. None,
+    or every seat at 0, is the draft before the PR."""
+    owed = {t: int(r) for t, r in (forfeit or {}).items() if r}
+    if any(t not in teams or not 0 < r <= spots for t, r in owed.items()):
+        raise ValueError(
+            f"a seat forfeits from 1 to the draft's {spots} rounds, a seat of the draft's: "
+            f"{dict(owed)!r}"
+        )
     taken: set[int] = set()
     at = dict.fromkeys(teams, 0)
     out: dict[int, list[tuple[int, str]]] = {t: [] for t in teams}
     order = list(teams)
-    for rnd in range(spots):
+    for rnd in range(spots + max(owed.values(), default=0)):
         for t in order if rnd % 2 == 0 else order[::-1]:
+            if rnd < spots and rnd < owed.get(t, 0):
+                continue  # a forfeited round: the seat's turn is skipped
+            if rnd >= spots and rnd - spots >= owed.get(t, 0):
+                continue  # the made-up rounds: only a seat that still owes a pick
             board = boards.get(t, ())
             i = at[t]
             while i < len(board) and board[i] in taken:

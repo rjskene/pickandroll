@@ -1146,9 +1146,12 @@ def short_line(x: Mapping[str, Any]) -> str:
 
 
 #: A season's market under ``--adp espn`` (#172, PR D4a): its table's listed players' average
-#: picks, the rivals' spread and how an arm's seat drafts (``adp.SEAT_DRAFTS``, the draft PR);
+#: picks, the rivals' spread and how an arm's seat drafts (``adp.SEAT_DRAFTS``, the draft PR),
+#: then (PR handicap) the rounds the arm's seat forfeits, 0 when left off (:func:`handicap_of`);
 #: None under ``--adp none``.
-Market = tuple[Mapping[int, float], adp.Spread, str] | None
+Market = (
+    tuple[Mapping[int, float], adp.Spread, str] | tuple[Mapping[int, float], adp.Spread, str, int]
+) | None
 #: A trace's hook into a pair's task (PR trace, :func:`task_paired`): handed each arm's league by
 #: its key and the seat, it returns the season's ``on_day`` and ``on_end``.
 Watch = Callable[
@@ -1158,6 +1161,12 @@ Watch = Callable[
         Callable[[rn.VariantResult, rn.VariantResult], None] | None,
     ],
 ]
+
+
+def handicap_of(market: Market) -> int:
+    """The rounds the arm's seat forfeits on a ``market`` (PR handicap): its fourth item, 0
+    when it has none and without a market."""
+    return int(market[3]) if market is not None and len(market) > 3 else 0
 
 
 def seat_draft_of(args: argparse.Namespace) -> str | None:
@@ -1201,12 +1210,16 @@ def passing_label(
 
 def draft_of(market: Market, seed: int, path: int, own: Mapping[int, Any]) -> adp.Draft:
     """A path's draft on a ``market`` with the arms' seats ``own`` (by team, each arm's
-    forecaster's projection), under the market's rule. ``adp.OWN_DRAFT`` is ``adp.Draft``'s own
-    default and names nothing more, as before the draft PR."""
+    forecaster's projection), under the market's rule and with its handicap (PR handicap,
+    :func:`handicap_of`, named only above 0; ``adp.Draft`` refuses one on more than one seat or
+    under ``own``). ``adp.OWN_DRAFT`` is ``adp.Draft``'s own default and names nothing more, as
+    before the draft PR."""
     assert market is not None
+    rounds = handicap_of(market)
+    extra = {"handicap": rounds} if rounds else {}
     if market[2] == adp.OWN_DRAFT:
-        return adp.Draft(market[0], market[1], seed, path, own)
-    return adp.Draft(market[0], market[1], seed, path, own, rule=market[2])
+        return adp.Draft(market[0], market[1], seed, path, own, **extra)
+    return adp.Draft(market[0], market[1], seed, path, own, rule=market[2], **extra)
 
 
 def room_draft(
@@ -1594,7 +1607,9 @@ def task_scale(
     return rn.scale_on(sa, worlds[id(sa)], arms[pair[0]], me)
 
 
-#: The replay's version in its payload: 23 since dynamic knobs (#172, PR dynamic knobs: an arm
+#: The replay's version in its payload: 24 since the arm's seat's draft handicap (#172, PR
+#: handicap: a pair under a table may name the rounds its seat forfeits and makes up after the
+#: last; with none named, version 23's figures), 23 since dynamic knobs (#172, PR dynamic knobs: an arm
 #: may name overrides, a knob's value in a situation of the season's phase or the seat's
 #: standing; the record keeps each arm's knobs as played, ``resolved``, and counts each arm's
 #: seat's days in each situation; an arm with no override plays version 22's season, outcome for
@@ -1622,8 +1637,16 @@ def task_scale(
 #: keyed by the forecaster's label (``prior``, ``oracle:0.1``), where version 2 keyed them by kind
 #: and spread (``prior:0``); 2 since its seats believe only the games played (PR B1), a version 1
 #: replay's seats having seen each season's rates.
-REPLAY_VERSION = 23
+REPLAY_VERSION = 24
 REPLAY_VERSION_WHY = (
+    "24: the arm's seat's draft handicap: under a table, with the arm's seat drafting as the "
+    "market does, a pair may name --seat-handicap R, a harder test league in which the seat "
+    "forfeits its picks in the first R rounds and makes them up after the last round; its turn "
+    "in those rounds is skipped, nobody picks in its place, every rival keeps its own turn, "
+    "board and draw, and the seat's last picks come from what the whole draft left; both arms "
+    "of a pair draft under it; the record's adp block names it (seat_handicap) and a screen's "
+    "or a tune's world records it only above 0; a tune refuses a screen played at another "
+    "handicap; with none named the figures are version 23's. "
     "23: dynamic knobs: an arm may name up to three overrides in its knobs, each a knob's value "
     "in one situation, knob@axis.situation; the axes are phase (opening, middle and run_in, the "
     "thirds of the regular weeks, and bracket) and standing (safe, line and behind: the seat's "
@@ -1830,6 +1853,14 @@ ADP_LIMIT = {
         "market, the default)"
     ),
 }
+#: The arm's seat's handicap (PR handicap), in a record whose seat forfeits rounds.
+ADP_HANDICAP = (
+    "a harder test league: the arm's seat forfeits its picks in the first seat_handicap rounds "
+    "and makes them up after the last round; its turn in those rounds is skipped, nobody picks "
+    "in its place, every rival keeps its own turn, board and draw, and the seat's last picks "
+    "come from what the whole draft left; both arms of a pair draft under it, so a pair still "
+    "shares its draft wherever the two drafts come out the same league"
+)
 #: What a pair's draft is, when the two arms share it.
 ADP_SHARED = {
     adp.MARKET_DRAFT: (
@@ -2384,6 +2415,54 @@ class ReplayPlan:
     book: tuple[Mapping[str, Any], str, Path] | None = None
     #: How an arm's seat drafts under a table (``adp.SEAT_DRAFTS``; the draft PR), None without one.
     seat_draft: str | None = None
+    #: The rounds the arm's seat forfeits under a table (PR handicap), 0 for none.
+    seat_handicap: int = 0
+
+
+def handicap_rounds(text: Any) -> int:
+    """``--seat-handicap``'s rounds (PR handicap): a whole number, 0 or more; None (the flag left
+    off) is 0. A screen's or a tune's world hands back the number it recorded."""
+    if text is None:
+        return 0
+    try:
+        rounds = int(str(text).strip())
+    except ValueError:
+        rounds = -1
+    if rounds < 0:
+        raise ValueError(f"--seat-handicap {text!r}: a whole number of rounds, 0 or more")
+    return rounds
+
+
+def handicap_refused(
+    args: argparse.Namespace, rounds: int, seat_draft: str | None, grid: shapes.Grid
+) -> str | None:
+    """Why a run may not play the arm's seat's handicap of ``rounds`` (PR handicap); None when
+    it may or names none. The seat forfeits picks of a table's draft (``--adp espn``) in which
+    it drafts as the market does (``--seat-draft market``, the default), and it is a pair's one
+    seat: a room's seats all hold arms (``--seats``). It forfeits at most the rounds of the
+    smallest draft the run plays (each shape's slots that are not held)."""
+    if not rounds:
+        return None
+    flag = f"--seat-handicap {rounds}"
+    if args.adp == "none":
+        return (
+            f"{flag} forfeits the arm's seat's picks of a table's draft; --adp none drafts every "
+            "seat on the run's forecaster: name --adp espn"
+        )
+    if seat_draft != adp.MARKET_DRAFT:
+        return (
+            f"{flag} is played with the arm's seat drafting as the market does (--seat-draft "
+            f"market, the default), not --seat-draft {seat_draft}"
+        )
+    if args.seats is not None:
+        return (
+            f"{flag} handicaps a pair's one seat; a room (--seats) seats an arm in every seat: "
+            "name --arms"
+        )
+    fewest = min(spots_of(x) for x in grid.shapes)
+    if rounds > fewest:
+        return f"{flag}: the draft has {fewest} round(s) in the smallest league the run plays"
+    return None
 
 
 def replay_plan(
@@ -2501,6 +2580,15 @@ def replay_plan(
         )
         return 2
     seat_draft = seat_draft_of(args)
+    try:
+        seat_handicap = handicap_rounds(getattr(args, "seat_handicap", None))
+    except ValueError as e:
+        print(f"refused: {e}")
+        return 2
+    why = handicap_refused(args, seat_handicap, seat_draft, grid)
+    if why:
+        print(f"refused: {why}")
+        return 2
     if args.adp != "none":
         if args.adp_spread is None:
             print(
@@ -2572,6 +2660,12 @@ def replay_plan(
                 "as rivals do, less the players they cannot value (--seat-draft market)"
                 if seat_draft == adp.MARKET_DRAFT
                 else "on their own forecasters (--seat-draft own)"
+            )
+            + (
+                f"; the arms' seat forfeits its first {seat_handicap} round(s) and makes them up "
+                "after the last (--seat-handicap)"
+                if seat_handicap
+                else ""
             )
         )
     if not any(r.served for r in reads):
@@ -2648,6 +2742,7 @@ def replay_plan(
         shapes_read,
         book,
         seat_draft,
+        seat_handicap,
     )
 
 
@@ -2717,7 +2812,9 @@ def replay_tasks(plan: ReplayPlan, args: argparse.Namespace) -> ReplayTasks:
             PAIR if paired else seats,
             args.seed,
             p,
-            None if spread is None else (tables[r.season][0].picks, spread, plan.seat_draft),
+            None
+            if spread is None
+            else (tables[r.season][0].picks, spread, plan.seat_draft, plan.seat_handicap),
             grid,
             league_rules,
         )
@@ -2833,7 +2930,9 @@ def replay_payload(
         )
         if spread is None
         else ADP_DRAFT[plan.seat_draft],
-        "adp": adp_block(args.adp, spread, tables, keys, results, paired, plan.seat_draft),
+        "adp": adp_block(
+            args.adp, spread, tables, keys, results, paired, plan.seat_draft, plan.seat_handicap
+        ),
         "forecasters": {
             str(r.season): forecasters_block(
                 r.served, r.fixed, r.lines, args.seed, args.shape, sources, r.fits
@@ -2962,7 +3061,9 @@ def cmd_replay(args: argparse.Namespace) -> int:
                 splits_of(sources, arms),
                 r.weights,
                 paired,
-                None if spread is None else (tables[r.season][0].picks, spread, plan.seat_draft),
+                None
+                if spread is None
+                else (tables[r.season][0].picks, spread, plan.seat_draft, plan.seat_handicap),
                 first,
                 league_rules,
                 seconds_of(sources, arms),
@@ -3201,12 +3302,14 @@ def adp_block(
     results: Sequence[Mapping[str, Any]],
     paired: bool,
     seat_draft: str | None = None,
+    handicap: int = 0,
 ) -> dict[str, Any]:
     """What a replay's league was drafted on (#172, PR D4a): the source and, under a table, the
     given spread, the rules (the arm's seat's by ``seat_draft``, ``adp.SEAT_DRAFTS``; the draft
     PR), and per season the table in counts (no figure: they stay in the
     log), the log's hash, and the drafted players the run's forecaster does not project, over
-    the drafts of the paths that stand."""
+    the drafts of the paths that stand. A run whose arm's seat forfeits rounds (PR handicap)
+    names them, ``seat_handicap``, and the rule in words; at 0 the block is the one before."""
     if spread is None:
         return {"source": source}
     rule = seat_draft or adp.MARKET_DRAFT
@@ -3243,6 +3346,8 @@ def adp_block(
         "limit": ADP_LIMIT[rule],
         "seasons": seasons,
     }
+    if handicap:
+        out |= {"seat_handicap": handicap, "handicap": ADP_HANDICAP}
     if paired:
         apart = any(2 in v for v in drafts.values())
         parted = ADP_APART if rule == adp.OWN_DRAFT else ADP_APART_MARKET
@@ -3705,6 +3810,7 @@ SCREEN_WORLD = (
     "adp",
     "adp_spread",
     "seat_draft",
+    "seat_handicap",
     "grid",
     "league",
     "scoring",
@@ -3722,9 +3828,10 @@ SCREEN_WORLD = (
     "paths",
     "seed",
 )
-#: World flags added after a screen's record was fixed (PR today's ``lineup_from``): recorded only
-#: when named, so a screen or a tune that names none records the world it did before.
-WORLD_IF_NAMED = ("lineup_from",)
+#: World flags added after a screen's record was fixed (PR today's ``lineup_from``, PR handicap's
+#: ``seat_handicap``): recorded only when named, so a screen or a tune that names none records
+#: the world it did before. The handicap is recorded as in force, and only above 0.
+WORLD_IF_NAMED = ("lineup_from", "seat_handicap")
 #: What a screen is, in its record.
 SCREEN_NOTE = (
     "a screen nudges each lever of its list once against the baseline arm, on the same paths, "
@@ -4063,9 +4170,14 @@ def screen_spec(
     baseline arm's spec verbatim, the levers named (in the list's order), the world's flags
     (:data:`SCREEN_WORLD`; the seasons as read, and the seat's draft rule in force and not the
     flag as typed, ``plan.seat_draft``: a run that names no rule under a table and one that
-    names the default are one world), the fit's hash and, in a run whose rivals bid on the
+    names the default are one world; the arm's seat's handicap as in force, recorded only above
+    0, PR handicap), the fit's hash and, in a run whose rivals bid on the
     price book (PR Fd), the book's: a newer book is another world."""
-    read = {"seasons": list(plan.seasons), "seat_draft": plan.seat_draft}
+    read = {
+        "seasons": list(plan.seasons),
+        "seat_draft": plan.seat_draft,
+        "seat_handicap": plan.seat_handicap or None,
+    }
     return {
         "screen_version": sc.SCREEN_VERSION,
         "replay_version": REPLAY_VERSION,
@@ -4074,7 +4186,8 @@ def screen_spec(
         "world": {
             k: read[k] if k in read else getattr(args, k)
             for k in SCREEN_WORLD
-            if k not in WORLD_IF_NAMED or getattr(args, k, None) is not None
+            if k not in WORLD_IF_NAMED
+            or (read[k] if k in read else getattr(args, k, None)) is not None
         },
         "fit_sha": plan.sha,
         **({} if plan.book is None else {"book_sha": plan.book[1]}),
@@ -4492,13 +4605,16 @@ def screen_unfit(
     base: Mapping[str, Any],
     kind: Mapping[str, Any],
     confirm: int | None,
+    handicap: int = 0,
 ) -> str | None:
     """Why a tune may not take its levers from ``screen``'s record; None when it may: the screen
     has pairs left to play (its survivors are not all known), it screened another baseline arm,
     it played the season this tune confirms on (``confirm``: the levers and their order would be
-    chosen on the season called withheld), or it was played in another league kind (the
-    league's rules, less the rivals', and the league shapes in force, read from the screen's
-    world as the flags name them, whatever order they were typed in)."""
+    chosen on the season called withheld), its arm's seat forfeited another number of rounds
+    than this tune's ``handicap`` (PR handicap; a world that names none forfeited none), or it
+    was played in another league kind (the league's rules, less the rivals', and the league
+    shapes in force, read from the screen's world as the flags name them, whatever order they
+    were typed in)."""
     if screen.get("left"):
         return (
             f"it has pairs left to play ({', '.join(screen['left'])}), so its survivors are "
@@ -4517,6 +4633,13 @@ def screen_unfit(
             "its survivors and their order were chosen there, so the season would not be "
             "withheld from what chose the levers; confirm on a season the screen did not play, "
             "or name the levers with --levers and no --screen"
+        )
+    played = theirs_world.get("seat_handicap") or 0
+    if played != handicap:
+        return (
+            f"its arm's seat forfeited {played} draft round(s) (--seat-handicap) and this "
+            f"tune's forfeits {handicap}: its survivors and their order were chosen in another "
+            "league; screen at this handicap, or name the levers with --levers and no --screen"
         )
     theirs = {
         k: v
@@ -4833,7 +4956,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
     measure = sc.measure_of(rules.scoring, rules.h2h)
     kind = league_kind(plan)
     if screen is not None:
-        unfit = screen_unfit(screen, base, kind, confirm)
+        unfit = screen_unfit(screen, base, kind, confirm, plan.seat_handicap)
         if unfit is not None:
             print(f"refused: --screen {args.screen}: {unfit}")
             return 2
@@ -6428,6 +6551,14 @@ def _world_args(p: argparse.ArgumentParser) -> None:
         help="with --adp espn: how an arm's seat drafts: market, as the rival in its seat does, "
         "less the players its own forecaster cannot value (the default); own, on its own "
         "forecaster's per-game value alone, the rule before 2026-11-18",
+    )
+    p.add_argument(
+        "--seat-handicap",
+        default=None,
+        metavar="R",
+        help="with --adp espn, the market's seat draft and --arms: a harder test league, the "
+        "arms' seat forfeits its picks in the first R rounds and makes them up after the last "
+        "round; every rival keeps its turn, board and draw (default 0, none)",
     )
     p.add_argument(
         "--grid",

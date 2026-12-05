@@ -84,6 +84,8 @@ class Mark:
 TAKEIN_PR = 502
 #: Dynamic knobs' pull request (#172, PR dynamic knobs), set when it is opened.
 DYNAMIC_PR = 503
+#: The draft handicap's pull request (#172, PR handicap), set when it is opened.
+HANDICAP_PR = 511
 #: The log, oldest first (by the day it landed, then by pull request).
 LOG: tuple[Mark, ...] = (
     Mark(
@@ -276,6 +278,12 @@ LOG: tuple[Mark, ...] = (
         replay_version=23,
         screen_version=8,
         tune_version=2,
+    ),
+    Mark(
+        "replay-24", "2026-12-05", HANDICAP_PR, "world", "The seat's draft handicap",
+        "A harder test league: the arm's seat may forfeit its first draft rounds and make them "
+        "up after the last; with none named, the figures are the previous version's.",
+        replay_version=24,
     ),
 )  # fmt: skip
 
