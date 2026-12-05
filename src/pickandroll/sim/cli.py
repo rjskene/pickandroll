@@ -1211,14 +1211,15 @@ def passing_label(
 def draft_of(market: Market, seed: int, path: int, own: Mapping[int, Any]) -> adp.Draft:
     """A path's draft on a ``market`` with the arms' seats ``own`` (by team, each arm's
     forecaster's projection), under the market's rule and with its handicap (PR handicap,
-    :func:`handicap_of`; ``adp.Draft`` refuses one on more than one seat). ``adp.OWN_DRAFT`` is
-    ``adp.Draft``'s own default and names nothing more, as before the draft PR."""
+    :func:`handicap_of`, named only above 0; ``adp.Draft`` refuses one on more than one seat or
+    under ``own``). ``adp.OWN_DRAFT`` is ``adp.Draft``'s own default and names nothing more, as
+    before the draft PR."""
     assert market is not None
+    rounds = handicap_of(market)
+    extra = {"handicap": rounds} if rounds else {}
     if market[2] == adp.OWN_DRAFT:
-        return adp.Draft(market[0], market[1], seed, path, own, handicap=handicap_of(market))
-    return adp.Draft(
-        market[0], market[1], seed, path, own, rule=market[2], handicap=handicap_of(market)
-    )
+        return adp.Draft(market[0], market[1], seed, path, own, **extra)
+    return adp.Draft(market[0], market[1], seed, path, own, rule=market[2], **extra)
 
 
 def room_draft(
