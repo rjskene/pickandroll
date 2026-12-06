@@ -88,7 +88,7 @@ def test_rule_1_a_replay_at_a_handicap_of_0_is_the_one_that_names_none(data: Pat
         runs.append(written(out))
     one, two = runs
     assert bare(one) == bare(two)
-    assert one["replay_version"] == ss.REPLAY_VERSION == 24
+    assert one["replay_version"] == ss.REPLAY_VERSION == 25
     assert "seat_handicap" not in one["adp"] and "handicap" not in one["adp"]
     assert one["adp"]["pair"] == ss.ADP_SHARED[adp.MARKET_DRAFT]
 
