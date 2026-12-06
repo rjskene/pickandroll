@@ -1676,13 +1676,16 @@ def pair_digest(setup) -> tuple[str, int]:
     The three count keys PR F2 adds to a FAAB run (``counts.PACING``) are set aside, as
     ``test_sim_continuous.season_digest`` sets them aside for main's pins (the lead's answer to
     F2's first question): the digests pinned before them still compare every figure they
-    covered, and the new keys have their own tests (``test_sim_bid_seat.py``)."""
+    covered, and the new keys have their own tests (``test_sim_bid_seat.py``). The finish
+    measures PR measures adds to a pair's result (``finish``) are set aside the same way: they
+    read the season and move nothing in it, and have their own tests (``test_sim_finish*.py``)."""
     knobs = {**KNOBS, "daily_cap": 3, "plan_floor_cats": -1.0, "plan_floor_points": -1.0}
     three = rn.Arm("A", "exact", knobs, {"kind": "market"}, policy.QUEUE_SET, True, True)
     weighted = rn.Arm("B", "exact", knobs, {"kind": "market"}, policy.WEIGHTED, False, False)
     w = rn.replay_world(setup, recorded_lines(setup, 11), 1, *PATH)
     days: list[rn.DayRecord] = []
     out = rounded(rn.paired(setup, w, three, weighted, 1, on_day=days.append))
+    out.pop("finish")
     out["counts"] = {
         side: {m: x for m, x in row.items() if m not in ct.PACING}
         for side, row in out["counts"].items()
