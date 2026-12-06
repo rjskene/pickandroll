@@ -329,7 +329,7 @@ def test_a_surrogate_seat_moves_and_plays_clean_under_the_handicap(data):
 
 def test_the_version_says_the_handicap():
     why = ss.REPLAY_VERSION_WHY
-    assert why.startswith("24: the arm's seat's draft handicap: ")
+    assert why.startswith("25: ") and "24: the arm's seat's draft handicap: " in why
     mine = why.split("24: ")[1].split("23: dynamic knobs")[0]
     for said in ("--seat-handicap R", "seat_handicap", "refuses a screen", "version 23's"):
         assert said in mine, said

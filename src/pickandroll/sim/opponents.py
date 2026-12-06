@@ -7,7 +7,9 @@ the pool's best by the market's view and drops its weakest by the same view, wit
 a waiver league the best it may add and the weakest it may drop, :class:`Market`; in a FAAB
 league it bids by an assumed form, ``policy.rival_bid``, or on the price book, ``bids.book_bid``,
 PR Fd). Its view is the draft day's all season, or the season's that morning (``view``), and it
-may pick among its best few (``among``), PR Fd.
+may pick among its best few (``among``), PR Fd. With ``held`` (PR rivals) it uses the league's
+held slots: a player of its heard out for a week or more goes to an open one, and its pick takes
+his place.
 **Mirror** runs the surrogate on the shared beliefs with the arm's knobs and its fields
 (but for the stash threshold, which a rival keeps at None, PR G), never its guard or its stake
 (the guard PR: a rival stays on the block; at the defaults nothing
@@ -20,6 +22,7 @@ opponents while their states agree.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -107,12 +110,27 @@ class Market:
     pick is a claim, so it draws its noise on every pick; with the rule not named it draws only
     on a pick on waivers, as before. A bid on the book (PR Fd, ``setup.rival_bids`` ``book``)
     takes the draw itself, on [0, 1), where the assumed form takes ``policy.market_noise`` of it:
-    one draw a claim either way."""
+    one draw a claim either way.
+
+    With ``held`` (#172, PR rivals; off by default) it uses the league's held slots. On a day it
+    draws a move, before any swap, it looks for an active player of its heard out whom an open
+    held slot takes and who is told back a week or more later, or not told back
+    (:func:`hold_of`). If there is one, its decision is that held-slot move with an add and no
+    drop: its pick by its view (the best, or one of its best ``among`` by the same draw), with no
+    test against its weakest, since the spot is empty. The executor makes the held move with the
+    add, as it does a seat's: a claim's only if it is won. The morning he is back over the spots,
+    the rule for a seat that names none sends away its least valuable active player (``policy.
+    arrive``). A rival that uses held slots reads statuses under either view, so its pool leaves
+    out players heard out. In a FAAB league the held add bids on its gain as the swap it stands
+    for: its value less its weakest's, at least 0 (a working default), so it ranks low among the
+    rivals' moves. With no such player it decides as without the key, draw for draw (under the
+    draft-day view its pool still leaves out players heard out)."""
 
     rate: float
     view: str = DRAFT
     among: int = 1
     kind: str = "market"
+    held: bool = False
 
     def decide(
         self,
@@ -135,17 +153,22 @@ class Market:
         claimed = {c.move.add for c in mine}
         promised = {c.move.drop for c in mine if c.move.drop is not None}
         own = {k for k, w in state.waivers.items() if w.by == team}
+        reads = season or self.held
         pool = [
             k
             for k in state.pool
             if k in view
             and k not in claimed
             and k not in own
-            and not (season and status.get(k) in OUT)
+            and not (reads and status.get(k) in OUT)
         ]
         roster = [k for k in state.active(team) if k in view and k not in promised]
         if not pool or not roster:
             return policy.NONE
+        if self.held:
+            hold = hold_of(setup, state, team, status, returns)
+            if hold is not None:
+                return self._hold(setup, state, view, pool, roster, hold, g)
         drop = min(roster, key=lambda k: (view[k], k))
         if self.among == 1:
             add = max(pool, key=lambda k: (view[k], -k))
@@ -157,15 +180,33 @@ class Market:
             if not above:
                 return policy.NONE
             add = above[min(len(above) - 1, int(g.random() * len(above)))]
-        basis = None
-        if setup.bidding:
-            claim = setup.continuous or add in state.waivers
-            noise: tuple[float, ...] = ()
-            if claim:
-                book = setup.rival_bids == BOOK
-                noise = (float(g.random()),) if book else (policy.market_noise(g),)
-            basis = policy.Basis(policy.MARKET, (float(view[add] - view[drop]),), noise=noise)
+        basis = _basis(setup, state, add, float(view[add] - view[drop]), g)
         return policy.Decision((mv.Move(add, drop),), (), (), 0, "market", basis)
+
+    def _hold(
+        self,
+        setup: Setup,
+        state: SimState,
+        view: Mapping[int, float],
+        pool: list[int],
+        roster: list[int],
+        hold: tuple[int, str],
+        g: np.random.Generator,
+    ) -> policy.Decision:
+        """The held-slot move ``hold`` and the add that takes his place, with no drop: its pick
+        by its view, the best or one of its best ``among`` (the number drawn as a swap's is),
+        with no test against its weakest. In a FAAB league its bid's gain is the swap it stands
+        for: its value less its weakest's (the weakest of the rest of its roster), at least 0 (a
+        working default)."""
+        if self.among == 1:
+            add = max(pool, key=lambda k: (view[k], -k))
+        else:
+            best = sorted(pool, key=lambda k: (-view[k], k))[: self.among]
+            add = best[min(len(best) - 1, int(g.random() * len(best)))]
+        rest = [k for k in roster if k != hold[0]]
+        weakest = min((view[k] for k in rest), default=0.0)
+        basis = _basis(setup, state, add, max(0.0, float(view[add] - weakest)), g)
+        return policy.Decision((mv.Move(add, None),), (hold,), (), 0, "market", basis)
 
     @staticmethod
     def _view(setup: Setup, beliefs: Mapping[int, Mapping[str, float]]) -> dict[int, float]:
@@ -202,6 +243,67 @@ class _LastView:
 
 
 _SEASON_VIEW = _LastView()
+
+
+def _basis(
+    setup: Setup, state: SimState, add: int, gain: float, g: np.random.Generator
+) -> policy.Basis | None:
+    """What a market rival's bid is made on in a FAAB league (PR Fb): its move's gain on its
+    view and, when the pick is a claim, its noise, drawn after the pick (one draw: the book's
+    draw itself, or ``policy.market_noise`` of it). None outside a FAAB league."""
+    if not setup.bidding:
+        return None
+    claim = setup.continuous or add in state.waivers
+    noise: tuple[float, ...] = ()
+    if claim:
+        book = setup.rival_bids == BOOK
+        noise = (float(g.random()),) if book else (policy.market_noise(g),)
+    return policy.Basis(policy.MARKET, (gain,), noise=noise)
+
+
+def hold_of(
+    setup: Setup,
+    state: SimState,
+    team: int,
+    status: Mapping[int, str | None],
+    returns: Mapping[int, date],
+) -> tuple[int, str] | None:
+    """The player a market rival that uses held slots moves to one this morning, and the slot
+    (#172, PR rivals); None when there is none.
+
+    He is an active player of ``team`` whom an open held slot of the league takes on his status
+    that morning (``mv.eligible``; of the slots that take him, the first in ``mv.HELD_ACCEPTS``'s
+    order), not the drop of a claim the team has open, and told back ``mv.SHORT_ABSENCE_DAYS``
+    days or more after the day, or not told back: the engine's line for an absence worth more
+    than the best add on the bench. Of several, the one told back latest (not told back before
+    every told date), then the lower id. A slot is open when the league has more of it than the
+    team's held players in it, the held moves queued for tomorrow and those its open claims carry
+    (made if won): a slot is never promised twice."""
+    count = Counter(setup.roster_slots)
+    if not any(count.get(s, 0) for s in mv.HELD_ACCEPTS):
+        return None
+    mine = state.claims.get(team, ())
+    booked = [*state.pending_held.get(team, ()), *(h for c in mine for h in c.held)]
+    taken = Counter(slot for _, slot in (*state.held(team), *booked))
+    slots = [s for s in mv.HELD_ACCEPTS if count.get(s, 0) > taken.get(s, 0)]
+    if not slots:
+        return None
+    skip = {k for k, _ in booked} | {c.move.drop for c in mine if c.move.drop is not None}
+    found: list[tuple[int, str, date | None]] = []
+    for k in state.active(team):
+        if k in skip:
+            continue
+        slot = next((s for s in slots if mv.eligible(status.get(k), s)), None)
+        if slot is None:
+            continue
+        back = returns.get(k)
+        if back is not None and (back - state.day).days < mv.SHORT_ABSENCE_DAYS:
+            continue
+        found.append((k, slot, back))
+    if not found:
+        return None
+    k, slot, _ = max(found, key=lambda x: (x[2] is None, x[2] or date.min, -x[0]))
+    return k, slot
 
 
 def in_force(
@@ -331,15 +433,16 @@ class Seat:
 
 
 #: The keys of an arm's ``opponents`` block the simulator reads (:func:`of`); any other is
-#: refused by name (:func:`check_spec`). ``view`` and ``among`` are a market rival's (PR Fd).
-SPEC_KEYS = ("kind", "rate", "view", "among")
-MARKET_KEYS = ("view", "among")
+#: refused by name (:func:`check_spec`). ``view`` and ``among`` are a market rival's (PR Fd), and
+#: ``held`` (PR rivals).
+SPEC_KEYS = ("kind", "rate", "view", "among", "held")
+MARKET_KEYS = ("view", "among", "held")
 
 
 def check_spec(spec: Mapping[str, Any]) -> None:
     """Refuse an ``opponents`` block's key the simulator does not read, a market rival's key on
-    another kind, a ``view`` out of :data:`VIEWS` and an ``among`` that is not a whole number of
-    1 or more, each by name."""
+    another kind, a ``view`` out of :data:`VIEWS`, an ``among`` that is not a whole number of 1
+    or more and a ``held`` that is not true or false, each by name."""
     unknown = [k for k in spec if k not in SPEC_KEYS]
     if unknown:
         raise ValueError(
@@ -355,6 +458,9 @@ def check_spec(spec: Mapping[str, Any]) -> None:
     among = spec.get("among", 1)
     if not isinstance(among, int) or isinstance(among, bool) or among < 1:
         raise ValueError(f"opponents among {among!r}: a whole number, 1 or more")
+    held = spec.get("held", False)
+    if held is not True and held is not False:
+        raise ValueError(f"opponents held {held!r}: true or false")
 
 
 def of(
@@ -366,8 +472,8 @@ def of(
 ) -> Strategy:
     """An opponent from an arm's ``opponents`` block: ``{"kind": "static"}``,
     ``{"kind": "market", "rate": 0.1}`` (the setup's ``market_rate`` when none is given; with
-    ``view`` and ``among`` when named, PR Fd) or ``{"kind": "mirror"}`` (the arm's own knobs and
-    fields, and its ``bid`` policy when it names one, PR F2)."""
+    ``view`` and ``among`` when named, PR Fd, and ``held``, PR rivals) or ``{"kind": "mirror"}``
+    (the arm's own knobs and fields, and its ``bid`` policy when it names one, PR F2)."""
     kind = str(spec.get("kind", "static"))
     if kind == "static":
         return Static()
@@ -379,6 +485,7 @@ def of(
             float(market_rate if rate is None else rate),
             DRAFT if view is None else str(view),
             1 if among is None else int(among),
+            held=bool(spec.get("held", False)),
         )
     if kind == "mirror":
         return Mirror(dict(knobs), fields, bid=bid)

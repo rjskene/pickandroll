@@ -119,7 +119,8 @@ a run on the book, not of the table):
    measured figure is a default in the code. As a working default the rate is chosen on the weeks
    the book covers only: the rivals' wins a rival team in each simulated path's first whole
    weeks, as many as a league of the table holds, against the book's median. A rate so chosen
-   holds for the `among` it was chosen at: `among` changes how often the rivals' claims meet one
+   holds for the `among` and the `held` it was chosen at (a rival with `held` adds once a held
+   stint more): `among` changes how often the rivals' claims meet one
    another, and so their adds, more than it changes how often the seat's claims are lost, which
    the book's `ours` does not settle.
 5. **One view for every rival**; `among` stands for the managers' different tastes and needs.
@@ -1175,9 +1176,34 @@ working in every kind of league (no waivers, by priority, FAAB, either waiver ru
   how many are left; with 1 none is drawn. With one view and no spread every rival that moves on
   a day claims the same player: `among` is how often two claims meet.
 
-A value out of those, or either key on a kind other than `market`, is refused by name. The rate
-and `among` are set by hand against the price book ("The rivals' book"); no figure of it is a
-default.
+A third key (PR rivals, `opponents.hold_of`), off by default and working in every kind of league:
+
+- **`held`**: `true` or `false` (the default: today's rival, which never holds a player). With
+  `true` the rival uses the league's held slots. On a day it draws a move, before any swap, it
+  looks for an active player of its heard out whom an open held slot takes on that morning's
+  status and who is told back a week or more later (`SHORT_ABSENCE_DAYS`, the engine's line for an
+  absence worth more than the best add on the bench), or not told back. Of several, the one told
+  back latest goes, then the lower id. Its decision is then that held-slot move with an add and no
+  drop: its pick by its view, the best or one of its best `among` by the same draw, with no test
+  against its weakest, since the spot is empty. A slot is open when the league has more of it
+  than the team's held players in it, its held moves queued for tomorrow and those its open
+  claims carry, so a slot is never promised twice.
+  - The executor makes the held move with the add as it makes a seat's: a free agent's add the
+    next morning, a claim's only if it is won. A lost claim leaves the player active, to be tried
+    again on a later move day. A held move whose slot no longer takes him is refused and counted.
+  - The morning he is back over the spots, the rule for a seat that names none sends away the
+    least valuable active player by that day's per-game values, him included ("The held slots").
+  - A rival that uses held slots reads statuses under either view, so its pool leaves out players
+    heard out, as under `season`. With no such player it decides as without the key, draw for
+    draw.
+  - **In a FAAB league the held add bids on its gain as the swap it stands for**: its value less
+    the weakest of the rest of its roster, at least 0. So on the book it ranks low among the
+    rivals' moves, a cheap claim for a player who fills a spot. This is a working default, not a
+    fact: a held add's own gain, its whole value, would rank it above every swap.
+
+A value out of those, or any of the three keys on a kind other than `market`, is refused by name.
+The rate and `among` are set by hand against the price book ("The rivals' book"); no figure of it
+is a default.
 
 ## The runner (`sim/run.py`)
 
@@ -1290,7 +1316,7 @@ Each command runs as `python -m pickandroll.sim <command>`:
   default. `--grid full` visits the grid of league shapes and `--league` names one, and
   `--scoring points` (with `--points`), `--held`, `--waivers` (with `--waiver-days` and
   `--waiver-rule`, and under `faab` `--budget`, `--rival-scale` and `--rival-bids`) and `--h2h` set
-  the run's league rules ("The league shapes"). The payload (`replay_version` 24) keys by season
+  the run's league rules ("The league shapes"). The payload (`replay_version` 25) keys by season
   what is one season's: the forecasters,
   the sources, the weights, the players, the shape, the results, the counts, the season scale and
   the unprojected count; `cells` says which were served and why the others were not, and `adp` what
@@ -2071,11 +2097,13 @@ What a replay with them does not model, each plainly:
 2. **Every absence is heard that way**, a single missed game too, so a held stint can be a day
    long. The counts (`held_stints`, `held_days`, `forced_drops`, `held_refused`) say how many and
    how long.
-3. **Who uses a held slot:** a seat on the exact or the surrogate tier, and a mirror rival. The
-   ranking tier queues one plain swap and never holds a player. A `market` rival swaps on the
-   market's view and reads no status, so it never holds one either; a static rival makes no
-   move. A league of market rivals with held slots is one where only the arm's seat uses them;
-   no rule for the rivals is built here.
+3. **Who uses a held slot:** a seat on the exact or the surrogate tier, a mirror rival, and,
+   since PR rivals, a `market` rival whose block names `held` ("The other seats"). The ranking
+   tier queues one plain swap and never holds a player, and a static rival makes no move. A
+   `market` rival without `held` swaps on its view and never holds a player either, so a league
+   of such rivals with held slots is one where only the arm's seat uses them. A rival with
+   `held` holds only on a day it draws a move, only a player out for a week or more, and never
+   activates him early: he comes back the morning his status no longer fits the slot.
 4. **Gate five has never seen such a league.** `validate` plays the fixed shape, nine categories,
    no held slot. What the surrogate tier does in a points league or with held slots rests on a
    gate that did not test it.

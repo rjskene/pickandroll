@@ -88,6 +88,8 @@ DYNAMIC_PR = 503
 HANDICAP_PR = 511
 #: The finish measures' pull request (#172, PR measures), set when it is opened.
 MEASURES_PR = 512
+#: The rivals' held slots' pull request (#172, PR rivals), set when it is opened.
+RIVALS_PR = 0
 #: The log, oldest first (by the day it landed, then by pull request).
 LOG: tuple[Mark, ...] = (
     Mark(
@@ -291,6 +293,12 @@ LOG: tuple[Mark, ...] = (
         f"pr-{MEASURES_PR}", "2026-12-05", MEASURES_PR, "measure", "Finish measures",
         "A pair's record adds the seat's all-play result and its margin to the playoff line "
         "beside the five outcomes, read from the season's own weeks; no figure moves.",
+    ),
+    Mark(
+        "replay-25", "2026-12-06", RIVALS_PR, "world", "Rivals that use held slots",
+        "A market rival may move a player out for a week or more to an open held slot and add "
+        "in his place; off by default, so with it off the figures are the previous version's.",
+        replay_version=25,
     ),
 )  # fmt: skip
 
