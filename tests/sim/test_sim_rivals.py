@@ -78,7 +78,7 @@ def test_the_market_keys_are_read_and_a_wrong_one_is_refused_by_name():
     op.check_spec(named)
     assert op.of(named, KNOBS, 0.1) == op.Market(0.3, op.SEASON, 3)
     assert op.of({"kind": "market"}, KNOBS, 0.1) == op.Market(0.1) == op.Market(0.1, op.DRAFT, 1)
-    assert op.SPEC_KEYS == ("kind", "rate", "view", "among")
+    assert op.SPEC_KEYS == ("kind", "rate", "view", "among", "held")
     for spec, words in (
         ({"kind": "market", "view": "weekly"}, "opponents view 'weekly': one of draft, season"),
         ({"kind": "market", "among": 0}, "opponents among 0: a whole number, 1 or more"),
@@ -568,7 +568,7 @@ def test_a_run_on_the_book_records_its_rules_its_book_and_the_arms_rival_keys(wi
     label = shapes.LeagueRules(waivers="faab", waiver_rule=CONTINUOUS, rival_bids=BOOK).label()
     assert f"league rules, on every path: {label}" in out and "on the book" in label
     p = written(out)
-    assert p["replay_version"] == ss.REPLAY_VERSION == 24
+    assert p["replay_version"] == ss.REPLAY_VERSION == 25
     assert "13: the rivals' adds and bids" in p["replay_version_why"]
     assert p["league"]["rules"]["rival_bids"] == BOOK
     assert p["league"]["faab_note"] == ss.FAAB_NOTE_CONTINUOUS.replace(

@@ -1673,8 +1673,16 @@ def task_scale(
 #: keyed by the forecaster's label (``prior``, ``oracle:0.1``), where version 2 keyed them by kind
 #: and spread (``prior:0``); 2 since its seats believe only the games played (PR B1), a version 1
 #: replay's seats having seen each season's rates.
-REPLAY_VERSION = 24
+REPLAY_VERSION = 25
 REPLAY_VERSION_WHY = (
+    "25: rivals that use held slots: a market rival's opponents block may name held (false by "
+    "default); with it, on a day it draws a move a rival with an active player heard out whom an "
+    "open held slot takes, told back a week or more later or not told back, moves him there and "
+    "adds its pick with no drop, as the executor makes a seat's held move with its add (a "
+    "claim's only if won), and the morning he is back over the spots its least valuable active "
+    "player leaves; it reads statuses under either view, so its pool leaves out players heard "
+    "out; in a FAAB league the held add bids on its value less its weakest's, at least 0 (a "
+    "working default); with nothing new named the figures are version 24's. "
     "24: the arm's seat's draft handicap: under a table, with the arm's seat drafting as the "
     "market does, a pair may name --seat-handicap R, a harder test league in which the seat "
     "forfeits its picks in the first R rounds and makes them up after the last round; its turn "
