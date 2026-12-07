@@ -1039,7 +1039,11 @@ page, from PR 2:
   - live: the run clicks H's row button once; Yahoo's script posts the first stage and draws the
     form again in place. Within 15 s the confirm must read `stage=2`, one hidden `dpid` equal to
     H and one visible submit `input#submit-add-drop-button[name=submit_drop_player]` whose value
-    is "Drop <his name>" (the name read from his row). Anything else, or an alert (kept as text),
+    is "Drop <their name>" (the name read from their row). Both names are compared in Unicode NFC, and
+    a row's short name matches the confirm's full one: Yahoo writes a long name on the roster row
+    with its first initial ("Y. Konan Niederhäuser" for "Yanic Konan Niederhäuser"), so the
+    words after the first must be the same and the first word must begin with the initial
+    (#514, extension 0.11.16). Anything else, or an alert (kept as text),
     is `failed` "stopped before the submit: …" with the page's words, and nothing is submitted.
     Otherwise the drop goes on record in this browser (`held_drop:<league>:<entry>` since 0.11.9,
     #346; a record under the old `held_drop:<entry>` key still holds its own league, and moves to
@@ -1220,7 +1224,11 @@ In the model's terms, carried by #124:
   `-chain` fragment, which starts no comeback and goes to no drop page, so the chain always ends. A
   refused drop logs `failed` with Yahoo's words, on the row's button or on the page after the submit
   when that page carries Yahoo's error number; no move follows. A later pass may try again; the same
-  pass never does. A refused move logs `failed` with the words, and the next pass resumes at the move.
+  pass never does. After three live failures of the same drop for the same comeback inside seven days
+  (a landed drop of it ends the count), the steps offer it no more: `skipped` "no more tries: the
+  drop of <id> failed 3 times since <day>; the comeback is the user's". The digest says so once, on
+  the failure that reached the cap (#514: 252098 retried one drop eight times over two days). A
+  refused move logs `failed` with the words, and the next pass resumes at the move.
 - The log is what a partial run resumes from. A drop that landed (`dropped`) with no `set` move after
   it is `pending` for seven days: the steps offer the move and never a second drop, on this pass or a
   later one, and a page that still shows him says so under `skipped` with no move. A drop whose
