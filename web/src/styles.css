@@ -461,6 +461,8 @@ table.plan .survival .bar { width: 60px; }
 .gapmark { cursor: pointer; color: var(--bad); border-color: var(--bad); font-family: inherit; }
 .gapmark:hover { background: rgba(239, 107, 107, 0.12); }
 ul.gaps { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--bad); }
+.pg-gates { margin: 10px 0; display: grid; gap: 6px; min-width: 0; }
+.pg-gates-scroll { overflow-x: auto; }
 ul.sc-lost { margin: 2px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 ul.gaps li { display: flex; align-items: center; gap: 2px; padding: 2px 0; }
 .keeper-editor { display: grid; gap: 8px; }

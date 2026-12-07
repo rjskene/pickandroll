@@ -1478,6 +1478,21 @@ panel a placed line and a not-landed line. Reporting only: the noise floor, the 
 and the `compared` tiles stay on the match. Moving the floor onto the placed decision is a change to
 what the engine does and waits for the user's ruling.
 
+**The gates' shadow ledger** (#517 PR 3). Each gate of the queue (the noise floor, the day's cap,
+the add reserve, the season guard, and a claim lost to a rival) is judged on what it blocked against
+what it let through: a blocked move is valued from the box scores as if it had been made, on the
+solve that recommended it, and the placed moves the gate checked and passed are valued the same way
+(docs/ADD_DROP.md "Scorecard"). Pooled over the public leagues of one scoring, the mean value per
+decision on each side and their difference carry 95% bootstrap intervals over league-weeks, which
+run somewhat narrow because the leagues share players. A shadow move holds both its players over the
+whole span and ignores whether the spot was later filled another way; the blocked fills whose spot
+was later filled are counted beside it so a reader can discount them. The
+scorecard carries a league's counts and sums, the Progress view's Moves view the pooled table, and
+the Monday note a "The gates" section (the #127 comment: counts and whether each interval excludes
+zero). Reporting only: the frozen knobs stay frozen and no automatic step acts on it until the user
+rules. The three rule-driven knobs stay frozen until the user frees them; when automatic steps return, a
+step fires only when its gate's 95% interval excludes zero (`gates`).
+
 **The knob file** (`data/autopilot/knobs.json`, #129). JSON the Monday step writes (#152) and the
 master may edit by hand, and the Progress view only reads. It is meant to be edited by hand, so
 the view reads it leniently: a key it does not know, or a change without a date or a knob, is

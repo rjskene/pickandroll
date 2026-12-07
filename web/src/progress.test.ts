@@ -13,6 +13,10 @@ import {
   moveFigures,
   moveHorizon,
   movesTotals,
+  GATE_LIMITS,
+  gateLeagueLine,
+  gateSides,
+  gateVerdict,
   kindLine,
   placedTotals,
   movesTrend,
@@ -454,4 +458,34 @@ test("the placed moves are split into fills and swaps on the solve that placed t
   assert.equal(placedTotals(p, POOLED, [], 3, 3).fill.lost, 0);
   assert.equal(kindLine("fills", out.fill, "categories"), "1 fills placed · 50% of projected over 1 scored · 2 lost to a rival (2 show the winning bid, 1 not outbid) · 1 lapsed");
   assert.equal(kindLine("swaps", out.swap, null), "1 swaps placed");
+});
+
+test("the gates' verdicts and league lines, reporting only (#517 PR 3)", () => {
+  const mean = (m: number | null, low: number | null = null, high: number | null = null) => ({ decisions: 6, mean: m, low, high });
+  const g = {
+    counted: { blocked: 7, through: 9, filled_later: 2 },
+    blocked: mean(-1),
+    through: mean(4),
+    difference: { mean: -5, low: -8, high: -2, excludes_zero: true },
+    clusters: 6,
+    level: 0.95,
+    too_few: false,
+  };
+  assert.equal(gateVerdict(g), "blocked realized less than let through");
+  assert.equal(gateVerdict({ ...g, difference: { mean: 5, low: 2, high: 8, excludes_zero: true } }), "blocked realized more than let through");
+  assert.equal(gateVerdict({ ...g, difference: { ...g.difference, excludes_zero: false } }), "no difference shown");
+  assert.equal(gateVerdict({ ...g, too_few: true }), "too few to judge");
+  assert.deepEqual(gateSides("lost"), ["lost", "won"]);
+  const fmt = (v: number) => v.toFixed(1);
+  assert.equal(
+    gateLeagueLine("floor", { blocked: { decisions: 3, valued: 1, value: 8 }, through: { decisions: 5, valued: 0, value: 0 } }, fmt),
+    "floor: 3 blocked (1 judged, 8.0) · 5 let through",
+  );
+  assert.equal(gateLeagueLine("lost", { blocked: { decisions: 1, valued: 0, value: 0 }, through: { decisions: 2, valued: 2, value: 3 } }, fmt), "lost: 1 lost · 2 won (2 judged, 3.0)");
+  assert.equal(
+    gateLeagueLine("cap", { blocked: { decisions: 4, valued: 0, value: 0, filled_later: 2 }, through: { decisions: 1, valued: 0, value: 0 } }, fmt),
+    "cap: 4 blocked, 2 filled later · 1 let through",
+  );
+  assert.equal(GATE_LIMITS.length, 2);
+  assert.equal(gateLeagueLine("cap", { blocked: { decisions: 0, valued: 0, value: 0 }, through: { decisions: 0, valued: 0, value: 0 } }, fmt), "");
 });

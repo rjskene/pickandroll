@@ -1,7 +1,7 @@
 // The Progress screen's arithmetic (#129): the payload's league weeks cut to a scope (the public
 // leagues pooled, or one league) and a week range, the running sums over that range, the headline
 // figures, and the knob changes in words. Pure, so its tests run under node.
-import type { CalibrationBucket, JudgedHorizon, KnobChange, KnobName, MatchKind, MovesCompared, PooledWeek, ProgressLeague, ProgressMove, ProgressPayload, ProgressSentence, ProgressWeek, Scoring } from "./api";
+import type { CalibrationBucket, Gate, GatePooled, GateSide, GateSideSum, JudgedHorizon, KnobChange, KnobName, MatchKind, MovesCompared, PooledWeek, ProgressLeague, ProgressMove, ProgressPayload, ProgressSentence, ProgressWeek, Scoring } from "./api";
 
 /** The scope of the public leagues pooled; any other scope is a league's id. */
 export const POOLED = "pooled";
@@ -624,4 +624,45 @@ export function kindLine(word: string, k: KindTotals, scoring: Scoring | null): 
   if (k.lost) bits.push(`${k.lost} lost to a rival${k.shown ? ` (${k.shown} show${k.shown === 1 ? "s" : ""} the winning bid${under})` : ""}`);
   if (k.lapsed) bits.push(`${k.lapsed} lapsed`);
   return bits.join(" · ");
+}
+
+/** The gates' words (#517 PR 3), as the Monday note names them. */
+export const GATE_WORDS: Record<Gate, string> = {
+  floor: "The noise floor",
+  cap: "The day's cap",
+  reserve: "The add reserve",
+  guard: "The season guard",
+  lost: "Lost claims",
+};
+export const GATES: Gate[] = ["floor", "cap", "reserve", "guard", "lost"];
+
+/** What the gates' ledger cannot see (the master, 2026-12-07; `season.gates.LIMITS`). */
+export const GATE_LIMITS = [
+  "A shadow move holds both its players over the whole span and ignores whether the spot was later filled another way; blocked fills whose spot was later filled are counted.",
+  "The leagues share players, so these intervals run somewhat narrow.",
+];
+
+/** A gate's two sides in words: a lost claim is set against a claim won. */
+export function gateSides(gate: Gate): [string, string] {
+  return gate === "lost" ? ["lost", "won"] : ["blocked", "let through"];
+}
+
+/** A pooled gate's verdict: "too few to judge", or whether the difference's interval excludes
+ * zero, and which way. */
+export function gateVerdict(g: GatePooled): string {
+  if (g.too_few) return "too few to judge";
+  const d = g.difference;
+  if (!d.excludes_zero) return "no difference shown";
+  const [a, b] = ["blocked", "let through"];
+  return (d.mean ?? 0) > 0 ? `${a} realized more than ${b}` : `${a} realized less than ${b}`;
+}
+
+/** A gate's league line on the scorecard: "floor: 7 blocked (3 judged, +12.30) · 20 let
+ * through (11 judged, +80.00)"; "" when the gate saw nothing. */
+export function gateLeagueLine(gate: Gate, s: Record<GateSide, GateSideSum>, fmt: (v: number) => string): string {
+  if (!s.blocked.decisions && !s.through.decisions) return "";
+  const [a, b] = gateSides(gate);
+  const side = (n: GateSideSum, w: string) =>
+    `${n.decisions} ${w}${n.valued ? ` (${n.valued} judged, ${fmt(n.value)})` : ""}${n.filled_later ? `, ${n.filled_later} filled later` : ""}`;
+  return `${gate}: ${side(s.blocked, a)} · ${side(s.through, b)}`;
 }

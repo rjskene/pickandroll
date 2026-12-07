@@ -215,6 +215,7 @@ def test_a_monday_note_is_read_into_its_four_sections():
         "working": "The moves track their projection.",
         "not_working": "Two leagues lose lineup days.",
         "decision": "One change: K1.",
+        "gates": None,
         "actions": ["Judge K1 on weeks 3 and 4 before any other change.", "Audit the returns."],
     }
     assert problems == ["note 2026-11-09: Aside is not a section"]

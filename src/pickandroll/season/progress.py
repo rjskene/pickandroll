@@ -338,16 +338,20 @@ def _items(lines: Sequence[str]) -> list[str]:
     return items
 
 
+#: A section a note may carry: the gates (#517 PR 3), which notes before it lack.
+OPTIONAL_SECTIONS = {"the gates": "gates"}
+
+
 def _heading(line: str) -> str | None:
     name = line[3:].strip().rstrip(":").lower()
     if name.startswith("what is not"):
         return SECTIONS["what is not"]
-    return SECTIONS.get(name)
+    return SECTIONS.get(name) or OPTIONAL_SECTIONS.get(name)
 
 
 def note(text: str, monday: str) -> tuple[dict[str, Any], list[str]]:
     """A Monday note as read: its four sections (``## `` headings, named as docs/AUTOPILOT.md
-    section 6 names them), the action items as a list, and when it was posted on the tracker
+    section 6 names them) and the optional gates (None when absent), the action items as a list, and when it was posted on the tracker
     (an optional first line ``posted: <time>``); with the problems met."""
     problems: list[str] = []
     body: dict[str, list[str]] = {}
@@ -371,7 +375,7 @@ def note(text: str, monday: str) -> tuple[dict[str, Any], list[str]]:
         problems.append(f"note {monday}: no section {', '.join(missing)}")
     sections = {
         key: "\n".join(body.get(key, [])).strip() or None
-        for key in ("working", "not_working", "decision")
+        for key in ("working", "not_working", "decision", "gates")
     }
     return {
         "monday": monday,
