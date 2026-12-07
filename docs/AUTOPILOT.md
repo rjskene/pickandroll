@@ -1490,7 +1490,8 @@ was later filled are counted beside it so a reader can discount them. The
 scorecard carries a league's counts and sums, the Progress view's Moves view the pooled table, and
 the Monday note a "The gates" section (the #127 comment: counts and whether each interval excludes
 zero). Reporting only: the frozen knobs stay frozen and no automatic step acts on it until the user
-rules.
+rules. The three rule-driven knobs stay frozen until the user frees them; when automatic steps return, a
+step fires only when its gate's 95% interval excludes zero (`gates`).
 
 **The knob file** (`data/autopilot/knobs.json`, #129). JSON the Monday step writes (#152) and the
 master may edit by hand, and the Progress view only reads. It is meant to be edited by hand, so
