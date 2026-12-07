@@ -1310,8 +1310,10 @@ class SeasonService:
     ) -> dict[str, Any] | None:
         """What a comeback runs under (#318): None unless the moves switch is live, its guard
         holds and the keep rule reads, the private league never. ``protected`` the players never
-        dropped, ``pending`` the comebacks whose drop is on the log and whose move is still due.
-        ``wanted`` false: no alert asks for one, so with none pending nothing is built."""
+        dropped, ``pending`` the comebacks whose drop is on the log and whose move is still due,
+        ``failed`` the comeback drops that failed lately, by player and drop: one failed
+        ``DROP_FAIL_CAP`` times is tried no more (#514). ``wanted`` false: no alert asks for one,
+        so with none pending nothing is built."""
         mode = leagues.executor_mode(self.data_dir, league, leagues.MOVES)
         if mode.get("private") or mode["mode"] != "live":
             return None
@@ -1323,7 +1325,11 @@ class SeasonService:
         protected = self._comeback_protected(league, today)
         if protected is None:
             return None
-        return {"protected": protected, "pending": pending}
+        return {
+            "protected": protected,
+            "pending": pending,
+            "failed": season_autopilot.comeback_failures(self.data_dir, league, today),
+        }
 
     def autopilot(self, league: str) -> dict[str, Any]:
         """The Lineup view's executor panel (#170)."""

@@ -149,6 +149,25 @@
   const visible = (el) => typeof el.getClientRects === "function" && el.getClientRects().length > 0;
   const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
+  /** Whether the confirm's submit (``submit``, "Drop <name>") names the player of the row
+   * (``row``, the name the row link shows), each in Unicode NFC: the same name, or, since Yahoo
+   * shortens a long name on the roster row to its first initial ("Y. Konan Niederhäuser" for the
+   * confirm's "Yanic Konan Niederhäuser", 252098 on 2026-11-20, #514), the same words after the
+   * first and a first word that begins with the row's initial. The confirm's ``dpid`` names the
+   * player by id; this is the second check. */
+  function dropNames(submit, row) {
+    const nfc = (s) => squash(s).normalize("NFC");
+    const said = nfc(submit);
+    const name = nfc(row);
+    if (!name || !said.startsWith("Drop ")) return false;
+    const full = said.slice("Drop ".length);
+    if (full === name) return true;
+    const [initial, ...rest] = name.split(" ");
+    const [first, ...others] = full.split(" ");
+    if (!/^\p{L}\.$/u.test(initial) || !rest.length || rest.join(" ") !== others.join(" ")) return false;
+    return first.length > 1 && first.toLocaleLowerCase().startsWith(initial[0].toLocaleLowerCase());
+  }
+
   function alertsOf(doc) {
     let kept;
     try {
@@ -205,7 +224,7 @@
           String(dpid[0].value) === id &&
           submit.length === 1 &&
           visible(submit[0]) &&
-          squash(submit[0].value) === `Drop ${name}`,
+          dropNames(submit[0].value, name),
         button: submit.length === 1 ? submit[0] : null,
       };
     };
@@ -355,6 +374,7 @@
     ranToday,
     readDropPage,
     dropProblem,
+    dropNames,
     dropPlayer,
     readDropLanded,
     alertCodes,

@@ -106,8 +106,9 @@ test("the page's checks: the form at stage 1, his one shown button with his name
  * whose ``data-check-box-value`` is its id and a trailing space, and its name link. The button of
  * ``HELD`` re-renders the form ``after`` looks later as ``confirm`` says: ``ok`` (stage 2, one
  * hidden dpid, "Drop <name>"), ``dpid`` (another id), ``name`` (another name), ``stage`` (stage 1
- * still), ``none`` (never), ``alert`` (Yahoo's alert, no re-render). */
-function dropDom({ confirm = "ok", after = 2, ticked = false, held = HELD } = {}) {
+ * still), ``none`` (never), ``alert`` (Yahoo's alert, no re-render). ``rowName`` is the name the row
+ * link shows, ``submitName`` the one the confirm's submit says (#514). */
+function dropDom({ confirm = "ok", after = 2, ticked = false, held = HELD, rowName = NAME, submitName = NAME } = {}) {
   const touched = [];
   const attrs = {};
   const field = (name, type, value, extra = {}) => ({ name, type, value: String(value), checked: false, ...extra });
@@ -136,11 +137,11 @@ function dropDom({ confirm = "ok", after = 2, ticked = false, held = HELD } = {}
     if (confirm === "stage") return;
     const dpid = confirm === "dpid" ? OTHER : held;
     elements = [field("stage", "hidden", 2), field("stat1", "hidden", "S"), field("dpid", "hidden", dpid)];
-    submits = [submit(`Drop ${confirm === "name" ? "Someone Else" : NAME}`)];
+    submits = [submit(`Drop ${confirm === "name" ? "Someone Else" : submitName}`)];
     text = `Drop ${NAME} Cancel`;
   };
   buttons = [
-    button(held, NAME, () => {
+    button(held, rowName, () => {
       touched.push("click button");
       if (confirm === "alert") attrs["data-pickandroll-alerts"] = JSON.stringify(["You cannot drop this player."]);
       else if (confirm !== "none") looks = 0;
@@ -186,6 +187,39 @@ test("the drop: his row's button, then the confirm read as planned, then its one
   assert.equal(got, null);
   assert.deepEqual(dom.touched, ["click button", "click submit"]);
   assert.deepEqual(confirms, [{ stage: "2", dpid: `hidden=${HELD}`, submit: `Drop ${NAME}`, shown: true, name: true }]);
+});
+
+test("the confirm's name matches the row's: NFC on both, and a first initial for the first name (#514)", () => {
+  // 252098, 2026-11-20: the row shows the short name, the confirm the full one.
+  assert.equal(D.dropNames("Drop Yanic Konan Niederhäuser", "Y. Konan Niederhäuser"), true);
+  assert.equal(D.dropNames("Drop Test Player", " Test  Player "), true);
+  // The same letters in another Unicode form (NFD on the row, NFC in the submit, and back).
+  const nfd = "Yanic Konan Niederha\u0308user";
+  assert.equal(D.dropNames("Drop Yanic Konan Niederhäuser", nfd), true);
+  assert.equal(D.dropNames(`Drop ${nfd}`, "Y. Konan Niederhäuser"), true);
+  // Never another player: another initial, other words after it, a bare initial, no "Drop".
+  assert.equal(D.dropNames("Drop Yanic Konan Niederhäuser", "K. Konan Niederhäuser"), false);
+  assert.equal(D.dropNames("Drop Yanic Konan Niederhäuser", "Y. Niederhäuser"), false);
+  assert.equal(D.dropNames("Drop Yanic Konan Niederhäuser", "Y. Konan Niederhauser"), false);
+  assert.equal(D.dropNames("Drop Y Konan Niederhäuser", "Y. Konan Niederhäuser"), false);
+  assert.equal(D.dropNames("Drop Y. Konan Niederhäuser", "Yanic Konan Niederhäuser"), false);
+  assert.equal(D.dropNames("Yanic Konan Niederhäuser", "Y. Konan Niederhäuser"), false);
+  assert.equal(D.dropNames("Drop Someone Else", "Test Player"), false);
+  assert.equal(D.dropNames("Drop Test Player", ""), false);
+});
+
+test("a row's short name and a confirm's full one: the drop goes through (252098, #514)", async () => {
+  const dom = dropDom({ rowName: "Y. Konan Niederhäuser", submitName: "Yanic Konan Niederhäuser" });
+  const confirms = [];
+  const got = await drop(dom, { onConfirm: async (c) => confirms.push(c) > 0 });
+  assert.equal(got, null);
+  assert.deepEqual(dom.touched, ["click button", "click submit"]);
+  assert.equal(confirms[0].submit, "Drop Yanic Konan Niederhäuser");
+  // Another player's full name in the confirm still stops it.
+  const other = dropDom({ rowName: "Y. Konan Niederhäuser", submitName: "Kevin Konan Niederhäuser" });
+  const no = await drop(other, { cap: 1000 });
+  assert.equal(no.outcome, "failed");
+  assert.deepEqual(other.touched, ["click button"]);
 });
 
 test("anything but the planned confirm stops before the submit, with the page's words", async () => {

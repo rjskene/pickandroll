@@ -814,3 +814,123 @@ def test_the_lineup_log_takes_a_comeback_move_and_ends_its_pending_drop(client):
     moves = ap.comeback_moves(client.data_dir, LEAGUE)
     assert moves[BACK]["drop"] == STAY
     assert ap.comeback_pending(client.data_dir, LEAGUE, nba_today(NOW)) == []
+
+
+# --------------------------------------------------------------------------- a drop that keeps failing (#514)
+CONFIRM = 'stopped before the submit: the confirm did not show stage 2, dpid 3 and "Drop Y. Test"'
+
+
+def fail(tmp_path, day: date, hours: int, player: int = STAY) -> dict:
+    at = datetime(day.year, day.month, day.day, hours, tzinfo=UTC)
+    run = {**drop_run("failed", at=at, player=player), "reason": CONFIRM}
+    ap.append_run(tmp_path, LEAGUE, run, day, ap.DROP)
+    return run
+
+
+def capped_gate(tmp_path, today=DAY) -> dict:
+    return gate(failed=ap.comeback_failures(tmp_path, LEAGUE, today))
+
+
+def test_a_comeback_drop_that_failed_three_times_is_tried_no_more(tmp_path):
+    """252098, 2026-11-20 and 11-21: one comeback drop failed eight times over two days. After
+    DROP_FAIL_CAP failures on the same drop the steps offer it no more, with the reason."""
+    first = DAY - timedelta(days=1)
+    fail(tmp_path, first, 11)
+    fail(tmp_path, first, 15)
+    assert ap.comeback_failures(tmp_path, LEAGUE, DAY) == {
+        (BACK, STAY): {"count": 2, "since": first.isoformat()}
+    }
+    # Two failures: the next pass tries again.
+    assert steps(capped_gate(tmp_path))["comebacks"] == [row("drop")]
+    fail(tmp_path, first, 23)
+    s = steps(capped_gate(tmp_path))
+    assert s["comebacks"] == []
+    assert s["skipped"] == [
+        {
+            "reason": f"no more tries: the drop of {STAY} failed 3 times since "
+            f"{first.isoformat()}; the comeback is the user's",
+            "players": [BACK],
+            "steps": [],
+            "comeback": True,
+        }
+    ]
+
+
+def test_the_cap_counts_one_drop_inside_the_span_and_a_landed_drop_ends_it(tmp_path):
+    old = DAY - ap.COMEBACK_SPAN - timedelta(days=1)
+    for h in (11, 15, 21):
+        fail(tmp_path, old, h)
+    # Older than the span: not counted.
+    assert ap.comeback_failures(tmp_path, LEAGUE, DAY) == {}
+    # Another drop's failures are its own: the steps' drop is still offered.
+    for h in (11, 15, 21):
+        fail(tmp_path, DAY, h, player=1)
+    assert steps(capped_gate(tmp_path))["comebacks"] == [row("drop")]
+    # A dry run, a skip or another entry's failure never counts.
+    ap.append_run(tmp_path, LEAGUE, {**drop_run("failed"), "mode": "dry_run"}, DAY, ap.DROP)
+    ap.append_run(tmp_path, LEAGUE, drop_run("skipped"), DAY, ap.DROP)
+    ap.append_run(tmp_path, LEAGUE, drop_run("failed", entry="c-1"), DAY, ap.DROP)
+    assert (BACK, STAY) not in ap.comeback_failures(tmp_path, LEAGUE, DAY)
+    # A drop that landed ends the count.
+    for h in (1, 2):
+        fail(tmp_path, DAY, h)
+    ap.append_run(tmp_path, LEAGUE, drop_run("dropped"), DAY, ap.DROP)
+    fail(tmp_path, DAY, 22)
+    assert ap.comeback_failures(tmp_path, LEAGUE, DAY)[(BACK, STAY)]["count"] == 1
+
+
+def test_the_digest_says_no_more_tries_once_on_the_failure_that_reached_the_cap(tmp_path):
+    first = DAY - timedelta(days=1)
+    fail(tmp_path, first, 11)
+    fail(tmp_path, first, 15)
+    since = datetime(first.year, first.month, first.day, 14, tzinfo=UTC)
+    words = f"drop of {STAY} failed ({CONFIRM})"
+    assert ap.comeback_digest_lines(tmp_path, [LEAGUE], DAY, since) == [
+        f"- League {LEAGUE} ({first.isoformat()}): comeback of {BACK}: {words}"
+    ]
+    run = fail(tmp_path, DAY, 12)
+    got = ap.comeback_digest_lines(
+        tmp_path, [LEAGUE], DAY, datetime.fromisoformat(run["at"]) - timedelta(minutes=1)
+    )
+    assert got == line(f"{words}; no more tries after 3 failures: the comeback is the user's")
+    # The next days' skips with the capped reason say nothing more.
+    skipped = {
+        "reason": ap.capped_reason(STAY, {"count": 3, "since": first.isoformat()}),
+        "players": [BACK],
+        "steps": [],
+        "comeback": True,
+    }
+    later = AT + timedelta(days=1)
+    ap.append_run(
+        tmp_path,
+        LEAGUE,
+        {**run_with(skipped=[skipped]), "at": later.isoformat()},
+        DAY + timedelta(days=1),
+    )
+    assert (
+        ap.comeback_digest_lines(
+            tmp_path, [LEAGUE], DAY + timedelta(days=1), later - timedelta(minutes=1)
+        )
+        == []
+    )
+
+
+def test_the_steps_route_stops_offering_a_drop_that_failed_three_times(client):
+    """The route builds the gate's failures from the league's own log."""
+    player, drop = cleared_on_the_il(client)
+    url = f"/seasons/{LEAGUE}/lineup/steps"
+    today = nba_today(client.app.state.seasons.clock())
+    entry = ap.comeback_entry(player)
+    for h in (1, 2):
+        at = datetime(today.year, today.month, today.day, h, tzinfo=UTC)
+        run = drop_run("failed", entry=entry, at=at, player=drop)
+        ap.append_run(client.data_dir, LEAGUE, run, today, ap.DROP)
+    assert [c["stage"] for c in client.get(url).json()["comebacks"]] == ["drop"]
+    at = datetime(today.year, today.month, today.day, 3, tzinfo=UTC)
+    ap.append_run(
+        client.data_dir, LEAGUE, drop_run("failed", entry=entry, at=at, player=drop), today, ap.DROP
+    )
+    s = client.get(url).json()
+    assert s["comebacks"] == []
+    [g] = [g for g in s["skipped"] if g.get("comeback")]
+    assert g["reason"].startswith(f"no more tries: the drop of {drop} failed 3 times")

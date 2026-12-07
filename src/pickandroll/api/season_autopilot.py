@@ -43,7 +43,7 @@ import json
 import os
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -109,6 +109,11 @@ MOVE_STAGE = "move"
 COMEBACK_SPAN = timedelta(days=7)
 #: What a comeback's digest line keeps of Yahoo's words.
 COMEBACK_WORDS = 200
+#: A comeback's drop that failed this many times on the same player inside :data:`COMEBACK_SPAN`
+#: is tried no more (#514): 252098 retried one drop eight times over two days. The steps skip it
+#: with :data:`DROP_CAPPED`'s words, and the digest says so once, on the failure that reached it.
+DROP_FAIL_CAP = 3
+DROP_CAPPED = "no more tries"
 #: The digest counts the runs of the last day.
 DIGEST_SPAN = timedelta(hours=24)
 #: How far back a comeback's line reads when the last daily posted no digest (#325).
@@ -396,9 +401,64 @@ def comeback_stage(
         return MOVE_STAGE, None
     if drop in gate.get("protected", ()):
         return None, f"no legal drop: {drop} is protected, never dropped"
+    failed = (gate.get("failed") or {}).get((int(alert["player"]), int(drop)))
+    if failed is not None and failed["count"] >= DROP_FAIL_CAP:
+        return None, capped_reason(int(drop), failed)
     if its is not None and its <= now:
         return None, f"{drop}'s game began: his drop waits for the next day"
     return DROP_STAGE, None
+
+
+def comeback_failures(
+    data_dir: Path, league: str, today: date
+) -> dict[tuple[int, int], dict[str, Any]]:
+    """The live comeback drops that failed inside :data:`COMEBACK_SPAN` (#514), by the comeback's
+    player and the drop's: how many and the first one's day. A drop that landed since ends the
+    count: its comeback moves on."""
+    out: dict[tuple[int, int], dict[str, Any]] = {}
+    for day, r in runs(data_dir, league, DROP):
+        if (
+            r.get("mode") != "live"
+            or not is_comeback(r.get("entry"))
+            or day < today - COMEBACK_SPAN
+            or r.get("player") is None
+        ):
+            continue
+        key = (int(str(r["entry"]).split(":")[1]), int(r["player"]))
+        if r.get("outcome") == "dropped":
+            out.pop(key, None)
+        elif r.get("outcome") == "failed":
+            seen = out.setdefault(key, {"count": 0, "since": day.isoformat()})
+            seen["count"] += 1
+    return out
+
+
+def capping_runs(logged: Iterable[tuple[date, Mapping[str, Any]]]) -> set[tuple[str, str]]:
+    """The live comeback drops that failed for the :data:`DROP_FAIL_CAP`-th time on their player
+    inside :data:`COMEBACK_SPAN`, as :func:`comeback_failures` counts (#514), each as its entry
+    and time: the digest says no more tries once, on that run."""
+    out: set[tuple[str, str]] = set()
+    seen: dict[tuple[str, int], list[date]] = {}
+    for day, r in logged:
+        if r.get("mode") != "live" or not is_comeback(r.get("entry")) or r.get("player") is None:
+            continue
+        key = (str(r["entry"]), int(r["player"]))
+        if r.get("outcome") == "dropped":
+            seen.pop(key, None)
+        elif r.get("outcome") == "failed":
+            days = [d for d in seen.get(key, []) if d >= day - COMEBACK_SPAN] + [day]
+            seen[key] = days
+            if len(days) == DROP_FAIL_CAP:
+                out.add((key[0], str(r.get("at"))))
+    return out
+
+
+def capped_reason(drop: int, failed: Mapping[str, Any]) -> str:
+    """Why a comeback's drop is tried no more (:data:`DROP_FAIL_CAP`)."""
+    return (
+        f"{DROP_CAPPED}: the drop of {drop} failed {failed['count']} times since "
+        f"{failed['since']}; the comeback is the user's"
+    )
 
 
 def comeback_entry(player: int) -> str:
@@ -1522,9 +1582,12 @@ def _comeback_line(
     lineups: Sequence[Mapping[str, Any]],
     drops: Sequence[Mapping[str, Any]],
     added: Mapping[int, date] | None = None,
+    capped: Collection[tuple[str, str]] = (),
 ) -> str | None:
     """A league's line for the comebacks of the runs logged on ``day``; a drop of a player added
-    that day or the day before (``added``: my adds the queue placed, by player) says so (#345)."""
+    that day or the day before (``added``: my adds the queue placed, by player) says so (#345),
+    and a failed drop that reached :data:`DROP_FAIL_CAP` (``capped``: its entry and time, from
+    :func:`capping_runs`) says no more tries are made (#514)."""
     moves: dict[int, Mapping[str, Any]] = {}
     held: dict[int, str] = {}
     for run in lineups:
@@ -1532,7 +1595,13 @@ def _comeback_line(
             if s.get("kind") == "return" and s.get("drop") is not None:
                 moves[int(s["player"])] = s
         for g in run.get("skipped") or []:
-            if g.get("comeback") and g.get("reason") not in QUIET_COMEBACK:
+            # A capped drop's skip is said once, on the failure that reached the cap (below).
+            reason = str(g.get("reason") or "")
+            if (
+                g.get("comeback")
+                and reason not in QUIET_COMEBACK
+                and not reason.startswith(DROP_CAPPED)
+            ):
                 held |= {int(k): str(g["reason"]) for k in g.get("players") or ()}
     dropped = {int(str(r["entry"]).split(":")[1]): r for r in drops if is_comeback(r.get("entry"))}
     parts = []
@@ -1547,6 +1616,11 @@ def _comeback_line(
                 if run.get("outcome") == "dropped"
                 else f"drop of {run.get('player')} {run.get('outcome')}"
                 + (f" ({str(run['reason'])[:COMEBACK_WORDS]})" if run.get("reason") else "")
+                + (
+                    f"; {DROP_CAPPED} after {DROP_FAIL_CAP} failures: the comeback is the user's"
+                    if (str(run.get("entry")), str(run.get("at"))) in capped
+                    else ""
+                )
             )
         if move is not None:
             said.append(
@@ -1586,9 +1660,10 @@ def comeback_digest_lines(
     adds = placed_adds(data_dir, today)
     for lg in sorted(leagues_):
         lineups, drops = fresh(LINEUP, lg), fresh(DROP, lg)
+        capped = capping_runs(runs(data_dir, lg, DROP))
         for day in sorted({*lineups, *drops}):
             line = _comeback_line(
-                lg, day, today, lineups.get(day, []), drops.get(day, []), adds.get(lg)
+                lg, day, today, lineups.get(day, []), drops.get(day, []), adds.get(lg), capped
             )
             if line:
                 lines.append(line)
