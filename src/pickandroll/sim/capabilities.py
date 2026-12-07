@@ -90,6 +90,8 @@ HANDICAP_PR = 511
 MEASURES_PR = 512
 #: The rivals' held slots' pull request (#172, PR rivals), set when it is opened.
 RIVALS_PR = 513
+#: The records' pull request (#172, PR records), set when it is opened.
+RECORDS_PR = 0
 #: The log, oldest first (by the day it landed, then by pull request).
 LOG: tuple[Mark, ...] = (
     Mark(
@@ -299,6 +301,11 @@ LOG: tuple[Mark, ...] = (
         "A market rival may move a player out for a week or more to an open held slot and add "
         "in his place; off by default, so with it off the figures are the previous version's.",
         replay_version=25,
+    ),
+    Mark(
+        f"pr-{RECORDS_PR}", "2026-12-07", RECORDS_PR, "measure", "Adds by week, the finish by path",
+        "The price book and a pair's record keep the adds week by week, the rivals' and the "
+        "seat's, and each path of a pair keeps its finish measures; no figure moves.",
     ),
 )  # fmt: skip
 

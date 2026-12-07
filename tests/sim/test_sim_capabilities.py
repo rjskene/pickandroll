@@ -78,13 +78,18 @@ def test_the_capability_a_run_was_played_on():
         assert cap.at(nothing) is None
     assert cap.current().replay_version == cli.REPLAY_VERSION
     assert cap.latest() is cap.LOG[-1] and cap.at(cli.REPLAY_VERSION).id == "replay-25"
+    # the adds by week and the finish by path (PR records) add record keys and step no version:
+    # dated, no version, so a run's version still reads the rivals' mark
+    records = cap.latest().payload()
+    assert records["id"] == f"pr-{cap.RECORDS_PR}" and records["kind"] == "measure"
+    assert records["pr"] == cap.RECORDS_PR and all(records[k] is None for k in cap.VERSIONS)
     # rivals that use held slots (PR rivals): a rule of the run's world, off by default
-    rivals = cap.latest().payload()
+    rivals = cap.LOG[-2].payload()
     assert rivals["id"] == "replay-25" and rivals["kind"] == "world"
     assert rivals["pr"] == cap.RIVALS_PR and rivals["replay_version"] == 25
     assert all(rivals[k] is None for k in cap.VERSIONS if k != "replay_version")
     # the finish measures (PR measures) add record keys and step no version: dated, no version
-    measures = cap.LOG[-2].payload()
+    measures = cap.LOG[-3].payload()
     assert measures["id"] == f"pr-{cap.MEASURES_PR}" and measures["kind"] == "measure"
     assert all(measures[k] is None for k in cap.VERSIONS)
     # a mark that took a live change in closes it: the take-in closes the odds calibration's

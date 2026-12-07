@@ -810,6 +810,9 @@ class VariantResult:
     #: are in no day record); empty in a league whose bracket is not read. A trace reads it, and
     #: a pair's finish measures (PR measures, :func:`finish_of`).
     totals: Mapping[int, Mapping[int, Mapping[str, float]]] = field(default_factory=dict)
+    #: Each seat's adds charged to each week the season played (PR records,
+    #: ``counts.Tally.by_week``): a pair's record keeps them by week for its seat and its rivals.
+    weekly: ct.Weekly = field(default_factory=ct.Weekly)
 
 
 def set_sent(decision: policy.Decision, state: SimState, team: int, day: date) -> set[int]:
@@ -1418,6 +1421,7 @@ def simulate(
                 counts=tallies[vi].rows(state),
                 breaches=tuple(b for b in auditor.breaches if b.variant == vi),
                 totals=totals,
+                weekly=tallies[vi].by_week(),
             )
         )
     return out
@@ -1652,6 +1656,24 @@ def _pair_result(
         },
         "breaches": [b.payload() for b in (*ra.breaches, *rb.breaches)],
         "scale": scale,
+        # PR records: the adds by week, each arm's seat and its rivals (the pair's record keeps
+        # their mean over the paths, ``cli.adds_by_week_of``).
+        "adds_by_week": {
+            "start": setup.start.isoformat(),
+            **{side: adds_by_week(r, me, rivals) for side, r in (("a", ra), ("b", rb))},
+        },
+    }
+
+
+def adds_by_week(r: VariantResult, me: int, rivals: Sequence[int]) -> dict[str, Any]:
+    """One variant's adds by week for a pair's task result (PR records): the weeks, their
+    simulated days, the seat's adds in each and the mean of its rivals' (None with no rival)."""
+    w = r.weekly
+    return {
+        "weeks": list(w.weeks),
+        "days": list(w.days),
+        "seat": w.mean_of([me]),
+        "rivals": w.mean_of(rivals),
     }
 
 

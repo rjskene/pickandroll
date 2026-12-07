@@ -309,7 +309,17 @@ def describe_book(book: Mapping[str, Any]) -> str:
         f"{x(adds['median'])}, the quartiles {x(adds['q1'])} and {x(adds['q3'])}"
     )
     ours = f"ours: {book['ours']['won']} won, {book['ours']['lost']} lost"
-    return f"{head}\n{shares}\n{weeks}\n{ours}"
+    # PR records: the same weeks one by one (a book written before has none).
+    by_week = [
+        f"  week {w['week']} (Monday {w['monday']}, {w['leagues']} leagues): rivals the median "
+        f"{x(w['rivals']['median'])}, the quartiles {x(w['rivals']['q1'])} and "
+        f"{x(w['rivals']['q3'])}, the mean {x(w['rivals']['mean'])}; ours the median "
+        f"{x(w['ours']['median'])}, the mean {x(w['ours']['mean'])} over {w['ours']['weeks']} "
+        "leagues"
+        for w in (book.get("adds_by_week") or {}).get("weeks") or ()
+    ]
+    head_by_week = ["adds by week:"] if by_week else []
+    return "\n".join([head, shares, weeks, *head_by_week, *by_week, ours])
 
 
 def cmd_fit_bids(args: argparse.Namespace) -> int:
@@ -3724,12 +3734,77 @@ def distinct(rows: Sequence[Mapping[str, Any]]) -> int:
     )
 
 
-#: What a pair record's ``by_path`` is (PR trace).
+#: What a pair record's ``by_path`` is (PR trace; its finish measures since PR records).
 BY_PATH_NOTE = (
     "each path that stands, with arm A's and arm B's outcomes on it, by season and forecaster: "
     "what a trace of one path of this pair checks itself on (a voided path is left out, as from "
-    "every figure); a record written before it has none"
+    "every figure); under finish, each arm's finish measures on the path, so an SE pooled over "
+    "seeds is exact; a record written before it has none, and one written before PR records "
+    "has no finish there"
 )
+
+#: What a pair record's ``counts.adds_by_week`` is (PR records).
+ADDS_BY_WEEK_NOTE = (
+    "by season and forecaster, the adds charged to each week the season played, as the weekly "
+    "cap and adds_per_week count them (an add landed on a morning counts in the week of the day "
+    "before, in a same-day league in its own day's): for each arm, its seat's and the mean of "
+    "its rivals' a team, "
+    "each the mean over the paths that stand; weeks are the league's own, Monday to Sunday, "
+    "with days the simulated days of each (the first week is short when the season opens after "
+    "a Monday), so the price book's whole weeks are read against the weeks of seven days; the "
+    "seat is one team and a rival's figure is a mean of the rival teams; a record written before "
+    "it has none"
+)
+
+
+def adds_by_week_of(rs: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """A cell's adds by week (PR records) from its paths' task results (``run.adds_by_week``):
+    the weeks any path played, in order, each one's simulated days (the most any path had), and
+    for each arm the seat's and its rivals' adds in each week, the mean over the paths that
+    played it (None where none did, or where the arm had no rival). None when no result holds
+    them (a task played before PR records)."""
+    got = [r["adds_by_week"] for r in rs if r.get("adds_by_week")]
+    if not got:
+        return None
+    weeks = sorted({w for g in got for side in PAIR for w in g[side]["weeks"]})
+    days: dict[int, int] = {}
+    for g in got:
+        for side in PAIR:
+            for w, d in zip(g[side]["weeks"], g[side]["days"], strict=True):
+                days[w] = max(days.get(w, 0), d)
+
+    def mean_at(side: str, who: str) -> list[float | None]:
+        out: list[float | None] = []
+        for w in weeks:
+            vals = [
+                g[side][who][g[side]["weeks"].index(w)]
+                for g in got
+                if g[side][who] is not None and w in g[side]["weeks"]
+            ]
+            out.append(sum(vals) / len(vals) if vals else None)
+        return out
+
+    return {
+        "start": got[0]["start"],
+        "weeks": weeks,
+        "days": [days[w] for w in weeks],
+        **{side: {who: mean_at(side, who) for who in ("seat", "rivals")} for side in PAIR},
+    }
+
+
+def adds_by_week_block(
+    rows: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]],
+) -> dict[str, Any]:
+    """The pair record's ``counts.adds_by_week`` (PR records) by season and forecaster from its
+    cells' task results; nothing when no cell has them."""
+    by_season = {
+        t: {label: got for label, rs in d.items() if (got := adds_by_week_of(rs)) is not None}
+        for t, d in rows.items()
+    }
+    by_season = {t: d for t, d in by_season.items() if d}
+    if not by_season:
+        return {}
+    return {"adds_by_week": {"note": ADDS_BY_WEEK_NOTE, "by_season": by_season}}
 
 
 def paired_blocks(
@@ -3801,7 +3876,14 @@ def paired_blocks(
             "by_season": {
                 t: {
                     label: [
-                        {"path": int(key["path"]), "a": res["a"], "b": res["b"]} for key, res in d
+                        {
+                            "path": int(key["path"]),
+                            "a": res["a"],
+                            "b": res["b"],
+                            # PR records: each arm's finish measures on the path.
+                            "finish": {side: res["finish"][side] for side in PAIR},
+                        }
+                        for key, res in d
                     ]
                     for label, d in cells.items()
                 }
@@ -3832,6 +3914,7 @@ def paired_blocks(
                 }
                 for t, d in rows.items()
             },
+            **adds_by_week_block(rows),
         },
         "unprojected": {
             "note": unprojected_note(grid),
