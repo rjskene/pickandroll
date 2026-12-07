@@ -14,7 +14,8 @@ import contextlib
 import io
 import json
 import shutil
-from datetime import date
+from dataclasses import replace
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -111,6 +112,20 @@ def test_the_adds_by_week_by_hand_on_the_scripted_run():
     assert r.weekly.mean_of([1, 2]) == [1.0, 0.5] and r.weekly.mean_of([3]) is None
     got = rn.adds_by_week(r, 1, [2])
     assert got == {"weeks": [1, 2], "days": [7, 7], "seat": [2.0, 0.0], "rivals": [0.0, 1.0]}
+
+
+def test_a_season_that_opens_after_a_monday_plays_a_short_first_week():
+    """The scripted run's league opened on the Wednesday: its first week has five simulated
+    days, and the adds still sum to ``landed`` and average to ``adds_per_week``."""
+    setup, lines, plans, _, _ = scripted()
+    setup = replace(setup, start=setup.start + timedelta(2))
+    assert setup.start.weekday() == 2
+    w = rn.replay_world(setup, lines, 1, 1, 0)
+    (r,) = rn.simulate(setup, w, [plans])
+    assert r.weekly.weeks == (1, 2) and r.weekly.days == (5, 7)
+    for t, adds in r.weekly.adds.items():
+        assert sum(adds) == r.counts[t]["landed"]
+        assert sum(adds) / len(adds) == pytest.approx(r.counts[t]["adds_per_week"])
 
 
 def test_a_cell_s_adds_by_week_are_the_mean_over_its_paths_by_hand():
