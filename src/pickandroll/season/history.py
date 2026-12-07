@@ -266,6 +266,28 @@ def _take_add(made: list[dl.Made], add: int, since: date | None) -> dl.Made | No
     )
 
 
+def _placed_order(e: Mapping[str, Any]) -> tuple[str, str]:
+    return (str(e.get("date")), str(e.get("id")))
+
+
+def placed_made(
+    queue: Iterable[Mapping[str, Any]], made: Iterable[dl.Made]
+) -> dict[dl.Made, Mapping[str, Any]]:
+    """Each of my adds on the page and the placed queue entry that made it (#517), joined as
+    the History screen joins them: in the queue's order, a placed entry takes the oldest add of
+    its player on or after its day, each add once; a claim the queue settled lost or lapsed
+    takes none."""
+    pool = list(made)
+    out: dict[dl.Made, Mapping[str, Any]] = {}
+    for e in sorted((e for e in queue if e.get("outcome") in qa.PLACED), key=_placed_order):
+        if e.get("resolved") in (LOST, LAPSED) or e.get("add") is None:
+            continue
+        hit = _take_add(pool, int(e["add"]), _day_of(e.get("date")))
+        if hit is not None:
+            out[hit] = e
+    return out
+
+
 def _take_drop(made: list[dl.Made], drop: Any) -> dl.Made | None:
     """The oldest lone drop of ``drop``, taken out of ``made``."""
     return _take(made, [m for m in made if m.drop == drop and m.add is None])
@@ -345,7 +367,7 @@ def _queue_rows(
     settled_by: date | None,
 ) -> list[dict[str, Any]]:
     out = []
-    for e in sorted(placed, key=lambda x: (str(x.get("date")), str(x.get("id")))):
+    for e in sorted(placed, key=_placed_order):
         day = _day_of(e.get("date"))
         add = int(e["add"])
         hit = None if e.get("resolved") in (LOST, LAPSED) else _take_add(made, add, day)

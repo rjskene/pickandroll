@@ -227,6 +227,10 @@ import {
   weekTone,
   MATCH_WORDS,
   movesSummaryLine,
+  lostClaimLine,
+  lostSummaryLine,
+  placedLine,
+  placedSummaryLine,
   moveWhat,
   realizedLabel,
   realizedTitle,
@@ -2760,4 +2764,32 @@ test("the add reserve and the re-cut rule say what they hold (#436)", () => {
   assert.match(reserveLine(held, "three") ?? "", /^The add reserve held back a set that gains .* over the three weeks; this one forgoes 0\.20\.$/);
   assert.match(reserveLine({ ...held, rule: "recut" }, "week") ?? "", /^The re-cut rule held back/);
   assert.equal(reserveLine({ held_back: false }, "week"), null);
+});
+
+test("the placed moves' lines, fills and swaps apart, and the claims that never landed (#517)", () => {
+  const kind = (made: number, scored: number, week: number | undefined, compared: { moves: number; projected: number; realized: number; same_way: number; share: number | null } | null) => ({
+    made,
+    projected: made,
+    scored,
+    bid: 0,
+    realized_value: week == null ? {} : { week },
+    compared,
+  });
+  const placed = { fill: kind(3, 2, 1.5, { moves: 2, projected: 1, realized: 1.2, same_way: 2, share: 1.2 }), swap: kind(0, 0, undefined, null), not_placed: 1 };
+  assert.equal(placedSummaryLine(placed, "categories"), "fills: 3 placed, 2 scored, +1.50 realized on their weeks, 2 compared at 120% of projected, 2 the projected way");
+  assert.equal(placedSummaryLine(undefined, "categories"), "");
+  const counts = (lost: number, lapsed: number, shown: number, winning: number, mine: number) => ({ lost, lapsed, shown, winning, mine });
+  assert.equal(lostSummaryLine({ fill: counts(2, 1, 1, 7, 3), swap: counts(1, 0, 0, 0, 0) }), "fills: 2 lost to a rival (1 shows the winning bid, $7 against my $3), 1 lapsed · swaps: 1 lost to a rival (no winning bid shown)");
+  assert.equal(lostSummaryLine({ fill: counts(0, 0, 0, 0, 0), swap: counts(0, 0, 0, 0, 0) }), "");
+  const name = (id: number) => ({ 20: "Brooks" })[id] ?? `player ${id}`;
+  const claim = { entry: "q", date: "2026-10-28", at: null, add: 20, drop: null, kind: "fill" as const, bid_placed: 3, resolved: "lost" as const, winner: { amount: 7, at: "2026-10-29T03:00:00-04:00" } };
+  assert.equal(lostClaimLine(claim, name), "Add Brooks · fill · lost: $7 won it, my $3");
+  assert.equal(lostClaimLine({ ...claim, winner: null }, name), "Add Brooks · fill · lost: the winning bid not shown, my $3");
+  assert.equal(lostClaimLine({ ...claim, winner: { amount: 0, at: "2026-10-29T03:00:00-04:00" }, outbid: false }, name), "Add Brooks · fill · lost: $0 won it, my $3 (not outbid: the claim failed otherwise)");
+  assert.equal(lostSummaryLine({ fill: { ...counts(1, 0, 1, 0, 4), outbid: 0 }, swap: counts(0, 0, 0, 0, 0) }), "fills: 1 lost to a rival (1 shows the winning bid, $0 against my $4, 1 not outbid)");
+  assert.equal(lostClaimLine({ ...claim, resolved: "lapsed", winner: null, bid_placed: 1 }, name), "Add Brooks · fill · lapsed · my $1");
+  const m = { match: { kind: "not_recommended" as const, entry: "b", move: null, near: false }, placed: { entry: "q", decision: "a", set: "week", basis: "open", kind: "fill" as const, bid_placed: 4, projected: null, judged: "week" as const, realized: null, group: "scored" as const } };
+  assert.equal(placedLine(m as never), "fill, placed $4 on an earlier solve");
+  assert.equal(placedLine({ ...m, placed: { ...m.placed, decision: "b" } } as never), "fill, placed $4");
+  assert.equal(placedLine({ ...m, placed: null } as never), "");
 });

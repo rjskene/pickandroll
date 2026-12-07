@@ -561,3 +561,67 @@ export function shownRange(bounds: [number, number] | null, range: [number, numb
   const r: [number, number] = [Math.max(range[0], bounds[0]), Math.min(range[1], bounds[1])];
   return r[0] <= r[1] ? r : bounds;
 }
+
+/** The moves the queue placed over a scope (#515, #517), fills and swaps apart, each on the
+ * solve that placed it: how many, by scoring the ones scored over a complete horizon summed (as
+ * ``compared``), and the placed claims that never landed over the scope's weeks (lost to a
+ * rival, of those the ones whose winning bid a read shows and of those the ones outbid, and
+ * lapsed); with the moves no placed entry
+ * made. Reporting only: the floor and the hill-climb read the match. */
+export interface KindTotals {
+  made: number;
+  compared: Partial<Record<Scoring, MovesSum>>;
+  lost: number;
+  shown: number;
+  outbid: number;
+  lapsed: number;
+}
+
+export interface PlacedTotals {
+  fill: KindTotals;
+  swap: KindTotals;
+  notPlaced: number;
+}
+
+export function placedTotals(p: ProgressPayload, scope: string, moves: ProgressMove[], from = 1, to = Infinity): PlacedTotals {
+  const kind = (): KindTotals => ({ made: 0, compared: {}, lost: 0, shown: 0, outbid: 0, lapsed: 0 });
+  const out: PlacedTotals = { fill: kind(), swap: kind(), notPlaced: 0 };
+  for (const m of moves) {
+    if (!m.placed) {
+      out.notPlaced += 1;
+      continue;
+    }
+    const k = out[m.placed.kind];
+    k.made += 1;
+    const pm = m.placed;
+    const f = moveFigures({ ...m, projected: pm.projected, realized: pm.realized, judged: pm.judged, group: pm.group });
+    if (f.delta == null) continue;
+    const s = m.scoring ?? "categories";
+    k.compared[s] = addMoves(k.compared[s], { moves: 1, projected: f.projected!, realized: f.realized!, same_way: Math.sign(f.realized!) === Math.sign(f.projected!) ? 1 : 0, share: null });
+  }
+  for (const l of scopeLeagues(p, scope)) {
+    for (const w of l.weeks) {
+      const lost = w.moves.lost;
+      if (w.week < from || w.week > to || !lost) continue;
+      for (const kd of ["fill", "swap"] as const) {
+        out[kd].lost += lost[kd].lost;
+        out[kd].shown += lost[kd].shown;
+        out[kd].outbid += lost[kd].outbid ?? lost[kd].shown;
+        out[kd].lapsed += lost[kd].lapsed;
+      }
+    }
+  }
+  return out;
+}
+
+/** A kind's line for its tile: "3 fills placed · 120% of projected over 2 scored · 2 lost to a
+ * rival (2 show the winning bid, 1 not outbid) · 1 lapsed", the share on ``scoring``'s units. */
+export function kindLine(word: string, k: KindTotals, scoring: Scoring | null): string {
+  const c = scoring ? k.compared[scoring] : undefined;
+  const bits = [`${k.made} ${word} placed`];
+  if (c) bits.push(`${c.share == null ? "—" : `${Math.round(c.share * 100)}%`} of projected over ${c.moves} scored`);
+  const under = k.shown > k.outbid ? `, ${k.shown - k.outbid} not outbid` : "";
+  if (k.lost) bits.push(`${k.lost} lost to a rival${k.shown ? ` (${k.shown} show${k.shown === 1 ? "s" : ""} the winning bid${under})` : ""}`);
+  if (k.lapsed) bits.push(`${k.lapsed} lapsed`);
+  return bits.join(" · ");
+}

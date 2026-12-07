@@ -48,6 +48,10 @@ import type {
   MovesSolving,
   MovesStale,
   MovesSummary,
+  LostClaim,
+  LostSummary,
+  PlacedRows,
+  PlacedSummary,
   MovesView,
   StartActiveRunLog,
   OutlookSummary,
@@ -2824,6 +2828,68 @@ export function movesSummaryLine(m: MovesSummary, scoring: string | null | undef
     parts.push(`scored ${unitsLabel(c.realized, scoring)} against ${unitsLabel(c.projected, scoring)} projected${share} on their horizons, ${c.same_way} of ${c.moves} the projected way`);
   }
   return parts.join(" · ");
+}
+
+/** The placed moves of one summary, fills and swaps apart (#515, #517), each on its own
+ * decision: "fills: 3 placed, 2 scored, 14.2 realized on their weeks, 2 compared at 120% of
+ * projected, 2 the projected way" and the same for the swaps; "" with none placed. */
+export function placedSummaryLine(p: PlacedSummary | PlacedRows | undefined, scoring: string | null | undefined): string {
+  if (!p) return "";
+  const parts: string[] = [];
+  for (const kind of ["fill", "swap"] as const) {
+    const k = p[kind];
+    if (!k.made) continue;
+    const real = "realized_value" in k ? k.realized_value.week : k.realized;
+    const bits = [`${k.made} placed`, `${k.scored} scored`];
+    if (real != null) bits.push(`${unitsLabel(real, scoring)} realized on their weeks`);
+    const c = k.compared;
+    if (c) bits.push(`${c.moves} compared${c.share != null ? ` at ${Math.round(c.share * 100)}% of projected` : ""}, ${c.same_way} the projected way`);
+    parts.push(`${kind === "fill" ? "fills" : "swaps"}: ${bits.join(", ")}`);
+  }
+  return parts.join(" · ");
+}
+
+/** The placed claims that never landed (#517): "fills: 2 lost to a rival (1 shows the winning
+ * bid, $7 against my $3), 1 lapsed"; "" with none. A winning bid below mine is counted as not
+ * outbid: the claim failed otherwise. */
+export function lostSummaryLine(l: LostSummary | undefined): string {
+  if (!l) return "";
+  const parts: string[] = [];
+  for (const kind of ["fill", "swap"] as const) {
+    const k = l[kind];
+    if (!k.lost && !k.lapsed) continue;
+    const bits: string[] = [];
+    if (k.lost) {
+      const under = k.outbid != null && k.outbid < k.shown ? `, ${k.shown - k.outbid} not outbid` : "";
+      const shown = k.shown ? ` (${k.shown} show${k.shown === 1 ? "s" : ""} the winning bid, $${k.winning} against my $${k.mine}${under})` : " (no winning bid shown)";
+      bits.push(`${k.lost} lost to a rival${shown}`);
+    }
+    if (k.lapsed) bits.push(`${k.lapsed} lapsed`);
+    parts.push(`${kind === "fill" ? "fills" : "swaps"}: ${bits.join(", ")}`);
+  }
+  return parts.join(" · ");
+}
+
+/** A placed claim that never landed, as its row reads: "Add Brooks · fill · lost: $7 won it,
+ * my $3", "… · lost: the winning bid not shown, my $3", "… · lapsed · my $1"; a winning bid
+ * below mine adds "(not outbid: the claim failed otherwise)". */
+export function lostClaimLine(c: LostClaim, name: (id: number) => string): string {
+  const what = moveWhat(c, name);
+  const mine = c.bid_placed != null ? `my $${c.bid_placed}` : null;
+  if (c.resolved === "lapsed") return [what, c.kind, "lapsed", mine].filter(Boolean).join(" · ");
+  const won = c.winner ? `lost: $${c.winner.amount} won it` : "lost: the winning bid not shown";
+  const line = [what, c.kind, mine ? `${won}, ${mine}` : won].join(" · ");
+  return c.outbid === false ? `${line} (not outbid: the claim failed otherwise)` : line;
+}
+
+/** A move the queue placed, for its row (#517): "fill, placed $4", with "on an earlier
+ * solve" when the decision that placed it is not the solve it matched; "" otherwise. */
+export function placedLine(m: ScorecardMove): string {
+  const p = m.placed;
+  if (!p) return "";
+  const bid = p.bid_placed != null ? `, placed $${p.bid_placed}` : ", placed";
+  const other = p.decision && p.decision !== m.match.entry ? " on an earlier solve" : "";
+  return `${p.kind}${bid}${other}`;
 }
 
 /** "Add Brooks for Grant", "Add Brooks", "Drop Grant". */

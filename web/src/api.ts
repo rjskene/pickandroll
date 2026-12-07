@@ -2770,7 +2770,80 @@ export interface ScorecardMove {
   season_costly?: boolean | null;
   /** The knobs in force at the entry it matched (#129). */
   knobs?: Partial<Record<KnobName, unknown>> | null;
+  /** The queue entry that placed it, on the decision that placed it (#517); null for a move no
+   * placed entry made (by hand, or before the queue). Reporting only: the floor reads ``match``. */
+  placed?: PlacedMove | null;
 }
+
+/** A claim's kind (#515): a fill drops nobody, a swap drops a player. */
+export type ClaimKind = "fill" | "swap";
+
+export interface PlacedMove {
+  /** The queue entry's id and the decision log entry that placed it. */
+  entry: string;
+  decision: string | null;
+  set: string | null;
+  basis: string | null;
+  kind: ClaimKind;
+  bid_placed: number | null;
+  projected: ScorecardMove["projected"];
+  judged: JudgedHorizon;
+  realized: Realized | null;
+  group: MoveGroup;
+}
+
+/** A placed claim that never landed (#517): lost to a rival, or never settled. */
+export interface LostClaim {
+  entry: string;
+  date: string;
+  at: string | null;
+  add: number | null;
+  drop: number | null;
+  kind: ClaimKind;
+  bid_placed: number | null;
+  resolved: "lost" | "lapsed";
+  /** The rival's winning bid where the stored reads show it; null when they do not. */
+  winner: { amount: number; at: string; name?: string } | null;
+  /** The winning bid at or above mine; false when below it (my claim failed otherwise); null
+   * when no read shows the winner. */
+  outbid?: boolean | null;
+}
+
+export interface LostCounts {
+  lost: number;
+  lapsed: number;
+  /** Of the lost, how many show the winning bid, of those how many were outbid, the bids shown
+   * summed, and mine on them. */
+  shown: number;
+  outbid?: number;
+  winning: number;
+  mine: number;
+}
+
+export type LostSummary = Record<ClaimKind, LostCounts>;
+
+/** The placed moves of one kind on their own decisions (#517). */
+export interface PlacedKind {
+  made: number;
+  projected: number;
+  scored: number;
+  bid: number;
+  realized_value: Partial<Record<JudgedHorizon, number>>;
+  compared: MovesCompared | null;
+}
+
+export type PlacedSummary = Record<ClaimKind, PlacedKind> & { not_placed: number };
+
+/** A week's or a scoring's placed moves on the Progress view (#517). */
+export interface PlacedRow {
+  made: number;
+  scored: number;
+  bid: number;
+  realized: number | null;
+  compared: MovesCompared | null;
+}
+
+export type PlacedRows = Record<ClaimKind, PlacedRow> & { not_placed: number };
 
 export interface ScorecardCat {
   cat: string;
@@ -2791,6 +2864,9 @@ export interface ScorecardWeek {
   cats: ScorecardCat[];
   standing: { rank: number | null; record: string | null; teams: number } | null;
   moves: ScorecardMove[];
+  /** The week's placed claims that never landed, and their counts (#517). */
+  lost?: LostClaim[];
+  lost_counts?: LostSummary;
 }
 
 export interface MovesCompared {
@@ -2834,6 +2910,8 @@ export interface MovesSummary {
   season_costly?: SeasonCount;
   unscored_by: Partial<Record<UnscoredReason, number>>;
   gaps: number;
+  /** The placed moves, fills and swaps apart, each on its own decision (#517). */
+  placed?: PlacedSummary;
 }
 
 export interface ScorecardToDate {
@@ -2846,6 +2924,8 @@ export interface ScorecardToDate {
   categories: number | null;
   standing: ScorecardWeek["standing"];
   moves: MovesSummary;
+  /** The placed claims that never landed (#517). */
+  lost?: LostSummary;
 }
 
 export interface CalibrationBucket {
@@ -2934,6 +3014,9 @@ export interface ProgressWeek {
     realized: number | null;
     compared: MovesCompared | null;
     paid: number;
+    /** Fills and swaps apart on their own decisions, and the claims that never landed (#517). */
+    placed?: PlacedRows;
+    lost?: LostSummary;
   };
   /** The player-games lost to the lineup (#149): a player who played while benched with a slot
    * he fit open or idle, over the days whose lineup was read after the day; null when none was. */
@@ -2953,6 +3036,9 @@ export interface ScoringMoves {
   made: number;
   realized: number | null;
   compared: MovesCompared | null;
+  /** Fills and swaps apart, and the claims that never landed (#517). */
+  placed?: PlacedRows;
+  lost?: LostSummary;
 }
 
 export interface PooledWeek extends ProgressRunning {

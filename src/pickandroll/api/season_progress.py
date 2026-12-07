@@ -24,7 +24,7 @@ from ..season import progress as pg
 from ..season import scorecard as sc
 from ..season.calendar import Week
 from .season_knobs import autopilot_dir
-from .season_scorecard import moves_summary
+from .season_scorecard import FILL, SWAP, lost_summary, moves_summary
 
 NOTES_DIR = "notes"
 
@@ -59,7 +59,9 @@ def week_row(card: Mapping[str, Any]) -> dict[str, Any]:
     expected against won, the Brier score, the standing after it, and its moves (how many, by
     group, their value projected and realized on the week, and the scored ones compared on the
     horizon each was recommended for once it is over, ``compared``, #143), and the games lost
-    to the lineup (#149) with the days read, None when no day was."""
+    to the lineup (#149) with the days read, None when no day was. The moves the queue placed
+    are split into fills and swaps on their own decisions (``placed``, #515, #517), with the
+    placed claims that never landed (``lost``)."""
     proj, act = card.get("projected"), card.get("actual")
     won = _won(card)
     expected = proj["matchup"] if proj and won is not None else None
@@ -87,12 +89,32 @@ def week_row(card: Mapping[str, Any]) -> dict[str, Any]:
             "realized": summary["realized_value"].get("week"),
             "compared": summary["compared"],
             "paid": sum(m.get("bid") or 0 for m in card["moves"]),
+            "placed": _placed(summary["placed"]),
+            "lost": card.get("lost_counts") or lost_summary(()),
         },
         "lineup_lost": lineup.get("lost") if lineup.get("days_read") else None,
         "lineup_days_read": lineup.get("days_read") or 0,
         "lineup_days": lineup.get("days") or 0,
         # The games the recommended lineup sat on purpose (#482): sat, not lost.
         "lineup_sat": lineup.get("sat") or 0,
+    }
+
+
+def _placed(placed: Mapping[str, Any]) -> dict[str, Any]:
+    """The fills and the swaps of a moves summary's ``placed`` (#517): how many, how many
+    scored, the bids placed, the realized value on the week and the scored compared."""
+    return {
+        **{
+            kind: {
+                "made": placed[kind]["made"],
+                "scored": placed[kind]["scored"],
+                "bid": placed[kind]["bid"],
+                "realized": placed[kind]["realized_value"].get("week"),
+                "compared": placed[kind]["compared"],
+            }
+            for kind in (FILL, SWAP)
+        },
+        "not_placed": placed["not_placed"],
     }
 
 
@@ -148,11 +170,15 @@ def league_series(cards: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 def _by_scoring(cards: Iterable[Mapping[str, Any]], week: int | None = None) -> dict[str, Any]:
     """The scored moves compared over ``cards`` (to ``week``) by the scoring of their league,
-    and the season check's counts (``season_costly``, #144)."""
+    the season check's counts (``season_costly``, #144), and the fills and swaps apart with
+    the placed claims that never landed (#517)."""
     rows: dict[str, list[Mapping[str, Any]]] = {}
+    lost: dict[str, list[Mapping[str, Any]]] = {}
     for c in cards:
         if week is None or c["week"] <= week:
-            rows.setdefault(c.get("scoring") or "categories", []).extend(c["moves"])
+            scoring = c.get("scoring") or "categories"
+            rows.setdefault(scoring, []).extend(c["moves"])
+            lost.setdefault(scoring, []).extend(c.get("lost") or [])
     out = {}
     for scoring, ms in rows.items():
         s = moves_summary(ms)
@@ -161,6 +187,8 @@ def _by_scoring(cards: Iterable[Mapping[str, Any]], week: int | None = None) -> 
             "realized": s["realized_value"].get("week"),
             "compared": s["compared"],
             "season_costly": s["season_costly"],
+            "placed": _placed(s["placed"]),
+            "lost": lost_summary(lost[scoring]),
         }
     return out
 

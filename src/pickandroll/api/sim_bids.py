@@ -30,7 +30,8 @@ import io
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -203,6 +204,60 @@ def read_league(paths: Iterable[Path]) -> LeagueReads:
     # league's first read, 2026-10-21, shows a team that had spent nothing).
     if out.faab:
         out.budget = max(out.faab[0][1].values(), default=None)
+    return out
+
+
+@lru_cache(maxsize=1024)
+def _public_wins(path: str, size: int, mtime_ns: int) -> tuple[Win, ...]:
+    """A snapshot's winning claims (:func:`wins_of`) when its transactions read is a public one
+    (:data:`TIMES_FROM`); none otherwise, or when it does not read."""
+    del size, mtime_ns  # the cache's key: a rewritten file is read again
+    try:
+        tx = (json.loads(Path(path).read_text()).get("parts") or {}).get("transactions") or {}
+    except (OSError, ValueError, AttributeError):
+        return ()
+    at = _when(tx.get("fetched_at"))
+    if at is None or tx.get("source") != TIMES_FROM:
+        return ()
+    return tuple(wins_of((tx.get("data") or {}).get("rows") or [], at))
+
+
+def winners(
+    data_dir: Path, league: str, me: int | None, lost: Iterable[Mapping[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """The rival's winning bid on each of my lost claims ``lost`` (queue entries, #517 PR 2)
+    where the league's stored public reads show it: by entry id, ``{amount, at, name}`` (the
+    player's name as the row printed it). A claim's
+    winner is the first other team's ``$N Waiver`` add of its player from the time it was
+    placed (``outcome_at``) to :data:`LOST_SPAN` after, as :func:`league_rows` matches it; only
+    the reads named for those days and the next are read, each file once."""
+    folder = snapshots_dir(data_dir, league)
+    paths = sorted(folder.glob("*.json")) if folder.is_dir() else []
+    out: dict[str, dict[str, Any]] = {}
+    for e in lost:
+        at = _when(e.get("outcome_at"))
+        if at is None or e.get("add") is None or at.tzinfo is None:
+            continue
+        last = at + LOST_SPAN
+        # The names start with the read's UTC time; a day past the span keeps a late read.
+        lo = at.astimezone(UTC).strftime("%Y%m%d")
+        hi = (last + timedelta(days=1)).astimezone(UTC).strftime("%Y%m%d")
+        found: list[Win] = []
+        for path in paths:
+            if not lo <= path.name[:8] <= hi:
+                continue
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            found += [
+                w
+                for w in _public_wins(str(path), stat.st_size, stat.st_mtime_ns)
+                if w.player == int(e["add"]) and w.team != me and at <= w.at <= last
+            ]
+        if found:
+            w = min(found, key=lambda x: x.at)
+            out[str(e.get("id"))] = {"amount": w.amount, "at": w.at.isoformat(), "name": w.name}
     return out
 
 

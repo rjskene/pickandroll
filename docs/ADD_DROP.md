@@ -1097,6 +1097,39 @@ is left out (#152). The metric is docs/AUTOPILOT.md's, section 6.
   the moves summary (the three groups, the realized sum, and the scored moves' realized sum
   against their projected, its share and how many went the projected way). In the private
   league the card says "suggestions only".
+- **Placed on its own decision, fills and swaps apart (#517 PR 2, #515).** The match above pins
+  a move to the last solve logged before Yahoo processed it, which is often not the solve that
+  placed the claim: a claim placed at night lands at the 4 am run, after the next solve. So each
+  move the queue placed also carries `placed`, beside `match` and `group`, which stay as they
+  were:
+  - *The join* (`season.history.placed_made`, the History screen's): over the weeks shown, in
+    the queue's order (day, then id), a placed entry (`claimed` or `added`) takes the oldest add
+    of its player on or after its day, each add once; a claim the queue settled `lost` or
+    `lapsed` takes none. A move no placed entry made (by hand, before the queue) has `placed`
+    null.
+  - *The block:* the queue entry's id, its `decision` (the decision log entry that placed it),
+    its set and basis, its `kind` (`fill` when the entry drops nobody, `swap` otherwise, a churn
+    among them: `fills.is_fill`), the bid placed, the decision's projection of the move, its
+    judging horizon, its realized value on the decision's scorer (the row's own when the decision
+    is the entry it matched) and its group.
+  - *The summary* (`moves_summary`'s `placed`): fills and swaps apart, each with how many, how
+    many projected and scored, the bids placed, the realized value on each horizon and the scored
+    ones compared on their judging horizons (`compared`, as above); and `not_placed`.
+  - *Not landed:* each week lists the claims the queue placed on its days that never landed
+    (`lost`, by the entry's day): kind, bid placed, `lost` or `lapsed`, and for a lost one the
+    rival's winning bid where a stored public read of the transactions page shows it
+    (`sim_bids.winners`: the first other team's `$N Waiver` add of the player from the claim's
+    placing to four days after, read only from the snapshots named for those days); none shown
+    otherwise. `lost` means another team has the player, not that my bid lost: a winning bid
+    below mine (`outbid` false) means my claim failed for another reason; on the 12-07 copy two
+    of the five lost claims with a winner shown were such (a $0 win against my $1 and $4).
+    `lost_counts` and the season's `lost` count them by kind, with `outbid`.
+  - Reporting only. The noise floor (`scored_differences`), the hill-climb's `over` and the
+    Progress view's `compared` stay on the match; moving the floor onto the placed decision
+    would change what the engine does, which is the user's ruling.
+  - On the card each placed row says `fill` or `swap`, the bid placed, and "on an earlier solve"
+    when the decision is not the solve it matched; the week's claims that never landed follow
+    its moves; the season to date adds a placed line and a not-landed line.
 
 ## Streaming plans (#136)
 

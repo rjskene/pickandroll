@@ -41,8 +41,10 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from ..season import Season
+from ..season import Season, fills
+from ..season import autopilot as qa
 from ..season import decisions as dl
+from ..season import history as hs
 from ..season import plans as pl
 from ..season import realized as rz
 from ..season import scorecard as sc
@@ -67,6 +69,8 @@ _REASONS = {
     rz.UNMATCHED: "with a player not matched to the box scores",
     rz.NOT_READ: "with no box score read yet",
 }
+#: A placed claim's kind (#515): a fill drops nobody, a swap drops a player (a churn among them).
+FILL, SWAP = "fill", "swap"
 _KIND_WORDS = {
     dl.AS_RECOMMENDED: "as recommended",
     dl.DIFFERENTLY: "differently",
@@ -278,6 +282,56 @@ def _players(season: Season | None, record: Mapping[str, Any]) -> dict[int, Play
     return out
 
 
+def kind_of(drop: Any) -> str:
+    """A claim's kind by its drop (``fills.is_fill``): :data:`FILL` or :data:`SWAP`."""
+    return FILL if fills.is_fill(drop) else SWAP
+
+
+def placed_move(
+    made: dl.Made,
+    e: Mapping[str, Any],
+    match: Mapping[str, Any],
+    realized: Mapping[str, Any] | None,
+    week: Week,
+    entries: Sequence[Mapping[str, Any]],
+    players: Mapping[int, Player],
+    box: BoxScores | None,
+    calendar: Calendar | None = None,
+    system: str | None = SYSTEM,
+) -> dict[str, Any]:
+    """A move the queue placed, on the decision that placed it (#517 item 1): the queue entry,
+    its decision, set and basis, its kind (:func:`kind_of`, on the entry's drop), the bid it
+    was placed with, the decision's projection of it, the horizon it is judged on, its realized
+    value on the decision's scorer (the row's own when the decision is the entry it matched)
+    and its group. Reporting only: the noise floor and the hill-climb read ``match``."""
+    decision = e.get("decision")
+    own = {
+        "kind": dl.AS_RECOMMENDED,
+        "entry": decision,
+        "move": {"add": e.get("add"), "drop": e.get("drop")},
+    }
+    projected = logged_move(entries, own)
+    x: Mapping[str, Any] | None = None
+    if box is not None:
+        if realized is not None and decision is not None and decision == match.get("entry"):
+            x = realized
+        else:
+            x = realized_move(made, own, week, entries, players, box, calendar, system)
+    entry = next((d for d in entries if d["id"] == decision), None)
+    block = {
+        "entry": e.get("id"),
+        "decision": decision,
+        "set": e.get("set"),
+        "basis": e.get("basis"),
+        "kind": kind_of(e.get("drop")),
+        "bid_placed": e.get("bid_placed"),
+        "projected": projected,
+        "judged": judged_horizon(projected, entry),
+        "realized": x,
+    }
+    return {**block, "group": group(block)}
+
+
 def move_rows(
     record: Mapping[str, Any],
     entries: Sequence[Mapping[str, Any]],
@@ -285,11 +339,14 @@ def move_rows(
     season: Season | None = None,
     box: BoxScores | None = None,
     system: str | None = SYSTEM,
+    placed_by: Mapping[dl.Made, Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """My moves of the week, each with its match, the knobs in force at the entry it matched
     (#129), the entry's projection of it (for a move made as recommended), the horizon it is
     judged on (``judged``, #143), whether the entry flagged it as costing the season
-    (``season_costly``, #144) and its realized value (None without the box scores)."""
+    (``season_costly``, #144) and its realized value (None without the box scores); and the
+    queue entry that placed it, on its own decision (``placed``, :func:`placed_move`, #517;
+    None for a move ``placed_by`` does not name)."""
     week = sc.week_of(record)
     players = _players(season, record) if box is not None else {}
     calendar = season.calendar if season is not None else None
@@ -310,7 +367,13 @@ def move_rows(
             "season_costly": (projected or {}).get("season_costly"),
             "realized": realized,
         }
-        out.append({**row, "group": group(row)})
+        e = (placed_by or {}).get(m)
+        placed = None
+        if e is not None:
+            placed = placed_move(
+                m, e, match, realized, week, entries, players, box, calendar, system
+            )
+        out.append({**row, "group": group(row), "placed": placed})
     return out
 
 
@@ -383,7 +446,6 @@ def moves_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
                 _add(sums, key, h["value"])
     real: dict[str, float] = {}
     complete: dict[str, int] = {}
-    compared: dict[str, Any] | None = None
     reasons: Counter[str] = Counter()
     gaps = 0
     negative = {"moves": 0, "below_so_far": 0}
@@ -410,23 +472,7 @@ def moves_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         if r.get("season_costly"):
             costly["moves"] += 1
             costly["below_so_far"] += below
-    for judged, projected_value, realized_value in compared_units(rows):
-        if compared is None:
-            compared = {
-                "moves": 0,
-                "projected": 0.0,
-                "realized": 0.0,
-                "same_way": 0,
-                "horizons": {},
-            }
-        compared["moves"] += 1
-        compared["same_way"] += int(_same_way(projected_value, realized_value))
-        compared["horizons"][judged] = compared["horizons"].get(judged, 0) + 1
-        _add(compared, "projected", projected_value)
-        _add(compared, "realized", realized_value)
-    if compared is not None:
-        c = compared
-        c["share"] = round(c["realized"] / c["projected"], 4) if c["projected"] > 0 else None
+    compared = _compared(rows)
     groups = Counter(group(r) for r in rows)
     return {
         "made": len(rows),
@@ -444,7 +490,129 @@ def moves_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         "season_costly": costly,
         "unscored_by": dict(reasons),
         "gaps": gaps,
+        "placed": placed_summary(rows),
     }
+
+
+def _compared(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The scored moves of ``rows`` whose judging horizon is over, as decisions
+    (:func:`compared_units`): how many, their projected and realized values summed, how many
+    realized the projected way, by horizon, and the realized share; None without one."""
+    compared: dict[str, Any] | None = None
+    for judged, projected_value, realized_value in compared_units(rows):
+        if compared is None:
+            compared = {
+                "moves": 0,
+                "projected": 0.0,
+                "realized": 0.0,
+                "same_way": 0,
+                "horizons": {},
+            }
+        compared["moves"] += 1
+        compared["same_way"] += int(_same_way(projected_value, realized_value))
+        compared["horizons"][judged] = compared["horizons"].get(judged, 0) + 1
+        _add(compared, "projected", projected_value)
+        _add(compared, "realized", realized_value)
+    if compared is not None:
+        c = compared
+        c["share"] = round(c["realized"] / c["projected"], 4) if c["projected"] > 0 else None
+    return compared
+
+
+def placed_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """The moves the queue placed (#515, #517), fills and swaps apart, each on its own
+    decision (the rows' ``placed``): how many, how many the decision projected, how many were
+    scored, the bids placed summed, the realized value summed on each horizon and the scored
+    ones compared on their judging horizons (:func:`_compared`); and ``not_placed``, the moves
+    no placed entry made (by hand, or before the queue). Reporting only (#517): the noise floor
+    and the hill-climb read the ``match``."""
+    rows = list(rows)
+    blocks = [r["placed"] for r in rows if r.get("placed")]
+    out: dict[str, Any] = {}
+    for kind in (FILL, SWAP):
+        mine = [b for b in blocks if b["kind"] == kind]
+        real: dict[str, float] = {}
+        for b in mine:
+            x = b.get("realized") or {}
+            if not x.get("valued"):
+                continue
+            for key, h in (x.get("horizons") or {}).items():
+                if h.get("value") is not None:
+                    _add(real, key, h["value"])
+        out[kind] = {
+            "made": len(mine),
+            "projected": sum(1 for b in mine if b.get("projected")),
+            SCORED: sum(1 for b in mine if b["group"] == SCORED),
+            "bid": round(sum(b.get("bid_placed") or 0 for b in mine), 2),
+            "realized_value": real,
+            "compared": _compared(mine),
+        }
+    out["not_placed"] = len(rows) - len(blocks)
+    return out
+
+
+#: A placed claim that never landed (``season.history``): lost to a rival, or never settled.
+LOST, LAPSED = hs.LOST, hs.LAPSED
+
+
+def lost_claims(
+    queued: Iterable[Mapping[str, Any]],
+    start: date,
+    end: date,
+    winners: Mapping[str, Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """The claims the queue placed from ``start`` to ``end`` (the entry's day) that never
+    landed (#517 PR 2): each with its kind, its bid, how it came out (``lost`` or ``lapsed``)
+    and, for a lost one, the rival's winning bid where the stored reads show it and whether it
+    was at or above mine (``outbid``: below it, my claim failed otherwise) (``winner``,
+    ``{amount, at, name}`` from ``winners`` by entry id; None when they do not)."""
+    out = []
+    for e in queued:
+        if e.get("outcome") not in qa.PLACED or e.get("resolved") not in (LOST, LAPSED):
+            continue
+        day = e.get("date")
+        if not day or not start <= date.fromisoformat(str(day)[:10]) <= end:
+            continue
+        lost = e["resolved"] == LOST
+        w = (winners or {}).get(str(e.get("id"))) if lost else None
+        bid = e.get("bid_placed")
+        out.append(
+            {
+                "entry": e.get("id"),
+                "date": str(day)[:10],
+                "at": e.get("outcome_at"),
+                "add": e.get("add"),
+                "drop": e.get("drop"),
+                "kind": kind_of(e.get("drop")),
+                "bid_placed": e.get("bid_placed"),
+                "resolved": e["resolved"],
+                "winner": dict(w) if w else None,
+                # Outbid: the winning bid at or above mine (a tie goes to priority). Below it, my
+                # claim failed for another reason; None when no read shows the winner.
+                "outbid": None if not w or bid is None else w["amount"] >= bid,
+            }
+        )
+    return sorted(out, key=lambda r: (r["date"], str(r["at"] or ""), str(r["entry"])))
+
+
+def lost_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """:func:`lost_claims`' rows counted by kind: lost, lapsed, and of the lost how many show
+    the winning bid (``shown``), of those how many were outbid (``outbid``), with the bids shown
+    summed against mine (``winning``, ``mine``)."""
+    out: dict[str, Any] = {}
+    rows = list(rows)
+    for kind in (FILL, SWAP):
+        mine = [r for r in rows if r["kind"] == kind]
+        shown = [r for r in mine if r["winner"] is not None]
+        out[kind] = {
+            LOST: sum(1 for r in mine if r["resolved"] == LOST),
+            LAPSED: sum(1 for r in mine if r["resolved"] == LAPSED),
+            "shown": len(shown),
+            "outbid": sum(1 for r in shown if r["outbid"]),
+            "winning": round(sum(r["winner"]["amount"] for r in shown), 2),
+            "mine": round(sum(r.get("bid_placed") or 0 for r in shown), 2),
+        }
+    return out
 
 
 def league_payload(
@@ -456,11 +624,16 @@ def league_payload(
     system: str | None = SYSTEM,
     week: int | None = None,
     box: BoxScores | None = None,
+    queued: Sequence[Mapping[str, Any]] = (),
+    winners: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """A league's scorecard: its week (``week``, by default the last recorded) and every
     recorded week to it, each against the projection, its moves valued from ``box``, the
     season to date, the odds' calibration over its weeks, and the names of the players its
-    moves name."""
+    moves name. ``queued`` is the league's queue entries of every day: each move a placed entry
+    made carries it (``placed``, joined once over the weeks shown, ``history.placed_made``),
+    and each week its placed claims that never landed (``lost``, :func:`lost_claims`, the
+    winning bids from ``winners``) and their counts (``lost_counts``)."""
     me = season.settings.my_team_id
     base = {"league": league, "public": is_public, "system": system}
     shown = [r for r in records if week is None or int(r["week"]) <= week]
@@ -468,15 +641,31 @@ def league_payload(
         return {**base, "status": "no_team", "week": week, "card": None, "weeks": []}
     if not shown or (week is not None and int(shown[-1]["week"]) != week):
         return {**base, "status": "not_recorded", "week": week, "card": None, "weeks": []}
-    cards = [
-        sc.week_card(r, entries, me, system, move_rows(r, entries, me, season, box, system))
-        for r in shown
-    ]
+    made = [m for r in shown for m in week_moves(r, me, season)]
+    placed_by = hs.placed_made(queued, made)
+    cards = []
+    for r in shown:
+        rows = move_rows(r, entries, me, season, box, system, placed_by)
+        card = sc.week_card(r, entries, me, system, rows)
+        lost = lost_claims(
+            queued, date.fromisoformat(card["start"]), date.fromisoformat(card["end"]), winners
+        )
+        cards.append({**card, "lost": lost, "lost_counts": lost_summary(lost)})
     names = _names(season)
     for r in shown:
         for t in r.get("transactions") or []:
             names[int(t["player"]["yahoo_id"])] = t["player"]["name"]
-    ids = {k for c in cards for m in c["moves"] for k in (m["add"], m["drop"]) if k is not None}
+    for c in cards:
+        for x in c["lost"]:
+            if x["add"] is not None and (x["winner"] or {}).get("name"):
+                names.setdefault(int(x["add"]), x["winner"]["name"])
+    ids = {
+        k
+        for c in cards
+        for m in [*c["moves"], *c["lost"]]
+        for k in (m["add"], m["drop"])
+        if k is not None
+    }
     card = cards[-1]
     return {
         **base,
@@ -487,6 +676,7 @@ def league_payload(
         "to_date": {
             **sc.to_date(cards),
             "moves": moves_summary(m for c in cards for m in c["moves"]),
+            "lost": lost_summary(x for c in cards for x in c["lost"]),
         },
         "calibration": sc.calibration(cards),
         "players": {str(k): names[k] for k in sorted(ids) if k in names},

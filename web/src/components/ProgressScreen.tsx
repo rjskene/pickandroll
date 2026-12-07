@@ -46,7 +46,7 @@ import {
   type RangeSum,
   type ScopeWeek,
 } from "../progress";
-import { gainLabel, ordinal, unitsLabel } from "../season";
+import { gainLabel, lostSummaryLine, ordinal, placedSummaryLine, unitsLabel } from "../season";
 import { useDrawer, useHotkeys, useViewsOf } from "../useKeys";
 import Halves, { type Face } from "./Halves";
 import KeySheet from "./KeySheet";
@@ -797,6 +797,16 @@ function LeagueCard({ p, scope, onScope, onOpenLeague }: { p: ProgressPayload; s
         <p className="small">
           {t.moves.made} move{t.moves.made === 1 ? "" : "s"}: {t.moves.as_recommended} as recommended, {t.moves.differently} differently, {t.moves.not_recommended} not recommended
           {t.moves.no_entry ? `, ${t.moves.no_entry} with no solve logged` : ""}.
+        </p>
+      )}
+      {t && placedSummaryLine(t.moves.placed, l.scoring) && (
+        <p className="small muted" title="the moves the queue placed, fills (no drop) and swaps apart, each on the solve that placed it (#517); reporting only">
+          Placed: {placedSummaryLine(t.moves.placed, l.scoring)}
+        </p>
+      )}
+      {t && lostSummaryLine(t.lost) && (
+        <p className="small muted" title="the claims the queue placed that never landed: lost to a rival, or never settled; the winning bid where a stored read shows it">
+          Not landed: {lostSummaryLine(t.lost)}
         </p>
       )}
       {say.length > 0 ? <Sentences say={say} /> : <p className="dim small">Nothing to say beyond the numbers: within a game of its expectation.</p>}
