@@ -122,10 +122,11 @@ What `adds_by_week` is not:
 - **An upper figure.** Each week's `rivals` is a lower bound, as `adds` is.
 - **A rival's figure in `ours`.** `ours` is one manager, the user, not a rival: the nearest the
   table comes to a seat's own adds.
-- **Free to write.** A book written with it has a new hash. A pair played on an older book then
-  traces as drifted (the book's hash is not the one on file), and a tune names a screen played
-  on the older book as played under another (`cli.screen_differs`). So `fit-bids --dry-run`
-  prints the weeks without writing, and when a new book is written is the lead's decision.
+- **In the book on file.** A book written with it would have a new hash: a pair played on the
+  book on file would then trace as drifted (its book's hash not the one on file), and a tune
+  would name a screen played on it as played under another (`cli.screen_differs`). So the book
+  on file stays the book every record names, and the weeks are read from `fit-bids --dry-run`,
+  which prints them and writes nothing (the lead's decision, a working default).
 
 What the book does not model, each plainly (its `notes` say the first six; the last two are of
 a run on the book, not of the table):
