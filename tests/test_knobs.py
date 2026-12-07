@@ -43,7 +43,9 @@ def test_the_hooked_knobs_are_every_knob_but_the_stash_threshold_and_the_faab_si
     # The Monday step never changes one: the stash threshold is read but never stepped (#373),
     # the FAAB sizing read by nothing.
     assert set(pg.LIVE_KNOBS) - pg.HOOKED == {"stash_threshold", "faab_sizing"}
-    assert pg.READ_UNSTEPPED == {"stash_threshold"} and not pg.READ_UNSTEPPED & pg.HOOKED
+    # Fills first (#515) is read but never stepped too, a file knob outside the live ones.
+    assert pg.READ_UNSTEPPED == {"stash_threshold", "fills_first"}
+    assert not pg.READ_UNSTEPPED & pg.HOOKED and "fills_first" not in pg.LIVE_KNOBS
     assert pg.DEFAULTS["stash_threshold"] is None
     # The simulator's arms name each of KNOBS, and it is on hold: a new knob stays out of them.
     assert set(pg.LIVE_KNOBS) - set(pg.KNOBS) == {"three_weight"} and len(pg.KNOBS) == 9
