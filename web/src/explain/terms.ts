@@ -36,7 +36,9 @@ export const GLOSSARY: Term[] = [
   { id: "pick", term: "Pick", def: "A player the user names: made first, with their drop or the cheapest; the keep rule holds, the season guard does not; seven days." },
   { id: "week-plan", term: "Week plan", def: "Moves day by day through this week, scored on the week plus 0.33 times the three weeks, the odds in playoffs; leads if it beats the set by the floor." },
   { id: "lift", term: "Lift", def: "A flagged add against a marginal player of mine, or no drop, valued with their minutes moved toward their recent ones, more for a stronger flag." },
-  { id: "reserve", term: "Add reserve", def: "The week's last add, kept until Friday for a move worth more than the typical gain, an add or must-add flag, or a pick." },
+  { id: "reserve", term: "Add reserve", def: "Adds kept until Friday: the public leagues' last two from swaps; the private league's last one, for a move over the typical gain, a flag or a pick." },
+  { id: "fill", term: "Fill", def: "An add with no drop, into an open spot or one an IL move frees. Public leagues: queued before swaps, any gain above zero, outside the day's cap." },
+  { id: "swap", term: "Swap", def: "An add with a drop. Public leagues: it clears the noise floor, leaves the week's last two adds until Friday, bids $0 unless flagged add or must-add." },
   { id: "recut", term: "No quick re-cut", def: "A player added within three days is dropped only for a move worth more than the typical gain, or when they are out." },
   { id: "live-guard", term: "Live guard", def: "Enough dry-run days in the log (lineups: seven, two fully checked), no stop file, the user's click; read again on every live run." },
   // The floor (#462): the in-season page's second face, its cast and the ribbon's stages.

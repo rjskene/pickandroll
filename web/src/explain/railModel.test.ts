@@ -61,6 +61,7 @@ test("a row past the written steps is still to come and opens nothing", () => {
       ["soon", false],
       ["soon", false],
       ["soon", false],
+      ["soon", false],
     ],
   );
 });

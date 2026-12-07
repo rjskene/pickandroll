@@ -29,6 +29,7 @@ export type FigureId =
   | "horizons"
   | "keep-rule"
   | "queue-choice"
+  | "fills-first"
   | "bids-trades"
   | "day-line"
   | "signin-check"

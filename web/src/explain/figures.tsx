@@ -8,7 +8,7 @@ import { DailyFlow, EntryDay, EveningBuild, EveningPass, ExecutorModes, HostWatc
 import { DAY_END, DAY_SECONDS, dayLanes, dayNow, dayTicks } from "./dayline";
 import type { Day } from "./dayline";
 import { DraftIntro, KeeperSnake, Objective, Plan, PoolPasses, Price, SolveAhead, Survival, YahooRoom } from "./draftFigures";
-import { BidsTrades, Horizons, KeepRule, MovesIntro, QueueChoice } from "./movesFigures";
+import { BidsTrades, FillsFirst, Horizons, KeepRule, MovesIntro, QueueChoice } from "./movesFigures";
 import { Arrow } from "./svg";
 import type { FigureId } from "./types";
 
@@ -138,6 +138,7 @@ export const FIGURES: Record<FigureId, () => ReactElement> = {
   horizons: Horizons,
   "keep-rule": KeepRule,
   "queue-choice": QueueChoice,
+  "fills-first": FillsFirst,
   "bids-trades": BidsTrades,
   "day-line": DayLine,
   "signin-check": SigninCheck,
