@@ -200,7 +200,7 @@ export function KeepRule() {
  * plan against the three weeks' set on one score, the plan trimmed, the last add held back. */
 export function QueueChoice() {
   return (
-    <svg viewBox="0 0 420 330" role="img" aria-label="The queue's choice: the user's picks first, then the week plan or the three weeks' set on one score, trimmed, with the week's last add in reserve">
+    <svg viewBox="0 0 420 330" role="img" aria-label="The queue's choice: the user's picks first, then the week plan or the three weeks' set on one score, trimmed, with the week's last adds held until Friday">
       <Arrow id="ex-ah-queue" />
       <rect className="node" x="20" y="12" width="380" height="38" rx="7" />
       <text className="lbl" x="32" y="28">
@@ -244,10 +244,10 @@ export function QueueChoice() {
       <path className="arrow" d="M210 242v14" markerEnd="url(#ex-ah-queue)" />
       <rect className="node" x="20" y="262" width="380" height="38" rx="7" />
       <text className="lbl" x="32" y="278">
-        the week's last add, in reserve until Friday
+        the week's last adds, held until Friday
       </text>
       <text className="sm" x="32" y="292">
-        for a move over the typical gain, an add or must-add flag, or a pick
+        public: the last two, from swaps · private: the last one, as before
       </text>
       <text className="sm" x="20" y="320">
         a step waits only for the earlier steps it cannot stand without
@@ -256,7 +256,81 @@ export function QueueChoice() {
   );
 }
 
-const PUBLIC = ["continuous waivers, 2 days", "every available player is W", "claims land at the overnight run", "cleared free agent: $0, at once", "4 adds a week", "bid queued with its reason", "struck bid: a $0 claim", "an armed league claims it live"];
+const FILL = ["an open spot, or one IL frees", "any gain above zero is enough", "no noise floor, outside the cap", "never trimmed out of a plan", "its bid sized as before"];
+const SWAP = ["it clears the noise floor", "it counts under the day's cap", "leaves the last two adds", "bids $0 unless flagged", "a pick keeps its bid"];
+
+/** Fills first in the public leagues (#515, #516): the week's adds, the last two kept from swaps
+ * until Friday; a fill and a swap side by side; the queue's order. */
+export function FillsFirst() {
+  const col = (x: number, lines: string[]) => lines.map((l, i) => <text key={l} className="sm" x={x} y={152 + i * 14}>{l}</text>);
+  const order: [string, string][] = [
+    ["the user's picks", "count first"],
+    ["fills", "each by its gain"],
+    ["swaps", "each by its gain"],
+  ];
+  return (
+    <svg viewBox="0 0 420 334" role="img" aria-label="Fills first: the week's last two adds kept from swaps until Friday; a fill skips the floor and the cap, a swap bids $0 unless flagged; picks, then fills, then swaps">
+      <Arrow id="ex-ah-fills" />
+      <text className="lbl" x="20" y="22">
+        the week's four adds, until Friday
+      </text>
+      <rect className="win b" x="20" y="32" width="185" height="40" rx="7" />
+      <text className="lbl" x="112" y="49" textAnchor="middle">
+        the first two
+      </text>
+      <text className="sm" x="112" y="63" textAnchor="middle">
+        fills or swaps
+      </text>
+      <rect className="win a" x="215" y="32" width="185" height="40" rx="7" />
+      <text className="lbl" x="307" y="49" textAnchor="middle">
+        the last two
+      </text>
+      <text className="sm" x="307" y="63" textAnchor="middle">
+        fills, or flagged swaps
+      </text>
+      <text className="sm" x="20" y="88">
+        the user's picks count first · from Friday all four are free
+      </text>
+      <text className="sm" x="20" y="101">
+        a two-week matchup: held to its second Friday; swaps use half in week one
+      </text>
+      <rect className="win b" x="20" y="114" width="185" height="112" rx="7" />
+      <text className="lbl" x="32" y="134">
+        a fill: no drop
+      </text>
+      {col(32, FILL)}
+      <rect className="node" x="215" y="114" width="185" height="112" rx="7" />
+      <text className="lbl" x="227" y="134">
+        a swap: one in, one out
+      </text>
+      {col(227, SWAP)}
+      <text className="sm" x="20" y="242">
+        the queue's order in the three weeks' set; a week plan keeps its own
+      </text>
+      {order.map(([l, s], k) => (
+        <g key={l}>
+          <rect className={`node${k === 1 ? " hot" : ""}`} x={20 + k * 135} y="250" width="110" height="38" rx="7" />
+          <text className={`lbl${k === 1 ? " ink" : ""}`} x={75 + k * 135} y="267" textAnchor="middle">
+            {l}
+          </text>
+          <text className={`sm${k === 1 ? " ink" : ""}`} x={75 + k * 135} y="281" textAnchor="middle">
+            {s}
+          </text>
+        </g>
+      ))}
+      <path className="arrow" d="M130 269h22" markerEnd="url(#ex-ah-fills)" />
+      <path className="arrow" d="M265 269h22" markerEnd="url(#ex-ah-fills)" />
+      <text className="sm" x="20" y="308">
+        flagged: the add carries an add or must-add breakout flag
+      </text>
+      <text className="sm" x="20" y="324">
+        public leagues only: the private league (31822) never takes fills first
+      </text>
+    </svg>
+  );
+}
+
+const PUBLIC = ["continuous waivers, 2 days", "every available player is W", "claims land at the overnight run", "cleared free agent: $0, at once", "4 adds a week", "a swap: $0 unless flagged", "struck bid: a $0 claim", "an armed league claims it live"];
 const PRIVATE = ["free agents, not waivers", "an add plays the same night", "1-day waivers by priority", "no FAAB, so no bid", "odds at an assumed rival rate", "5 adds a week", "a week is one win: matchup odds", "suggestions only, by hand"];
 
 /** How a bid is sized, the two kinds of league apart, and what a trade score reports. */
