@@ -117,3 +117,26 @@ def stop_solves(monkeypatch):
         return self.status
 
     return lambda: monkeypatch.setattr(pulp.LpProblem, "solve", solve)
+
+
+@pytest.fixture(autouse=True)
+def _fills_first_off_unless_asked(request):
+    """Fills first (#515) is on by default in the live knob read (``season.fills.RULED``). The
+    tests written before it pin the public fixture league's solves and queues as they were, so
+    they run with the default off; a test of the rule asks for it with the ``fills_first``
+    marker, which keeps the ruled default. Its own patch, so a test's ``monkeypatch.undo()``
+    leaves it in place."""
+    if request.node.get_closest_marker("fills_first") is not None:
+        yield
+        return
+    from pickandroll.season import fills
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setitem(fills.DEFAULTS, fills.FILLS_FIRST, False)
+        yield
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "fills_first: run with fills first (#515) on by default, as the live read is"
+    )

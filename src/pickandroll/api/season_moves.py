@@ -63,7 +63,7 @@ from typing import Any
 
 import pandas as pd
 
-from ..season import Player, Season
+from ..season import Player, Season, fills
 from ..season import autopilot as qa
 from ..season import decisions as dl
 from ..season import flags as fl
@@ -585,6 +585,9 @@ def build(
         floor=float(knobs["protection_floor"]),
         plan_floor=float(knobs["plan_floor_points" if points else "plan_floor_cats"]),
         daily_cap=int(knobs["daily_cap"]),
+        # Fills first (#515): on unless the league's knobs turn it off (the private league's
+        # are, ``Seasons._built``).
+        fills_first=fills.on(knobs),
         stash_threshold=stash_threshold(knobs),
         cantcut=season_cantcut.load(data_dir, s.league),
     )
@@ -634,7 +637,13 @@ def build(
     )
     levels = {k: f.level for k, f in (flags or {}).items()}
     reserve = rs.rule_of(
-        problem, today, knobs, plan if typical is None else typical, levels, recent
+        problem,
+        today,
+        knobs,
+        plan if typical is None else typical,
+        levels,
+        recent,
+        s.max_weekly_adds,
     )
     pool = max(1, s.num_teams * problem.spots)
     scorer = wk.scorer_of(rated.bbm.rates, cats, points, pool) if rated.bbm.rates else None
@@ -1210,6 +1219,8 @@ def reserve_payload(built: Built) -> dict[str, Any] | None:
             "adds": r.week.adds,
         },
         "reserved": r.reserved,
+        # Fills first (#515): the held adds are the fills'; a swap's worth never opens them.
+        "fills_first": r.fills_first,
         "price": _r(r.price),
         "exempt": sorted(r.exempt),
         "recent": {str(k): d.isoformat() for k, d in sorted(r.recent.items())},

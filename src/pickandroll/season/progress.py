@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from typing import Any
 
-from . import lift, recent, reserve, spread
+from . import fills, lift, recent, reserve, spread
 from .moves import PROTECTION_FLOOR
 from .plans import THREE_WEIGHT
 from .stream import DAILY_CAP, PLAN_FLOOR_CATS, PLAN_FLOOR_POINTS
@@ -44,8 +44,15 @@ LIVE_KNOBS = (*KNOBS, "three_weight")
 #: reads each from the file or else ``season.lift.DEFAULTS``, and the Monday step never steps them.
 #: The add reserve's and the re-cut rule's (#436, ``season.reserve.KNOBS``) likewise, and the
 #: recent-form blend's (#486, ``season.recent.KNOBS``) and the week's spread (#487,
-#: ``season.spread.KNOBS``).
-FILE_KNOBS = (*LIVE_KNOBS, *lift.KNOBS, *reserve.KNOBS, *recent.KNOBS, *spread.KNOBS)
+#: ``season.spread.KNOBS``), and fills first (#515, ``season.fills.KNOBS``).
+FILE_KNOBS = (
+    *LIVE_KNOBS,
+    *lift.KNOBS,
+    *reserve.KNOBS,
+    *recent.KNOBS,
+    *spread.KNOBS,
+    *fills.KNOBS,
+)
 #: The lowest value a knob may take, from section 6's table (#150): the protection floor never
 #: below its default, so no setting lets the engine drop a player worth more than the best add
 #: over the rest of the season; the blend weight and the daily move cap at their bounds' low end.
@@ -99,8 +106,9 @@ HOOKED = frozenset(
 )
 #: The knobs the engine reads at solve time and the Monday step never changes (#373): the stash
 #: threshold, read by the move model (``moves.stash_ok``, ``moves.guarded_pool``), none in every
-#: league until the user rules on a value.
-READ_UNSTEPPED = frozenset({"stash_threshold"})
+#: league until the user rules on a value; fills first (#515, ``season.fills``), on in the public
+#: leagues by the user's ruling of 2026-12-07.
+READ_UNSTEPPED = frozenset({"stash_threshold", *fills.KNOBS})
 #: Each knob's value when the knob file sets none: the code's own.
 DEFAULTS: Mapping[str, Any] = {
     "system": "bbm",
@@ -169,6 +177,8 @@ def refused(knob: str, value: Any) -> str | None:
     None when it may, an unset value among them."""
     if knob in reserve.KNOBS:
         return reserve.refused(knob, value)
+    if knob in fills.KNOBS:
+        return fills.refused(knob, value)
     if value is None:
         return None
     if knob in lift.KNOBS:

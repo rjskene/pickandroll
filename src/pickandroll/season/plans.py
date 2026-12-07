@@ -139,10 +139,16 @@ def cap_of(problem: mv.MoveProblem) -> int:
     return st.DAILY_CAP if problem.daily_cap is None else problem.daily_cap
 
 
+def counts_free(problem: mv.MoveProblem, m: mv.Move) -> bool:
+    """Whether ``m`` is a fill under fills first (#515, ``problem.fills_first``): outside the
+    day's cap and never trimmed."""
+    return problem.fills_first and m.drop is None
+
+
 def valid(problem: mv.MoveProblem, moves: Sequence[mv.Move]) -> bool:
     """Whether a plan keeps the rules: at most :data:`PLAN_STEPS` steps, each inside the week, at
-    most the daily cap a day, each drop on the roster, held, or an earlier step's add, and
-    ``moves.feasible``."""
+    most the daily cap a day (a fill under fills first not counted, #515), each drop on the
+    roster, held, or an earlier step's add, and ``moves.feasible``."""
     if len(moves) > PLAN_STEPS:
         return False
     week = set(problem.horizons["week"][0].days)
@@ -150,7 +156,8 @@ def valid(problem: mv.MoveProblem, moves: Sequence[mv.Move]) -> bool:
     if any(d not in week for d in days):
         return False
     cap = cap_of(problem)
-    if any(days.count(d) > cap for d in set(days)):
+    capped = [d for m, d in zip(moves, days, strict=True) if not counts_free(problem, m)]
+    if any(capped.count(d) > cap for d in set(capped)):
         return False
     mine = {k for k, _ in problem.roster} | {k for k, _ in problem.held}
     for m, d in zip(moves, days, strict=True):
@@ -394,7 +401,8 @@ def trimmed(
     """``plan`` without the steps that give it nothing: while some step's removal leaves a plan
     that keeps the rules and the season guard and costs less than :data:`TRIM_SHARE` of
     :func:`gate_floor` on :func:`gate`, leave-one-out, the one that costs least comes out. A plan
-    is left at least one step. ``plan`` itself when no step comes out."""
+    is left at least one step; a fill under fills first never comes out (#515).
+    ``plan`` itself when no step comes out."""
     p = ev.problem
     margin = TRIM_SHARE * gate_floor(p, playoff)
     moves = list(plan.moves)
@@ -402,6 +410,8 @@ def trimmed(
         now = gate(ev, moves, weight, playoff)
         costs = []
         for m in moves:
+            if counts_free(p, m):
+                continue
             rest = [o for o in moves if o is not m]
             then = gate(ev, rest, weight, playoff)
             if (

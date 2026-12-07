@@ -613,7 +613,8 @@
         else {
           const line = PR.moveCheck(entry, check, seen, due, readAt);
           // On record before the page is touched: no pass submits this entry again.
-          const record = { day: due.date, trigger, line, cap: r.data.cap, done: r.data.done };
+          // A fill under fills first (#515) is on record with no cap: it neither checks nor fills one.
+          const record = { day: due.date, trigger, line, cap: entry.capped === false ? null : r.data.cap, done: r.data.done };
           const kept = await send({ op: "moves_submitting", league, record });
           const placed = kept && kept.ok ? await PR.fillClaim(document, entry) : { outcome: "skipped", reason: "the submit could not be put on record" };
           if (placed === null) {

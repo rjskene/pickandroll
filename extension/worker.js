@@ -375,7 +375,9 @@ const ops = {
       if ((await chrome.storage.local.get(key))[key]) throw new Error("this claim was submitted already");
       const inflight = (await submits(league)).filter((x) => x.day === record.day);
       if (inflight.some((x) => x.line.add === record.line.add)) throw new Error("a claim on this add is in flight");
-      if (record.cap != null && (record.done || 0) + inflight.length >= record.cap) throw new Error("over the day's cap with claims in flight");
+      // Only the claims in flight under the cap count toward it: a fill under fills first is on record with none (#515).
+      const capped = inflight.filter((x) => x.cap != null).length;
+      if (record.cap != null && (record.done || 0) + capped >= record.cap) throw new Error("over the day's cap with claims in flight");
       const kept = { ...record, league: String(league), tab: sender && sender.tab ? sender.tab.id : null, at: Date.now() };
       await chrome.storage.local.set({ [key]: kept });
       return { kept: true };

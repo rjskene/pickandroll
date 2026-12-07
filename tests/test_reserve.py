@@ -174,6 +174,8 @@ def test_the_payload_logs_the_rule_and_the_set_it_held_back():
         "knobs": rs.knobs_of(built.knobs),
         "week": {"start": MON.isoformat(), "end": WEEKS[0][6].isoformat(), "adds": 2},
         "reserved": 1,
+        # Fills first (#515): off in a problem built without the knob file.
+        "fills_first": False,
         "price": PRICE,
         "exempt": [],
         "recent": {},

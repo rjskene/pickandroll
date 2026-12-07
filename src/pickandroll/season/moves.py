@@ -245,6 +245,10 @@ class MoveProblem:
     #: defaults (``season.stream``).
     plan_floor: float | None = None
     daily_cap: int | None = None
+    #: Fills first (#515, ``season.fills``): a plan's fills (moves with no drop) count against
+    #: neither the day's cap nor the trim. Off unless the API's knob-file read sets it, so a
+    #: problem built without the knob file (the season simulator's) plans as before.
+    fills_first: bool = False
     #: The candidates on waivers: an add of one is a claim, which may be lost (#221).
     claims: frozenset[int] = frozenset()
     #: The adds of my claims placed and not yet processed (#360, :func:`with_pending`): on the

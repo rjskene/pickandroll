@@ -253,6 +253,9 @@ def _room(
 ) -> dict[date, int]:
     used: dict[date, int] = {}
     for m in moves:
+        # A fill under fills first (#515) takes no place under the cap.
+        if problem.fills_first and m.drop is None:
+            continue
         day = mv.day_of(problem, m)
         used[day] = used.get(day, 0) + 1
     cap = DAILY_CAP if problem.daily_cap is None else problem.daily_cap
