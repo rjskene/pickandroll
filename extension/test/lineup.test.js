@@ -1271,7 +1271,8 @@ test("the late pass's chain keeps the late fragments", async () => {
 test("a comeback that cannot move leaves the pass's own run to go on in the same visit, and no press", async () => {
   const roster = swapDom({ after: 0 });
   const v = await visitPage({ hash: "#pickandroll-lineup", answer: comebackWorker(), swap: roster });
-  assert.deepEqual(v.assigned, []);
+  // The run set its swaps: a fresh read of my plain team page follows (#514).
+  assert.deepEqual(v.assigned, [BACK_PAGE]);
   assert.deepEqual(roster.touched.slice(0, 2), ["click 1013 IL", "click 1013 IL"]);
   assert.deepEqual(roster.touched.slice(2), ["click 1011 BN", "click 1004 SF"]);
   const logs = v.sent.filter((m) => m.op === "lineup_log");
@@ -1306,7 +1307,8 @@ test("the run after a step that did not land starts no comeback and goes to no d
   for (const comebacks of [[AT_DROP], [COMEBACK]]) {
     const roster = swapDom({ after: 0 });
     const v = await visitPage({ hash: "#pickandroll-lineup-chain", answer: comebackWorker({ comebacks }), swap: roster });
-    assert.deepEqual(v.assigned, []);
+    // Its swaps set: a fresh read of my plain team page follows (#514).
+    assert.deepEqual(v.assigned, [BACK_PAGE]);
     assert.deepEqual(roster.touched, ["click 1011 BN", "click 1004 SF"]);
     assert.deepEqual(v.sent.find((m) => m.op === "lineup_setting").record.trigger, "routine");
     // The comeback set aside is on the run's record, under skipped with why (#346).
@@ -1354,7 +1356,8 @@ test("the guard read before the click takes a comeback off his move: nothing cli
       return reads === 1 ? got : { ...got, data: { ...got.data, ...change } };
     };
     const v = await visitPage({ hash: "#pickandroll-lineup", answer, swap: roster });
-    assert.deepEqual(v.assigned, []);
+    // The pass's own run goes on and sets its swaps: a fresh read of my plain team page (#514).
+    assert.deepEqual(v.assigned, [BACK_PAGE]);
     assert.ok(!roster.touched.includes("click 1013 IL"));
     assert.match(v.sent.find((m) => m.op === "lineup_log").run.reason, /^the comeback is no longer due/);
   }
@@ -1424,4 +1427,46 @@ test("the chain's lineup run always comes after its comeback, even where its pas
   assert.equal((await set(move)).ok, false);
   assert.equal((await set({ trigger: "comeback:1013:routine_late", run_trigger: "routine_late" })).ok, true);
   assert.equal((await set({ trigger: "routine_late" })).ok, true);
+});
+
+// ---------------------------------------------------------------- a fresh read after a save (#514)
+test("after a live run that set a step, the tab goes to my plain team page; else it stays (#514)", () => {
+  const live = { mode: "live", trigger: "routine", steps: [{ kind: "return", player: 1013, outcome: "set" }] };
+  assert.equal(X.rereadAfter(live, `${BACK_PAGE}#x`), BACK_PAGE);
+  for (const trigger of ["routine_late", "routine_moves"]) assert.equal(X.rereadAfter({ ...live, trigger }, BACK_PAGE), BACK_PAGE);
+  // A swap counts as much as a return: the roster on file is today's slots.
+  assert.equal(X.rereadAfter({ ...live, steps: [{ kind: "swap", outcome: "set" }] }, BACK_PAGE), BACK_PAGE);
+  // A dry run, nothing set, the panel's run on the user's own page, or no page to go to: it stays.
+  assert.equal(X.rereadAfter({ ...live, mode: "dry_run" }, BACK_PAGE), null);
+  assert.equal(X.rereadAfter({ ...live, steps: [{ kind: "return", outcome: "failed" }, { kind: "swap", outcome: "skipped" }] }, BACK_PAGE), null);
+  assert.equal(X.rereadAfter({ ...live, steps: [] }, BACK_PAGE), null);
+  assert.equal(X.rereadAfter({ ...live, trigger: "panel" }, BACK_PAGE), null);
+  assert.equal(X.rereadAfter(live, null), null);
+  assert.equal(X.rereadAfter(null, BACK_PAGE), null);
+});
+
+test("258332 on 2026-12-01: a live return off the IL is saved, logged, then my plain team page is read fresh (#514)", async () => {
+  // The dated page posted its read before the save; the daily's re-solve read that post and
+  // planned the same open-spot add again. The plain page's load posts the roster as saved.
+  const RETURN = { player: 1013, slot: "IL", status: "Q", tip: null };
+  for (const hash of ["#pickandroll-lineup", "#pickandroll-lineup-moves"]) {
+    const roster = swapDom({ drop: ["1012"], empty: ["BN"], after: 0 });
+    const answer = comebackWorker({ comebacks: [], returns: [RETURN], steps: [], target: {} });
+    const v = await visitPage({ hash, answer, swap: roster });
+    const logs = v.sent.filter((m) => m.op === "lineup_log");
+    assert.deepEqual(logs.map((l) => l.run.steps.map((s) => [s.kind, s.player, s.outcome])), [[["return", 1013, "set"]]], hash);
+    assert.deepEqual(v.assigned, [BACK_PAGE], hash);
+    assert.match(v.strip.textContent, /a fresh read of my team page$/, hash);
+  }
+});
+
+test("a live run that sets nothing, and a dry run, stay on the page (#514)", async () => {
+  const RETURN = { player: 1013, slot: "IL", status: "Q", tip: null };
+  // No empty bench row shows: the return is skipped and nothing is saved.
+  const roster = swapDom({ after: 0 });
+  const v = await visitPage({ hash: "#pickandroll-lineup", answer: comebackWorker({ comebacks: [], returns: [RETURN], steps: [], target: {} }), swap: roster });
+  assert.deepEqual(v.sent.filter((m) => m.op === "lineup_log").map((l) => l.run.steps.map((s) => s.outcome)), [["skipped"]]);
+  assert.deepEqual([v.assigned, v.reloaded], [[], []]);
+  const dry = await visitPage({ hash: "#pickandroll-lineup", answer: worker() });
+  assert.deepEqual([dry.assigned, dry.reloaded], [[], []]);
 });

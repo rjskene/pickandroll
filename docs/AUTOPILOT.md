@@ -169,6 +169,15 @@ side (PR 1) is in `api/season_autopilot.py`; the click is the extension's, on th
     outcome, its kind (`swap` or `return`) and Yahoo's words; the run has the lineup the labels
     show after it (`after`), the moved players off their target (`diff`) and Yahoo's save words.
     A live run never says it would; a dry run never says it set.
+  - **A fresh read after a save (#514, ext 0.11.17).** The dated page posts its read when it
+    loads, before any click, so after a live save the stored lineup and roster are the page as it
+    was. A routine's live run that set any step therefore ends on my plain team page, once its log
+    is sent, and that load posts `roster/<team>` as saved, so the re-solve that follows (#415, the
+    daily's) and every other reader sees the saved roster. A run whose next stop is the press
+    (`after_comeback`) goes there instead, since the press page is that same plain page. A dry
+    run, a run that set nothing, and the panel's run on the user's own page stay put. 258332 on
+    2026-12-01 and 251146 on 2026-12-03: a return off the IL was saved five seconds after the
+    page's post, the re-solve read that post and planned the same open-spot add again.
   - The private league is never touched: the API refuses its steps and its log as before.
 - **The log.** `POST /seasons/{league}/autopilot/lineup` appends one run to
   `data/leagues/<id>/autopilot/<date>.json` as `{"lineup": [...]}`, the only writer there; phase 2
