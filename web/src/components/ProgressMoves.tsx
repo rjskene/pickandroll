@@ -14,6 +14,8 @@ import {
   moveFigures,
   moveKey,
   movesTotals,
+  kindLine,
+  placedTotals,
   movesTrend,
   POOLED,
   scopeMoves,
@@ -90,6 +92,7 @@ export function MovesView({
   const moves = match === "all" ? all : all.filter((m) => m.match.kind === match);
   const counts = matchCounts(all);
   const totals = movesTotals(moves);
+  const placed = bounds ? placedTotals(p, scope, all, from, to) : null;
   const units = (["categories", "points"] as Scoring[]).filter((s) => totals.compared[s]);
   const shown = unit && units.includes(unit) ? unit : (units[0] ?? null);
   const complete = units.reduce((n, s) => n + totals.compared[s]!.moves, 0);
@@ -156,6 +159,17 @@ export function MovesView({
             <Tile k="paid" v={`$${totals.paid}`} title="the FAAB bid on the moves that cleared waivers">
               FAAB · {totals.made - totals.bids} free, {totals.bids} bid
             </Tile>
+            {placed && placed.fill.made + placed.swap.made + placed.fill.lost + placed.swap.lost > 0 && (
+              <Tile
+                k="fills · swaps"
+                v={`${placed.fill.made} · ${placed.swap.made}`}
+                title="the moves the queue placed (#515, #517): a fill adds with no drop, a swap drops a player; each judged on the solve that placed it, with the claims that never landed (lost to a rival's bid, or never settled). Reporting only: the noise floor reads the match"
+              >
+                <span className="pg-unit">{kindLine("fills", placed.fill, shown)}</span>
+                <span className="pg-unit">{kindLine("swaps", placed.swap, shown)}</span>
+                {placed.notPlaced > 0 && <span className="pg-unit dim">{placed.notPlaced} not placed by the queue</span>}
+              </Tile>
+            )}
           </div>
           {say.length > 0 && <Sentences say={say} />}
           {shown && (

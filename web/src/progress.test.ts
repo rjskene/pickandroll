@@ -13,6 +13,8 @@ import {
   moveFigures,
   moveHorizon,
   movesTotals,
+  kindLine,
+  placedTotals,
   movesTrend,
   scopeMoves,
   knobValue,
@@ -430,4 +432,26 @@ test("the odds' buckets sum over the pooled weeks by count", () => {
   const out = bucketsOver([week(1, [b(10, 0.7, 0.5)]), week(2, [b(30, 0.66, 0.7)]), week(3, [b(0, null, null)])], 1, 3);
   assert.deepEqual(out, [{ from: 0.6, to: 0.8, count: 40, odds: 0.67, won: 0.65 }]);
   assert.deepEqual(bucketsOver([week(1, [b(10, 0.7, 0.5)])], 2, 3), []);
+});
+
+test("the placed moves are split into fills and swaps on the solve that placed them (#517)", () => {
+  const lost = { fill: { lost: 2, lapsed: 1, shown: 2, outbid: 1, winning: 7, mine: 3 }, swap: { lost: 0, lapsed: 0, shown: 0, outbid: 0, winning: 0, mine: 0 } };
+  const p = payload([league("1001", true, [row(2, {}, { lost })]), league("2001", false, [row(2, {}, { lost })])]);
+  const placed = (kind: "fill" | "swap", m: ProgressMove) => ({ entry: "q", decision: "d", set: "week", basis: null, kind, bid_placed: 1, projected: m.projected, judged: "week" as const, realized: m.realized, group: "scored" as const });
+  // The match's figures say nothing (realized only); the placed decision scores the fill.
+  const base = mv({ drop: null });
+  const fill = { ...base, group: "realized_only" as const, placed: placed("fill", base) };
+  const swapBase = mv({ proj: 2, real: -1 });
+  const swap = { ...swapBase, placed: placed("swap", swapBase) };
+  const byHand = mv({ placed: null });
+  const out = placedTotals(p, POOLED, [fill, swap, byHand]);
+  assert.equal(out.fill.made, 1);
+  assert.deepEqual(out.fill.compared.categories, { moves: 1, projected: 1, realized: 0.5, same_way: 1, share: 0.5 });
+  assert.deepEqual(out.swap.compared.categories, { moves: 1, projected: 2, realized: -1, same_way: 0, share: -0.5 });
+  assert.equal(out.notPlaced, 1);
+  // The lost claims of the public league only, in the weeks shown.
+  assert.deepEqual([out.fill.lost, out.fill.shown, out.fill.outbid, out.fill.lapsed], [2, 2, 1, 1]);
+  assert.equal(placedTotals(p, POOLED, [], 3, 3).fill.lost, 0);
+  assert.equal(kindLine("fills", out.fill, "categories"), "1 fills placed · 50% of projected over 1 scored · 2 lost to a rival (2 show the winning bid, 1 not outbid) · 1 lapsed");
+  assert.equal(kindLine("swaps", out.swap, null), "1 swaps placed");
 });

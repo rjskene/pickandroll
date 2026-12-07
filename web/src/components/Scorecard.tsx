@@ -1,11 +1,15 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, type ScorecardMove, type ScorecardPayload } from "../api";
+import { api, type LostClaim, type ScorecardMove, type ScorecardPayload } from "../api";
 import {
   dayLabel,
+  lostClaimLine,
+  lostSummaryLine,
   MATCH_WORDS,
   movesSummaryLine,
   moveWhat,
+  placedLine,
+  placedSummaryLine,
   realizedLabel,
   realizedTitle,
   scorecardToDateLine,
@@ -51,6 +55,7 @@ export default function Scorecard({ league }: { league: string }) {
           {scorecardWeekLine(w)}
         </p>
         <Moves moves={w.moves} scoring={w.scoring} name={name} />
+        <Lost claims={w.lost ?? []} name={name} />
       </div>
       {d.to_date && (
         <div className="block">
@@ -59,6 +64,16 @@ export default function Scorecard({ league }: { league: string }) {
           <p className="small muted" title="scored: projected by its own solve and realized; realized only: no projection of its own, or valued with the nearest solve's scorer">
             {movesSummaryLine(d.to_date.moves, w.scoring)}
           </p>
+          {placedSummaryLine(d.to_date.moves.placed, w.scoring) && (
+            <p className="small muted" title="the moves the queue placed, fills (no drop) and swaps apart, each on the solve that placed it (#517); reporting only">
+              Placed: {placedSummaryLine(d.to_date.moves.placed, w.scoring)}
+            </p>
+          )}
+          {lostSummaryLine(d.to_date.lost) && (
+            <p className="small muted" title="the claims the queue placed that never landed: lost to a rival, or never settled; the winning bid where a stored read of the transactions page shows it">
+              Not landed: {lostSummaryLine(d.to_date.lost)}
+            </p>
+          )}
         </div>
       )}
     </>
@@ -93,7 +108,7 @@ function Moves({ moves, scoring, name }: { moves: ScorecardMove[]; scoring: Scor
               <td>
                 {moveWhat(m, name)}
                 <div className="dim small" title={m.match.near ? "within an hour of a solve: a time zone off by an hour could change the match" : undefined}>
-                  {[dayLabel(m.day), MATCH_WORDS[m.match.kind], m.judged === "three" ? "judged on the three weeks" : m.judged === "season" ? "judged on the season" : null, m.season_costly ? "season-costly" : null].filter(Boolean).join(" · ")}
+                  {[dayLabel(m.day), MATCH_WORDS[m.match.kind], placedLine(m) || null, m.judged === "three" ? "judged on the three weeks" : m.judged === "season" ? "judged on the season" : null, m.season_costly ? "season-costly" : null].filter(Boolean).join(" · ")}
                   {m.match.near ? " *" : ""}
                 </div>
               </td>
@@ -105,5 +120,22 @@ function Moves({ moves, scoring, name }: { moves: ScorecardMove[]; scoring: Scor
         })}
       </tbody>
     </table>
+  );
+}
+
+function Lost({ claims, name }: { claims: LostClaim[]; name: (id: number) => string }) {
+  if (!claims.length) return null;
+  return (
+    <div className="small" title="the claims the queue placed this week that never landed (#517)">
+      <span className="k">Not landed</span>
+      <ul className="sc-lost">
+        {claims.map((c) => (
+          <li key={c.entry} className="dim">
+            {lostClaimLine(c, name)}
+            {c.winner?.at ? ` (${dayLabel(c.winner.at.slice(0, 10))})` : ""}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

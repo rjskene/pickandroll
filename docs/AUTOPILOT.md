@@ -1468,6 +1468,16 @@ that took it, the verdict two weeks later). The narrative is generated sentences
 beside the Monday notes; the newest note's action items are listed at the top, for the session to
 act on. The private league is shown apart. Built after #125 and #126, with phase 3.
 
+**Fills and swaps on their own decisions** (#517 PR 2, ruled 2026-12-07 with #515). Every move the
+queue placed is also scored on the decision that placed it (`placed`, docs/ADD_DROP.md "Scorecard"),
+fills and swaps apart, and each week lists the placed claims that never landed with the rival's
+winning bid where a stored read shows it. The Progress view's week rows and pooled rows carry
+`placed` (fills and swaps: how many, scored, bids, realized on the week, compared) and `lost` (by
+kind: lost, lapsed, winning bids shown); the Moves view adds a fills · swaps tile, and a league's
+panel a placed line and a not-landed line. Reporting only: the noise floor, the hill-climb's `over`
+and the `compared` tiles stay on the match. Moving the floor onto the placed decision is a change to
+what the engine does and waits for the user's ruling.
+
 **The knob file** (`data/autopilot/knobs.json`, #129). JSON the Monday step writes (#152) and the
 master may edit by hand, and the Progress view only reads. It is meant to be edited by hand, so
 the view reads it leniently: a key it does not know, or a change without a date or a knob, is

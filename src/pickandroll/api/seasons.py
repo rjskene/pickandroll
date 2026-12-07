@@ -187,6 +187,7 @@ from . import (
     season_status,
     season_strategy,
     season_trades,
+    sim_bids,
 )
 from .season_week import (
     BBM_NEXT_WEEK,
@@ -3229,16 +3230,29 @@ class SeasonService:
         week: int | None = None,
         system: str | None = None,
         box: season_scorecard.BoxScores | None = None,
+        queue: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     ) -> dict[str, Any]:
         """A league's recorded weeks against the decision log (#126): ``week`` (the last
         recorded by default) and every week to it, its moves realized from the cached box
         scores, the season to date and the calibration; on ``system``, by default each week on
-        the one in force when it began (#152, ``season.scorecard.projection``)."""
+        the one in force when it began (#152, ``season.scorecard.projection``). Each move the
+        queue placed carries its entry, and each week the placed claims that never landed with
+        the winning bid where the stored reads show it (#517 PR 2); ``queue`` is every league's
+        queue entries (``season_history.queue_entries``), read here when not given."""
         base, is_public = self._base(league)
         season = Season.from_parts(base, load_parts(self.data_dir, league))
         folder = season_dir(self.data_dir, league)
         own = box is None
         box = box or season_scorecard.BoxScores.at(self.data_dir, nba_today(self.clock()))
+        if queue is None:
+            queue = season_history.queue_entries(self.data_dir)
+        queued = list(queue.get(league) or [])
+        lost = [
+            e
+            for e in queued
+            if e.get("outcome") in qa.PLACED and e.get("resolved") == season_scorecard.LOST
+        ]
+        winners = sim_bids.winners(self.data_dir, league, season.settings.my_team_id, lost)
         out = season_scorecard.league_payload(
             league,
             season,
@@ -3248,6 +3262,8 @@ class SeasonService:
             system,
             week,
             box,
+            queued,
+            winners,
         )
         if own:
             self._save_ids(box)
@@ -3274,9 +3290,10 @@ class SeasonService:
         and the leagues whose scorecard failed with the reason."""
         payloads, skipped = [], []
         box = season_scorecard.BoxScores.at(self.data_dir, nba_today(self.clock()))
+        queue = season_history.queue_entries(self.data_dir)
         for league in leagues.leagues(self.data_dir):
             try:
-                payloads.append(self.scorecard(league, None, system, box))
+                payloads.append(self.scorecard(league, None, system, box, queue))
             except Exception as exc:  # noqa: BLE001 - one league's failure leaves the others
                 reason = exc.detail if isinstance(exc, HTTPException) else type(exc).__name__
                 skipped.append({"league": league, "reason": str(reason)})
