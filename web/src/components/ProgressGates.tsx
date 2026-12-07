@@ -108,7 +108,8 @@ export default function ProgressGates({
                           className="dim small"
                           title="blocked fills whose spot I later filled another way within their span: the shadow holds the spot all along, so discount these"
                         >
-                          {g.counted.filled_later} fills filled later
+                          {g.counted.filled_later} of {g.counted.blocked} {a}:
+                          fills filled later
                         </div>
                       ) : null}
                     </td>
