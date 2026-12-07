@@ -173,6 +173,8 @@
 
   let running = false;
   let leaving = false;
+  /** The plain team page a live run that set a step goes on to for a fresh read (#514). */
+  let reread = null;
 
   /** The live lineup run on record in this browser for the league, logging first one whose log
    * never came (the tab closed mid-run, a log that failed): its run as read, else clicked with its
@@ -249,6 +251,7 @@
   }
 
   async function lineup(trigger, posted) {
+    reread = null;
     const raw = formControls();
     if (!raw || page.kind !== "team") return null;
     const settings = await send({ op: "settings" });
@@ -331,6 +334,7 @@
       return null;
     }
     strip(PR.stripText({ steps, run }));
+    reread = PR.rereadAfter(run, steps.back);
     return run;
   }
 
@@ -347,7 +351,12 @@
       running = false;
     }
     // A live run that set a swap: Start Active carries it to the rest of the week (#289).
-    if (PR.pressAfterLineup(run)) await afterLineup(run);
+    const went = PR.pressAfterLineup(run) ? await afterLineup(run) : false;
+    // Else a fresh read of my plain team page, so the roster on file is the one saved (#514).
+    if (!went && reread && !leaving) {
+      strip(`${PR.stripText({ run })} · a fresh read of my team page`);
+      goOn(reread);
+    }
     return run;
   }
 
@@ -355,20 +364,21 @@
    * ruling): this page's labels read once settled for the set day's diff, kept in the worker for
    * the press, and the tab goes to today's team page with the after-lineup fragment, where Start
    * Active runs as on any start-active page. A set of today, a league not due or live, or STOP:
-   * the tab stays. Pressing from today's page keeps Today Only off the day just set; Rest of
-   * Week covers it either way. */
+   * the tab stays here (for the fresh read, #514). Pressing from today's page keeps Today Only off
+   * the day just set; Rest of Week covers it either way. Answers whether the tab went on. */
   async function afterLineup(run) {
     const r = await send({ op: "start_active_due" });
-    if (!r || !r.ok) return;
+    if (!r || !r.ok) return false;
     const row = (r.data.leagues || []).find((x) => String(x.league) === String(page.league));
-    if (r.data.stop || !row || row.error || !row.need || row.mode !== "live" || !PR.laterDay(run.day, r.data.date)) return;
+    if (r.data.stop || !row || row.error || !row.need || row.mode !== "live" || !PR.laterDay(run.day, r.data.date)) return false;
     const next = PR.afterLineupUrl(row.page);
-    if (!next) return;
+    if (!next) return false;
     const labels = await PR.settledLabels(document, { cap: AFTER_LINEUP_SETTLE_MS });
     const kept = await send({ op: "after_lineup_put", league: page.league, handoff: { set_day: run.day, diff: PR.setDayDiff(run.steps, labels.lineup) } });
-    if (!kept || !kept.ok) return;
+    if (!kept || !kept.ok) return false;
     strip(`${PR.stripText({ run })} · Start Active from today's page`);
     location.assign(next);
+    return true;
   }
 
   // The side panel's "Set lineup now": post the page again and run from that post.

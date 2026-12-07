@@ -697,6 +697,19 @@
     return chain && back ? `${String(back).split("#")[0]}#${chain.press}` : null;
   }
 
+  /** Where the tab goes after a live run that set a step (#514, the user's ruling (b)): my plain
+   * team page, ``back``, whose fresh load posts the roster as saved. The page the run read posted
+   * before the save, and a dated page's post writes no roster, so without it every reader (the
+   * daily's re-solve, the due route, the build) still sees the roster from before the run: on
+   * 2026-12-01 in 258332 a return from IL saved at 05:40:23 CT, the re-solve read the 05:40:18
+   * post and planned the same open-spot add again. Null for a dry run, a run that set nothing, the
+   * panel's run (the user's own page stays) or no ``back``. */
+  function rereadAfter(run, back) {
+    if (!run || run.mode !== "live" || run.trigger === "panel" || !back) return null;
+    if (!(run.steps || []).some((s) => s.outcome === "set")) return null;
+    return String(back).split("#")[0];
+  }
+
   /** The fragment of the pass's lineup run after a step that did not land. */
   function comebackChainOf(trigger) {
     const chain = COMEBACK_CHAIN[trigger];
@@ -843,6 +856,7 @@
     comebackSteps,
     comebackDropUrl,
     comebackPress,
+    rereadAfter,
     comebackChainOf,
     comebackDone,
     comebackWhy,
