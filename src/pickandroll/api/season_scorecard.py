@@ -44,6 +44,7 @@ from typing import Any
 from ..season import Season, fills
 from ..season import autopilot as qa
 from ..season import decisions as dl
+from ..season import gates as gt
 from ..season import history as hs
 from ..season import plans as pl
 from ..season import realized as rz
@@ -651,6 +652,20 @@ def league_payload(
             queued, date.fromisoformat(card["start"]), date.fromisoformat(card["end"]), winners
         )
         cards.append({**card, "lost": lost, "lost_counts": lost_summary(lost)})
+    mine = list(made)
+    if box is not None:
+        mine += dl.moves_made(list(season.transactions), me, box.today, TRANSACTIONS_TZ)
+    gates = gate_rows(
+        league,
+        season,
+        queued,
+        entries,
+        mine,
+        placed_by,
+        box,
+        system,
+        shown,
+    )
     names = _names(season)
     for r in shown:
         for t in r.get("transactions") or []:
@@ -679,7 +694,115 @@ def league_payload(
             "lost": lost_summary(x for c in cards for x in c["lost"]),
         },
         "calibration": sc.calibration(cards),
+        "gates": gates,
         "players": {str(k): names[k] for k in sorted(ids) if k in names},
+    }
+
+
+# --------------------------------------------------------------------------- the gates (#517 PR 3)
+def _gate_row(
+    gate: str, side: str, league: str, scoring: str, e: Mapping[str, Any], block: Mapping[str, Any]
+) -> dict[str, Any]:
+    """A move a gate blocked or let through, valued on its judging horizon once that is over
+    (``value`` None until then, or when it is not valued)."""
+    x = block.get("realized") or {}
+    h = (x.get("horizons") or {}).get(block["judged"]) or {}
+    done = bool(x.get("valued") and h.get("complete") and h.get("value") is not None)
+    return {
+        "gate": gate,
+        "side": side,
+        "league": league,
+        "scoring": scoring,
+        "unit": gt.unit_of(e),
+        "entry": e.get("id"),
+        "date": str(e.get("date"))[:10],
+        "week": block.get("week"),
+        "add": e.get("add"),
+        "drop": e.get("drop"),
+        "judged": block["judged"],
+        "value": h["value"] if done else None,
+        "reason": None if done else (x.get("reason") or ("not over" if x else "no week")),
+    }
+
+
+def gate_rows(
+    league: str,
+    season: Season,
+    queued: Sequence[Mapping[str, Any]],
+    entries: Sequence[Mapping[str, Any]],
+    made: Iterable[dl.Made],
+    placed_by: Mapping[dl.Made, Mapping[str, Any]],
+    box: BoxScores | None,
+    system: str | None = SYSTEM,
+    records: Sequence[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
+    """The league's gates (#517 PR 3, ``season.gates``): each move a gate blocked, valued as if
+    it had landed (``gates.landing``) on the decision that recommended it, and each placed move
+    that landed with the gates it went through (``gates.passed``), valued on its own decision;
+    ``rows`` for pooling, ``summary`` by gate and side, ``delayed`` by gate (blocked, then made),
+    and ``lapsed``, the placed claims never settled. A move's week is the calendar's, else a
+    recorded week's (``records``, whose transactions also name players). Without the box
+    scores, no row."""
+    scoring = season.settings.scoring or "categories"
+    lapsed = sum(1 for e in queued if e.get("outcome") in qa.PLACED and e.get("resolved") == LAPSED)
+    if box is None:
+        return {"rows": [], "summary": gt.league_summary([]), "delayed": {}, "lapsed": lapsed}
+    calendar = season.calendar
+    recorded = [sc.week_of(r) for r in records]
+
+    def week_of(day: date) -> Week | None:
+        found = calendar.week_of(day) if calendar is not None else None
+        return found or next((w for w in recorded if w.contains(day)), None)
+
+    players = _players(season, {})
+    for r in records:
+        players |= _players(None, r)
+    landed: dict[int, list[date]] = {}
+    for m in made:
+        if m.add is not None and m.day is not None:
+            landed.setdefault(int(m.add), []).append(m.day)
+    for e in queued:
+        if e.get("add") is not None and (
+            e.get("resolved") == gt.WON or e.get("outcome") == "added"
+        ):
+            day = date.fromisoformat(str(e["date"])[:10])
+            landed.setdefault(int(e["add"]), []).append(day)
+    blocked, delayed = gt.blocked(queued, landed)
+    cap_days = {str(e.get("date"))[:10] for e in queued if gt.gate_of(e) == gt.CAP}
+    reserve_days: set[str] = set()
+    for e in queued:
+        if gt.gate_of(e) == gt.RESERVE:
+            w = week_of(date.fromisoformat(str(e["date"])[:10]))
+            reserve_days |= {d.isoformat() for d in (w.days() if w else [])}
+
+    def valued(m: dl.Made, e: Mapping[str, Any]) -> dict[str, Any]:
+        week = week_of(m.day) if m.day is not None else None
+        if week is None:
+            return {"judged": WEEK, "realized": None, "week": None}
+        block = placed_move(m, e, {}, None, week, entries, players, box, calendar, system)
+        return {**block, "week": week.number}
+
+    rows = []
+    for gate, e in blocked:
+        at = gt.landing(e, TRANSACTIONS_TZ)
+        if at is None:
+            continue
+        drop = e.get("drop")
+        shadow = dl.Made(-1, at.date(), at, int(e["add"]), None if drop is None else int(drop))
+        rows.append(_gate_row(gate, gt.BLOCKED, league, scoring, e, valued(shadow, e)))
+    for m, e in sorted(
+        placed_by.items(), key=lambda x: (str(x[1].get("date")), str(x[1].get("id")))
+    ):
+        through = gt.passed(e, cap_days, reserve_days)
+        if not through:
+            continue
+        block = valued(m, e)
+        rows += [_gate_row(g, gt.THROUGH, league, scoring, e, block) for g in through]
+    return {
+        "rows": rows,
+        "summary": gt.league_summary(rows),
+        "delayed": dict(delayed),
+        "lapsed": lapsed,
     }
 
 

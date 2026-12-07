@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type LostClaim, type ScorecardMove, type ScorecardPayload } from "../api";
+import { GATES, gateLeagueLine } from "../progress";
 import {
   dayLabel,
   lostClaimLine,
@@ -67,6 +68,11 @@ export default function Scorecard({ league }: { league: string }) {
           {placedSummaryLine(d.to_date.moves.placed, w.scoring) && (
             <p className="small muted" title="the moves the queue placed, fills (no drop) and swaps apart, each on the solve that placed it (#517); reporting only">
               Placed: {placedSummaryLine(d.to_date.moves.placed, w.scoring)}
+            </p>
+          )}
+          {gatesLine(d, w.scoring) && (
+            <p className="small muted" title="reporting only (#517): what each gate of the queue blocked, valued as if made on the solve that recommended it, against what it let through; judged once the horizon is over">
+              Gates: {gatesLine(d, w.scoring)}
             </p>
           )}
           {lostSummaryLine(d.to_date.lost) && (
@@ -138,4 +144,12 @@ function Lost({ claims, name }: { claims: LostClaim[]; name: (id: number) => str
       </ul>
     </div>
   );
+}
+
+function gatesLine(d: ScorecardPayload, scoring: ScorecardPayload["weeks"][number]["scoring"]): string {
+  const s = d.gates?.summary;
+  if (!s) return "";
+  return GATES.map((g) => gateLeagueLine(g, s[g], (v) => unitsLabel(v, scoring)))
+    .filter(Boolean)
+    .join(" · ");
 }

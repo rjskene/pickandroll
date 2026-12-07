@@ -2949,6 +2949,46 @@ export interface ScorecardPayload {
   calibration?: { weeks: number; brier: number | null };
   /** The names of the players the moves name, by Yahoo id. */
   players?: Record<string, string>;
+  /** The league's gates (#517 PR 3): what each blocked and let through. */
+  gates?: { summary: Record<Gate, Record<GateSide, GateSideSum>>; delayed: Partial<Record<Gate, number>>; lapsed: number };
+}
+
+/** A gate of the moves queue (#517 PR 3): the noise floor, the day's cap, the add reserve, the
+ * season guard, and a claim a rival got. */
+export type Gate = "floor" | "cap" | "reserve" | "guard" | "lost";
+export type GateSide = "blocked" | "through";
+
+export interface GateSideSum {
+  decisions: number;
+  /** Of them, those whose judging horizon is over and valued, and their values summed. */
+  valued: number;
+  value: number;
+}
+
+export interface GateMean {
+  decisions: number;
+  mean: number | null;
+  low: number | null;
+  high: number | null;
+}
+
+/** A gate pooled over the public leagues of one scoring: what it blocked against what it let
+ * through, a decision's mean value with a bootstrap interval over league-weeks. */
+export interface GatePooled {
+  counted: Record<GateSide, number>;
+  blocked: GateMean;
+  through: GateMean;
+  difference: { mean: number | null; low: number | null; high: number | null; excludes_zero: boolean | null };
+  clusters: number;
+  level: number;
+  too_few: boolean;
+}
+
+export interface GatesPayload {
+  pooled: Partial<Record<Scoring, Partial<Record<Gate, GatePooled>>>>;
+  leagues: Record<string, Record<Gate, Record<GateSide, GateSideSum>>>;
+  delayed: Partial<Record<Gate, number>>;
+  lapsed: number;
 }
 
 // ---------------------------------------------------------------- the Progress view (#129)
@@ -3112,6 +3152,8 @@ export interface ProgressNote {
   working: string | null;
   not_working: string | null;
   decision: string | null;
+  /** The gates section (#517 PR 3); null in a note without it. */
+  gates?: string | null;
   actions: string[];
   week: number | null;
   /** The week the note looks back on. */
@@ -3144,6 +3186,8 @@ export interface ProgressPayload {
   };
   notes: ProgressNote[];
   action_items: { monday: string; items: string[] } | null;
+  /** The gates' shadow ledger (#517 PR 3), reporting only. */
+  gates?: GatesPayload;
   sentences: ProgressSentence[];
   sources: {
     leagues: number;

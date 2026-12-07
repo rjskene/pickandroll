@@ -1130,6 +1130,36 @@ is left out (#152). The metric is docs/AUTOPILOT.md's, section 6.
   - On the card each placed row says `fill` or `swap`, the bid placed, and "on an earlier solve"
     when the decision is not the solve it matched; the week's claims that never landed follow
     its moves; the season to date adds a placed line and a not-landed line.
+- **The gates' shadow ledger (#517 PR 3).** What each gate of the moves queue held back, valued
+  from the box scores as if it had been made, against what the same gate let through
+  (`season.gates`, pure; the payload's `gates`). Reporting only: no knob, threshold or switch
+  reads it, the frozen knobs stay frozen, and no automatic step acts on it until the user rules.
+  - *The gates:* the noise floor (`below the noise floor`), the day's cap (`over the day's cap`),
+    the add reserve (`held for the week's reserve` and the recut's hold), the season guard
+    (`season-costly`), and a claim a rival got (placed and resolved `lost`).
+  - *Blocked:* a held (add, drop) counts once per gate, on its first held day. It is left out as
+    delayed when I added the same player on or after that day: the gate only moved it. A shadow
+    move lands as a waiver claim at 04:15 Eastern on its logged clear day (`from`), or as a free
+    agent at 08:00 Eastern on its own day, and is valued on its decision's scorer (`placed_move`,
+    the scorer of the solve that recommended it) on the judging horizon. A lost claim is valued as
+    if it had been won.
+  - *Let through:* the placed moves that landed and that the gate checked: the floor, a move
+    neither on a week plan nor a fill under fills first, with `floor.below` empty; the guard, one
+    whose `season_costly` was checked and false; the cap, a move on a day the cap held another;
+    the reserve, a swap on a day of a week whose reserve held another; the lost claims, the claims
+    won.
+  - *Values:* a decision's realized value on its judging horizon, counted once the horizon is
+    over; a week plan's steps make one decision, valued once every step is.
+  - *Per league* (the scorecard's `gates`): per gate and side, how many decisions, how many
+    valued and their sum; the rows themselves (`rows`), the delayed count and the claims lapsed.
+    The card adds a Gates line.
+  - *Pooled* (Progress `gates.pooled`, by scoring, the public leagues only): per gate, the mean
+    value of a blocked decision and of one let through, and blocked less let through, each with a
+    90% percentile interval from 2,000 bootstrap draws over league-weeks (seed 517, so every read
+    gives the same answer). Under five blocked decisions, under three league-weeks or nothing let
+    through is "too few to judge". The Moves view shows the table; a league's panel its counts.
+  - *The Monday note* gains "## The gates": each gate's counts, means, difference and interval,
+    and whether the interval excludes zero. The #127 comment says counts and that verdict only.
 
 ## Streaming plans (#136)
 

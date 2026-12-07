@@ -27,6 +27,7 @@ import {
 } from "../progress";
 import { dayLabel, gainLabel, MATCH_WORDS, ordinal, realizedTitle, unitsLabel } from "../season";
 import ProgressChart from "./ProgressChart";
+import ProgressGates from "./ProgressGates";
 import { knobMarkers, NothingScored, ScopeHead, Sentences, Tile, viewRange } from "./ProgressParts";
 
 // The Moves view and the Move card (#129): every move made over the weeks shown, its value
@@ -172,6 +173,7 @@ export function MovesView({
             )}
           </div>
           {say.length > 0 && <Sentences say={say} />}
+          <ProgressGates gates={p.gates} scope={scope} scoring={p.leagues.find((l) => l.league === scope)?.scoring} />
           {shown && (
             <>
               <div className="row pg-chart-head">

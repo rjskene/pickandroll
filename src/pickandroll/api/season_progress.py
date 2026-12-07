@@ -20,6 +20,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from ..season import gates as gt
 from ..season import progress as pg
 from ..season import scorecard as sc
 from ..season.calendar import Week
@@ -263,6 +264,28 @@ def _calendar(weeks: Sequence[Week], cards: Iterable[Mapping[str, Any]]) -> list
     return [seen[k] for k in sorted(seen)]
 
 
+def gates_payload(recorded: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The gates (#517 PR 3, ``season.gates``) over the public leagues: pooled by scoring and
+    gate with the bootstrap's intervals, each league's summary (the private league's beside,
+    never pooled), and the moves delayed, not blocked, and the claims lapsed, summed over the
+    public leagues. Reporting only."""
+    public = [p for p in recorded if p["public"]]
+    rows = [r for p in public for r in (p.get("gates") or {}).get("rows") or []]
+    delayed: dict[str, int] = {}
+    for p in public:
+        for gate, n in ((p.get("gates") or {}).get("delayed") or {}).items():
+            delayed[gate] = delayed.get(gate, 0) + n
+    return {
+        "pooled": gt.pooled(rows),
+        "leagues": {
+            p["league"]: (p.get("gates") or {}).get("summary") or gt.league_summary([])
+            for p in recorded
+        },
+        "delayed": delayed,
+        "lapsed": sum((p.get("gates") or {}).get("lapsed") or 0 for p in public),
+    }
+
+
 # --------------------------------------------------------------------------- the payload
 def payload(
     payloads: Sequence[Mapping[str, Any]],
@@ -336,6 +359,7 @@ def payload(
     )
     kinds = moves_summary(m for c in all_cards for m in c["moves"])
     return {
+        "gates": gates_payload(recorded),
         "system": system,
         "today": today_s,
         "week": current,

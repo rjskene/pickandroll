@@ -53,6 +53,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 
+from . import gates as gt
 from . import progress as pg
 from .stream import PLAN_FLOOR_CATS, PLAN_FLOOR_POINTS
 
@@ -784,6 +785,13 @@ def _actions(change: Mapping[str, Any] | None, pending: Sequence[Mapping[str, An
     return out
 
 
+#: The gates section's first line in the note (#517 PR 3).
+GATES_NOTE = (
+    "Reporting only: each gate's blocked moves valued as if made, against the moves it let "
+    "through, a decision's realized value on its judging horizon; nothing here changes a knob."
+)
+
+
 def note(
     monday: str,
     sentences: Sequence[Mapping[str, str]],
@@ -791,10 +799,12 @@ def note(
     change: Mapping[str, Any] | None,
     outcomes: Sequence[Mapping[str, Any]],
     pending: Sequence[Mapping[str, Any]],
+    gates: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     """The Monday note (``progress.note`` reads it): what is working and what is not, the pooled
-    sentences by tone; the decision, the verdicts and the change or why none was made; and the
-    action items. Counts and ratios only, no league named."""
+    sentences by tone; the decision, the verdicts and the change or why none was made; the
+    action items; and with ``gates`` (the Progress view's pooled gates, #517 PR 3), what each
+    gate blocked against what it let through. No league named."""
     pooled = [s for s in sentences if s.get("scope") == "pooled" and s.get("topic") != "knobs"]
     working = [s["text"] for s in pooled if s.get("tone") != "bad"]
     not_working = [s["text"] for s in pooled if s.get("tone") == "bad"]
@@ -806,6 +816,8 @@ def note(
     lines += ["", "## Decision", *decision]
     lines += ["", "## Action items"]
     lines += [f"{i}. {a}" for i, a in enumerate(actions, 1)] or ["1. None."]
+    if gates is not None:
+        lines += ["", "## The gates", GATES_NOTE, *gt.lines(gates)]
     return "\n".join(lines) + "\n"
 
 
@@ -875,6 +887,7 @@ def comment(
     change: Mapping[str, Any] | None,
     outcomes: Sequence[Mapping[str, Any]],
     pending: Sequence[Mapping[str, Any]],
+    gates: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     """The Monday's comment for the AUTOPILOT tracker (#127), public: the armed leagues counted,
     each rule's sample in counts and ratios, the verdicts by the measure that decided (no wins or
@@ -917,6 +930,8 @@ def comment(
         "### Next",
         *([f"- {a}" for a in _actions(change, pending)] or ["- Nothing pending."]),
     ]
+    if gates is not None:
+        lines += ["", "### The gates (reporting only)", *gt.lines(gates, public=True)]
     return "\n".join(lines) + "\n"
 
 
@@ -1036,7 +1051,8 @@ def step(
         for c in after["changes"]
         if c["verdict"] is None and c.get("source") != "user" and c["monday"] != m
     ]
-    text = note(m, progress.get("sentences") or [], verdicts, change, outcomes, pending)
+    gates = (progress.get("gates") or {}).get("pooled")
+    text = note(m, progress.get("sentences") or [], verdicts, change, outcomes, pending, gates)
     return {
         "monday": m,
         "verdicts": verdicts,
@@ -1044,5 +1060,5 @@ def step(
         "change": change,
         "knobs": out_raw,
         "note": text,
-        "comment": comment(m, armed, verdicts, change, outcomes, pending),
+        "comment": comment(m, armed, verdicts, change, outcomes, pending, gates),
     }

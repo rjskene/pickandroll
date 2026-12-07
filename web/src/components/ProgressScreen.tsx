@@ -637,6 +637,7 @@ function NoteCard({ p, i, onChange }: { p: ProgressPayload; i: number; onChange:
           ["What is working", n.working],
           ["What is not", n.not_working],
           ["Decision", n.decision],
+          ...(n.gates ? ([["The gates", n.gates]] as const) : []),
         ] as const
       ).map(([title, text]) => (
         <section key={title}>
