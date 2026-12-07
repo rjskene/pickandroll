@@ -160,6 +160,9 @@ test("the checks before the page: the state, struck, open spot, protected, pendi
   assert.equal(X.entryProblem(entry({ drop: 2001 }), due()), "the drop is protected (kept: beats the best add)");
   assert.equal(X.entryProblem(entry(), due({ pending: [{ id: "x", add: ADD, drop: 2009, from: CLEARS }] })), "a claim on the add is pending");
   assert.equal(X.entryProblem(entry(), due({ done: 2 })), "over the day's cap");
+  // Fills first (#515): a fill (``capped`` false) is never over the cap; an entry without the field is.
+  assert.equal(X.entryProblem(entry({ drop: null, capped: false }), due({ done: 2 })), null);
+  assert.equal(X.entryProblem(entry({ capped: true }), due({ done: 2 })), "over the day's cap");
   assert.equal(X.entryProblem(entry(), due({ adds_left: [{ start: "2026-10-20", end: "2026-10-26", adds: 0 }] })), "no adds left this week");
   // A claim clearing in the next week does not need this week's adds.
   const next = due({ adds_left: [{ start: "2026-10-20", end: "2026-10-26", adds: 0 }, { start: "2026-10-27", end: "2026-11-02", adds: 4 }] });
@@ -747,6 +750,15 @@ test("in a live league whose guard holds, the claim is put on record, then place
   assert.equal(v.strip.textContent, "pickandroll moves: live · claim submitted for $3, dropping 2005: reading Yahoo's answer…");
 });
 
+test("fills first (#515): an entry the API marks capped false is claimed on a full cap and put on record with no cap", async () => {
+  const v = await visitAdd({ answer: worker({ ...LIVE, done: 2, entries: [entry({ capped: false })] }) });
+  assert.deepEqual(ops(v), [...PASS, "moves_submitting"]);
+  assert.equal(sentOf(v, "moves_submitting")[0].record.cap, null);
+  // Without the mark the full cap stops it before the page is touched.
+  const held = await visitAdd({ answer: worker({ ...LIVE, done: 2 }) });
+  assert.deepEqual([sentOf(held, "moves_submitting"), held.touched], [[], []]);
+});
+
 test("in a live league Yahoo's alert on the drop's tick is the entry's failure, in Yahoo's words: no bid, no final click", async () => {
   const v = await visitAdd({ answer: worker(LIVE), dom: addDom({ step: { reply: "This player cannot be dropped." } }) });
   assert.deepEqual(ops(v), [...PASS, "moves_submitting", "moves_log"]);
@@ -953,6 +965,10 @@ test("claims in flight count as placed: against the cap, as pending and against 
   assert.deepEqual(got.adds_left, [{ start: "2026-10-20", end: "2026-10-26", adds: 3 }]);
   assert.equal(X.entryProblem(entry(), got), "over the day's cap");
   assert.equal(X.entryProblem(entry(), X.withInflight(due(LIVE), [flying("b", ADD)])), "a claim on the add is pending");
+  // A fill in flight under fills first (on record with no cap, #515) takes an add, not a place under the cap.
+  const fill = X.withInflight(d, [flying("f", 3011, { cap: null, line: { id: "f", add: 3011, drop: null, controls: { waiver_date: CLEARS } } })]);
+  assert.deepEqual([fill.done, fill.pending.length, fill.adds_left[0].adds], [0, 1, 3]);
+  assert.equal(X.entryProblem(entry(), fill), null);
   // A claim the API already counts is not counted twice.
   const counted = due({ ...LIVE, done: 1, pending: [{ id: "a", add: 3009, drop: 2007, from: CLEARS }] });
   assert.equal(X.withInflight(counted, [flying("a", 3009)]), counted);
@@ -970,6 +986,11 @@ test("the worker puts submits on record one at a time, never past the cap or twi
   const same = await w.send({ op: "moves_submitting", league: LEAGUE, record: more(record("e3", 3001)) }, 8);
   assert.deepEqual([same.ok, same.error], [false, "a claim on this add is in flight"]);
   assert.equal((await w.send({ op: "moves_submitting", league: LEAGUE, record: more(record("e4", 3004)) }, 8)).ok, true);
+  // A fill under fills first is on record with no cap (#515): it passes a full cap and fills none.
+  const fill = (id, add) => ({ ...record(id, add), line: { id, add, drop: null, outcome: "would_claim" }, cap: null });
+  assert.equal((await w.send({ op: "moves_submitting", league: LEAGUE, record: fill("f1", 3011) }, 8)).ok, true);
+  assert.equal((await w.send({ op: "moves_submitting", league: LEAGUE, record: { ...record("e7", 3012), cap: 2, done: 1 } }, 8)).ok, false);
+  assert.equal((await w.send({ op: "moves_submitting", league: LEAGUE, record: { ...record("e8", 3013), cap: 4, done: 1 } }, 8)).ok, true);
   // Another league's or another day's claims are not this one's.
   assert.equal((await w.send({ op: "moves_submitting", league: "100009", record: record("e5", 3001) }, 8)).ok, true);
   assert.equal((await w.send({ op: "moves_submitting", league: LEAGUE, record: { ...record("e6", 3006), day: "2026-10-25" } }, 8)).ok, true);

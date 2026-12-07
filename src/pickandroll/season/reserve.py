@@ -22,6 +22,15 @@ Two rules keep adds and players from going cheaply:
   later move of the set dropping it within the days, a streaming chain's next step, pays the price
   too, so the plans never count on a chain the queue refuses on the later step's day.
 
+Fills first (#515, ``season.fills``, ``MoveProblem.fills_first``) changes the reserve for the
+public leagues: the week holds at least :data:`fills.SWAP_RESERVE` adds, a fill (a move with no
+drop) may always use them, and a swap may use them only when its add carries an exempt flag, the
+price no longer opening them. In a matchup longer than seven days (#516) a swap may also not take
+more than half the matchup's adds while its first week runs.
+
+The release day is the matchup's last such weekday (#516): a two-week matchup's reserve holds until
+its second Friday; a week of seven days or fewer keeps its start's offset, as before.
+
 The price is ``reserve_price`` when set, else the fortnight's typical recommended gain the bid
 policy scales by (``autopilot.typical_gain``). The rule composes with the season guard into the
 ``allowed`` every search, re-solve and plan already takes. The knobs (:data:`KNOBS`) are the
@@ -35,6 +44,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
+from . import fills as fl
 from . import moves as mv
 from . import weekly as wk
 
@@ -60,6 +70,8 @@ OFF: Mapping[str, Any] = {**DEFAULTS, RESERVE_ADDS: 0, RECUT_DAYS: 0}
 EXEMPT_LEVELS = frozenset({"add", "must-add"})
 #: The rules' names in the record.
 RESERVE, RECUT = "reserve", "recut"
+#: A matchup longer than this many days paces its adds over its weeks (#516).
+WEEK_DAYS = 7
 
 
 def knobs_of(knobs: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -106,16 +118,41 @@ class ReserveRule:
     #: The re-cut days: a set's own add dropped by a later move of the set within them pays the
     #: price too; 0 for none.
     days: int = 0
+    #: Fills first (#515): the held adds are the swaps' to leave, a fill's to use, and no price
+    #: opens them to a swap.
+    fills_first: bool = False
 
     @property
     def applies(self) -> bool:
         return (self.week is not None and self.reserved > 0) or bool(self.recent) or self.days > 0
 
 
+def release_day(limit: mv.AddLimit, release: str) -> date:
+    """The day the reserve of the matchup ``limit`` counts is free (#516): a matchup of seven days
+    or fewer, its start (a Monday) plus the weekday's offset, as before; a longer one, its last
+    day on that weekday, so a two-week matchup holds its reserve until its second week."""
+    idx = WEEKDAYS.index(release)
+    if (limit.end - limit.start).days < WEEK_DAYS:
+        return limit.start + timedelta(days=idx)
+    return limit.end - timedelta(days=(limit.end.weekday() - idx) % 7)
+
+
 def released(limit: mv.AddLimit, today: date, release: str) -> bool:
-    """Whether the reserve of the week ``limit`` counts is free on a solve of ``today``: from that
-    week's release day on (its start, a Monday, plus the weekday's offset)."""
-    return today >= limit.start + timedelta(days=WEEKDAYS.index(release))
+    """Whether the reserve of the matchup ``limit`` counts is free on a solve of ``today``: from
+    its :func:`release_day` on."""
+    return today >= release_day(limit, release)
+
+
+def first_week_held(limit: mv.AddLimit, today: date, most: int | None) -> int:
+    """The adds a swap must leave in a matchup longer than seven days while its first week runs
+    (#516, under fills first): those beyond half of the matchup's ``most`` adds, less those
+    already used (``most`` less the adds left); 0 in a shorter matchup, from its eighth day on,
+    or with no limit."""
+    if most is None or limit.adds is None or (limit.end - limit.start).days < WEEK_DAYS:
+        return 0
+    if today >= limit.start + timedelta(days=WEEK_DAYS):
+        return 0
+    return max(0, limit.adds - max(0, most // 2 - (most - limit.adds)))
 
 
 def rule_of(
@@ -125,14 +162,21 @@ def rule_of(
     typical: float,
     flags: Mapping[int, str | None],
     recent: Mapping[int, date],
+    most: int | None = None,
 ) -> ReserveRule | None:
     """The rules on ``problem``'s solve of ``today`` under ``knobs`` (``typical``, the price when
     ``reserve_price`` is unset; ``flags``, each candidate's flag level; ``recent``, my players by
-    the day I added them); None when neither applies."""
+    the day I added them; ``most``, the league's adds a matchup, for #516's first-week pace);
+    None when neither applies. Under fills first (``problem.fills_first``, #515) the week holds
+    at least :data:`fills.SWAP_RESERVE` adds, and in a long matchup's first week the adds past
+    half of ``most`` (:func:`first_week_held`)."""
     k = knobs_of(knobs)
     held, days = int(k[RESERVE_ADDS]), int(k[RECUT_DAYS])
     price = float(typical if k[RESERVE_PRICE] is None else k[RESERVE_PRICE])
     week = problem.limits[0] if problem.limits else None
+    first = problem.fills_first
+    if first and week is not None:
+        held = max(held, fl.SWAP_RESERVE, first_week_held(week, today, most))
     if (
         held <= 0
         or week is None
@@ -155,6 +199,7 @@ def rule_of(
         within,
         out,
         max(0, days),
+        first,
     )
     return rule if rule.applies else None
 
@@ -231,6 +276,14 @@ def refusal(
     over = len(week) - max(0, rule.week.adds - rule.reserved)
     if over <= 0:
         return None
+    if rule.fills_first:
+        # The held adds are the fills' and the flagged swaps' (#515): a plain swap in a set that
+        # reaches them is refused, the lowest-scoring first, whatever it adds.
+        plain = [m for m in week if not fl.is_fill(m.drop) and m.add not in rule.exempt]
+        if not plain:
+            return None
+        m = min(plain, key=lambda x: (adds(x), x.add))
+        return Refusal(RESERVE, m, adds(m))
     # The reserved adds are the set's lowest-scoring moves of the week.
     for m in sorted(week, key=lambda x: (adds(x), x.add))[:over]:
         if m.add not in rule.exempt and adds(m) <= rule.price + mv.EPS:

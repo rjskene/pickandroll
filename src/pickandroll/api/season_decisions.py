@@ -216,6 +216,8 @@ def _common(built: Built, at: datetime, source: str) -> dict[str, Any]:
         "source": source,
         "system": built.system,
         "knobs": knobs(built),
+        # Fills first (#515, ``season.fills``): the queue reads it (``autopilot.fills_first``).
+        "fills_first": p.fills_first,
         "first_day": p.first_day.isoformat(),
         "adds": built.adds,
         "horizons": {k: built.horizons[k]["label"] for k in season_moves.HORIZONS},

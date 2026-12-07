@@ -142,6 +142,7 @@ from ..season import (
     Transaction,
     Week,
     build_calendar,
+    fills,
     lineup_key,
     matchup_key,
     merge_part,
@@ -935,6 +936,10 @@ class SeasonService:
         def make() -> season_moves.Built | None:
             season = Season.from_parts(base, load_parts(self.data_dir, league))
             knobs = season_knobs.for_league(self.data_dir, league)
+            # Fills first (#515) is the public leagues' alone: the private league's suggestions
+            # keep the rules as before, whatever the knob file says.
+            if not leagues.load_settings(self.data_dir, league).get("public", True):
+                knobs = {**knobs, fills.FILLS_FIRST: False}
             claims = self._league_claims(league)
             # A pick leaves the league once its player is on a team there (#434).
             rostered = [sp.player.yahoo_id for spots in season.rosters.values() for sp in spots]
@@ -1689,7 +1694,8 @@ class SeasonService:
                 cap=cap,
                 left=left,
                 kept=frozenset(e["id"] for e in keep),
-                done=len(holding),
+                # A fill kept under fills first holds no place under the cap (#515).
+                done=sum(1 for e in holding if qa.takes_cap(e)),
                 open_claims=open_claims,
             )
             builds[league] = qa.queue_of(day, today, floor, typical, knobs.get("faab_sizing"))
@@ -1784,9 +1790,13 @@ class SeasonService:
                     holding = sum(
                         1
                         for x in entries
-                        if x["league"] == e["league"] and x["id"] != entry_id and qa.holds_place(x)
+                        if x["league"] == e["league"]
+                        and x["id"] != entry_id
+                        and qa.holds_place(x)
+                        and qa.takes_cap(x)
                     )
-                    if row.get("cap") is not None and holding >= row["cap"]:
+                    # A fill under fills first takes no place under the cap (#515).
+                    if row.get("cap") is not None and qa.takes_cap(e) and holding >= row["cap"]:
                         raise HTTPException(
                             409, "the day's cap is full: strike another entry first"
                         )
@@ -1921,6 +1931,9 @@ class SeasonService:
             for e in qa.due(mine, now)
         ]
         done = [e for e in mine if e.get("outcome") in qa.EXECUTED]
+        # The executed entries that count toward the day's cap: a fill under fills first does not
+        # (#515), so the cap never stops one.
+        capped = [e for e in done if qa.takes_cap(e)]
         earlier = [p for p in row.get("pending") or [] if isinstance(p, Mapping)]
         placed = [e for e in done if e.get("outcome") in qa.PLACED]
         left = season_queue.adds_left(row.get("adds"), [*earlier, *done])
@@ -1944,7 +1957,7 @@ class SeasonService:
             if row.get("adds")
             else row.get("adds_left") or []
         )
-        blocked = row.get("cap") is not None and len(done) >= row["cap"]
+        blocked = row.get("cap") is not None and len(capped) >= row["cap"]
         held = qa.held(mine, now)
         return {
             **out,
@@ -1956,12 +1969,17 @@ class SeasonService:
             "protected": protected,
             "pending": pending,
             "cap": row.get("cap"),
-            "done": len(done),
+            "done": len(capped),
             "adds_left": adds_left,
             "budget": row.get("budget"),
             # The cap stops new claims, never the IL move a placed claim needs (#364).
             "il_first": self._il_first(
-                league, base, mine, [] if blocked else due, pending, adds_left
+                league,
+                base,
+                mine,
+                [e for e in due if not qa.takes_cap(e)] if blocked else due,
+                pending,
+                adds_left,
             ),
             "drop_first": []
             if blocked
@@ -2086,6 +2104,7 @@ class SeasonService:
                 j["season_costly"],
                 j["comeback_drops"],
                 j.get("no_room"),
+                fill=not qa.takes_cap(c),
             )
             out[c["id"]] = {
                 "at": at,

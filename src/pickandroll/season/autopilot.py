@@ -63,8 +63,10 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from . import fills as fl
 from . import moves as mv
 from . import picks as pk
+from . import reserve as rs
 
 #: The set the queue takes, and the horizon it is judged on (#143): the three weeks after.
 QUEUE_SET = "three"
@@ -100,6 +102,8 @@ PROTECTED = "the drop is protected"
 SEASON_COSTLY = "season-costly"
 READD = "the add is a player this queue drops today or dropped within the waiver days"
 BELOW_FLOOR = "below the noise floor"
+#: The floor a fill under fills first must clear (#515): a gain above zero.
+ZERO = "zero"
 NO_ADDS = "no adds left this week"
 #: The week's adds when the transactions reads do not reach back to its start (#383): the count
 #: is only a floor, so no add of the week is placed on it.
@@ -275,6 +279,16 @@ def bid_of(
     return Bid(amount, f"${amount}: {why}", base, factor, size)
 
 
+def swap_bid(bid: Bid, flag: str | None) -> Bid:
+    """A swap's bid under fills first (#515, ``season.fills``): :data:`fills.SWAP_BID` unless its
+    add carries a breakout flag that may use the reserve (``reserve.EXEMPT_LEVELS``), which keeps
+    ``bid``; ``bid`` itself when it is no more than that already."""
+    if bid.amount <= fl.SWAP_BID or flag in rs.EXEMPT_LEVELS:
+        return bid
+    why = f"${fl.SWAP_BID}: a swap bids the minimum under fills first (was ${bid.amount})"
+    return Bid(fl.SWAP_BID, why, bid.base, bid.factor, bid.sizing)
+
+
 def user_bid(amount: int, budget: float | None, availability: str | None) -> Bid:
     """A pick's bid when the user set one (#434): theirs, clamped to the budget left; a free agent
     is added for $0."""
@@ -325,6 +339,18 @@ class LeagueDay:
     unread: frozenset[tuple[date, date]] = frozenset()
 
 
+def fills_first(lg: LeagueDay) -> bool:
+    """Whether fills first (#515) holds on the league's day: its solve ran with it (the entry's
+    ``fills_first``, none in an entry logged before) and the league is not the private one."""
+    return bool(lg.entry.get("fills_first")) and not lg.private
+
+
+def takes_cap(e: Mapping[str, Any]) -> bool:
+    """Whether an entry counts toward the day's cap when it holds a place: every entry but a fill
+    queued under fills first (``capped`` false, #515)."""
+    return e.get("capped") is not False
+
+
 def three_set(entry: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return next((s for s in entry.get("sets") or () if s.get("key") == QUEUE_SET), None)
 
@@ -361,12 +387,22 @@ def queue_of(
     if s is None and picks is None:
         return []
     moves = list((s or {}).get("moves") or [])
+    first = fills_first(lg)
     if plan is None:
-        moves.sort(key=lambda m: (-((m.get("gain") or {}).get(JUDGED) or 0.0), m["add"]))
+        # Fills first (#515): the set's fills ahead of its swaps, each by gain.
+        moves.sort(
+            key=lambda m: (
+                not (first and fl.is_fill(m.get("drop"))),
+                -((m.get("gain") or {}).get(JUDGED) or 0.0),
+                m["add"],
+            )
+        )
     drops = {m["drop"] for m in moves if m.get("drop") is not None}
     ids = [entry_id(day, lg.league, int(m["add"]), m.get("drop")) for m in moves]
     left = dict(lg.adds_left)
     queued = 0
+    #: Of them, those that count toward the day's cap: a fill under fills first does not (#515).
+    capped = 0
     out = []
     #: A plan's steps queued (or executed and kept) so far, by index: a later step waits on them.
     ready: set[int] = set()
@@ -393,6 +429,8 @@ def queue_of(
         kind, clears = lg.availability.get(add, (None, None))
         clear = date.fromisoformat(m["from"]) if m.get("from") else clears
         week = _week_of(left, clear) if clear is not None else None
+        # A fill under fills first (#515) takes no place under the day's cap.
+        counts = not (first and fl.is_fill(drop))
         reason = None
         if lg.private:
             reason = PRIVATE
@@ -408,10 +446,11 @@ def queue_of(
             reason = ADDS_UNREAD
         elif week is not None and left[week] is not None and left[week] <= 0:
             reason = NO_ADDS
-        elif lg.done + queued >= lg.cap:
+        elif counts and lg.done + capped >= lg.cap:
             reason = OVER_CAP
         if reason is None:
             queued += 1
+            capped += counts
             if week is not None and left[week] is not None:
                 left[week] -= 1
         gain = (m.get("gain") or {}).get(PLAN_JUDGED)
@@ -431,6 +470,7 @@ def queue_of(
                 kind,
                 lifted=m.get("lift") is not None,
             )
+            # A pick is the user's call (#434): its bid is never cut to a swap's (#515).
         out.append(
             {
                 "id": pid,
@@ -458,6 +498,10 @@ def queue_of(
                 "plan": None,
                 "after": [],
                 "flag": lg.flags.get(add),
+                # Fills first (#515): whether the day ran it, and whether the entry counts toward
+                # the day's cap (a fill under it does not).
+                "fills_first": first,
+                "capped": counts,
                 "floor": {**floor.to_dict(), "below": None},
                 "bid": None
                 if bid is None
@@ -488,8 +532,17 @@ def queue_of(
         clear = date.fromisoformat(m["from"]) if m.get("from") else clears
         week = _week_of(left, clear) if clear is not None else None
         after = [int(j) for j in m.get("after") or []]
-        # The plan is the unit for the floor and the guard (the ruling's first condition).
-        below = floor.below(gain, value) if plan is None else None
+        fill = first and fl.is_fill(drop)
+        # A fill under fills first (#515) takes no place under the day's cap.
+        counts = not fill
+        # The plan is the unit for the floor and the guard (the ruling's first condition). A
+        # fill under fills first skips the floor and needs only a gain above zero (#515).
+        if plan is not None:
+            below = None
+        elif fill:
+            below = None if gain is not None and gain > mv.EPS else ZERO
+        else:
+            below = floor.below(gain, value)
         # A step's bid scales on its score (the ruling): its week gain alone when none was logged.
         worth = m.get("score") if plan is not None and m.get("score") is not None else gain
         logged = solved.get((add, None if drop is None else int(drop)))
@@ -527,10 +580,11 @@ def queue_of(
             reason = ADDS_UNREAD
         elif week is not None and left[week] is not None and left[week] <= 0:
             reason = NO_ADDS
-        elif lg.done + queued >= lg.cap:
+        elif counts and lg.done + capped >= lg.cap:
             reason = OVER_CAP
         if reason is None:
             queued += 1
+            capped += counts
             ready.add(i)
             if week is not None and left[week] is not None:
                 left[week] -= 1
@@ -550,6 +604,8 @@ def queue_of(
                 lifted=m.get("lift") is not None,
             )
         )
+        if bid is not None and first and not fl.is_fill(drop):
+            bid = swap_bid(bid, lg.flags.get(add))
         out.append(
             {
                 "id": ids[i],
@@ -581,6 +637,10 @@ def queue_of(
                 "plan": m.get("plan"),
                 "after": [ids[j] for j in after if j not in placed],
                 "flag": lg.flags.get(add),
+                # Fills first (#515): whether the day ran it, and whether the entry counts toward
+                # the day's cap (a fill under it does not).
+                "fills_first": first,
+                "capped": counts,
                 # A lifted move's lift (#435): only on one.
                 **({"lift": m["lift"]} if m.get("lift") is not None else {}),
                 "floor": {**floor.to_dict(), "below": below},
@@ -652,16 +712,22 @@ def reserve_reason(
     ``rule``, the solve's logged record (``season_moves.reserve_payload``); ``adds``, what the
     move adds on the queue's score as the solve computed it (its set's logged ``reserve``), else
     ``worth``, what its bid scales by (an entry logged without it); ``week`` and ``left``, the
-    week its add counts in and the adds that week has left before it."""
+    week its add counts in and the adds that week has left before it. Under fills first (the
+    record's ``fills_first``, #515) a fill is never held, and a swap is held from the week's
+    held adds whatever it adds unless its add is exempt; the re-cut rule is as before."""
     if rule is None:
+        return None
+    first = bool(rule.get("fills_first"))
+    if first and fl.is_fill(drop):
         return None
     price = float(rule.get("price") or 0.0)
     value = worth if adds is None else adds
     cheap = (value or 0.0) <= price + mv.EPS
-    if not cheap:
+    if not cheap and not first:
         return None
     recent = rule.get("recent") or {}
-    if drop is not None and str(drop) in recent and int(drop) not in set(rule.get("out") or ()):
+    recut = drop is not None and str(drop) in recent and int(drop) not in set(rule.get("out") or ())
+    if cheap and recut:
         return RECUT_HELD
     held = rule.get("week")
     if held is None or week is None or left is None or add in set(rule.get("exempt") or ()):
@@ -1039,6 +1105,7 @@ def rejudge_verdict(
     season_costly: bool | None,
     comeback_drops: Mapping[int, int],
     no_room: Sequence[int] | None = None,
+    fill: bool = False,
 ) -> tuple[str, str]:
     """A placed claim's verdict once ``held`` (my cleared held players) come back (#345), judged
     as the build judges a new entry: on its judging horizon with their comebacks' drops charged
@@ -1046,7 +1113,8 @@ def rejudge_verdict(
     and ``value``); and cancelled whenever a comeback would drop the claim's own add
     (``comeback_drops``: each cleared player and whom his comeback sends). ``(verdict, reason)``,
     the reason in words without a figure. A no-drop claim the room no longer fits (``no_room``,
-    the claims that take it, #360) is cancelled first: Yahoo's run would fail it."""
+    the claims that take it, #360) is cancelled first: Yahoo's run would fail it. A ``fill``
+    placed under fills first (#515) clears the floor with any gain above zero."""
     if no_room is not None:
         takers = " and ".join(str(k) for k in no_room)
         if not takers:
@@ -1059,7 +1127,10 @@ def rejudge_verdict(
         return CANCEL, f"{_back(sends)} his comeback would drop {add}, the claim's own add"
     if season_costly:
         return CANCEL, f"{back} it costs the season (season-costly)"
-    below = floor.below(gain, value)
+    if fill:
+        below = None if gain is not None and gain > mv.EPS else ZERO
+    else:
+        below = floor.below(gain, value)
     if below is not None:
         return CANCEL, f"{back} it is below the noise floor ({below})"
     return KEEP, f"{back} it still clears the noise floor"

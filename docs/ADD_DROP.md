@@ -1449,6 +1449,45 @@ plan and strategy weight (`reserve.both`, the `allowed` they already take):
   for an entry logged without it); it counts the adds left on its own. Reasons `held for the week's
   reserve` and `added within the re-cut days`, the entry's `reserve` giving its worth, the price
   and the days. A pick's own entry is never refused, and its add counts first.
+- **The release in a long matchup (#516, the user's ruling of 2026-12-07).** A matchup's adds are
+  counted over the whole matchup (Yahoo: the weekly transaction limits do not reset during a
+  two-week fantasy week), so the release day is the matchup's last day on `reserve_release`'s
+  weekday (`reserve.release_day`): a two-week matchup holds its reserve until its second Friday.
+  A matchup of seven days or fewer keeps its start's offset, as before. This holds whether or not
+  fills first is on.
+
+### Fills first (#515, #516)
+
+The user ruled on 2026-12-07 (the Monday review of that day) that fills come first in the public
+leagues. A **fill** adds a player with no drop: into an open spot or into a spot a held-slot move
+frees (basis `open` or `held`). A **swap** adds one player and drops another; a churn, which drops
+a held player, is a swap. In weeks 1-6 the fills realized most of what the moves added and the
+swaps about none, while the swaps spent the adds early and the floor, the day's cap and low bids
+stopped about as many fills as were made. Under the knob `fills_first` (`season/fills.py`):
+
+- **The floor.** A fill skips the noise floor (the plan floor and the scored floor) and needs only
+  a gain above zero on its judging horizon (`floor.below` `zero` otherwise). A placed fill judged
+  again when a held player clears keeps the same rule. A swap keeps the floor.
+- **The cap.** A fill takes no place under the day's cap: not in the queue's count, the due
+  route's `done`, the strike undo, the extension's check or its claims in flight, nor a week
+  plan's or streaming plan's moves a day (`plans.valid`, `stream._room`). The trim never takes a
+  fill out of a week plan.
+- **The reserve.** The week holds at least two adds (`fills.SWAP_RESERVE`, or `reserve_adds` when
+  larger) until the release day. A fill may use them; a swap may not, whatever it adds, unless its
+  add carries an `add` or `must-add` flag (picks are folded first, as before). In a matchup longer
+  than seven days, while its first week runs, a swap also leaves the adds past half the matchup's
+  limit (`reserve.first_week_held`, from the league's `max_weekly_adds`): with four adds, at most
+  two go to swaps before the second week. The queue puts the set's fills ahead of its swaps.
+- **The bids.** A fill bids as before (`autopilot.bid_of`). A swap bids the minimum, $0 (every
+  public league's range starts at $0), unless its add carries an `add` or `must-add` flag
+  (`autopilot.swap_bid`); a pick (#434) keeps its bid, the user's call.
+- **The knob.** One switch, read at solve time from `data/autopilot/knobs.json` per league
+  (`fills_first`, true or false, on by default; `fills.on`), in `FILE_KNOBS` and
+  `progress.READ_UNSTEPPED`, never stepped by the Monday step and outside `LIVE_KNOBS`. The
+  private league never takes it: the service sets it off there whatever the file says. A problem
+  built without the knob file (the season simulator's) has `MoveProblem.fills_first` false and
+  plans as before. The decision log entry carries `fills_first`, the reserve's record carries it
+  too, and each queue entry carries `fills_first` and `capped` (false for a fill under it).
 
 ### The recent-form blend (#486)
 

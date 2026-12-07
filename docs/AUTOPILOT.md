@@ -336,6 +336,11 @@ page, from PR 2:
   `adds.complete` false: the transactions reads, joined, do not reach the week's start, so the
   count is a floor and no add of the week is placed on it, #383); no adds left in the week of its
   clear date; over the day's cap.
+  Under fills first (#515, the user's ruling of 2026-12-07; docs/ADD_DROP.md, "Fills first") a
+  fill (no drop) needs only a gain above zero, takes no place under the day's cap (`capped`
+  false), may use the week's reserved adds, and is queued ahead of the swaps; a swap leaves the
+  week's last two adds to the release day and bids $0 unless its add is flagged `add` or
+  `must-add`. Public leagues only.
   The rest are queued by their gain
   on the three weeks after, highest first (a week plan's steps instead, below). The streaming
   plan stays a dashboard suggestion.
@@ -1327,6 +1332,12 @@ add is a claim, and the stored transactions reads show other teams winning 47% o
 adds at $0. A $1 floor on every routine stream spent budget the season needs later; the cost of
 $0 is losing a contested routine stream, the lowest-value move, to a $1 bidder.
 
+Fills first (#515, the user's ruling of 2026-12-07): in a public league whose solve ran with
+`fills_first`, a swap bids $0 with the reason "$0: a swap bids the minimum under fills first (was
+$N)" unless its add carries an `add` or `must-add` flag; a fill bids as above. `bid_of` itself is
+unchanged. The swaps were 143 of 188 claims won and $199 of $312 spent in weeks 1-6, for about
+nothing realized.
+
 A standard-waivers league (#261: no FAAB, claims decided by waiver priority) bids nothing: its
 queue entries carry `bid: null`, and a waiver add carries `claim: "priority"`. The odds of the
 claim are shown beside the move (docs/ADD_DROP.md, "The two kinds of league") and stay outside
@@ -1428,6 +1439,7 @@ The details (#144, plan ruled on the issue 2026-10-23; docs/ADD_DROP.md "Scoreca
 | `three_weight`, the three weeks' weight in a week plan's score, default 0.33 | section 2 (#332), logged with each decision | 0 to 1; no Monday rule moves it |
 | the breakout lift's weights, floors and marginal count (#435, `lift_*`), defaults 0.5/0.75/1.0, 0.10/0.15/0.25 and 3 | the moves solve (`docs/ADD_DROP.md`, "The lift"), logged with a decision only when a candidate is lifted | weights 0 to 1, floors 0 to 0.5, the count 0 to 10; read, never stepped; outside `LIVE_KNOBS` |
 | the add reserve and the re-cut rule (#436, `reserve_adds`, `reserve_release`, `reserve_price`, `recut_days`), defaults 1, Friday, the typical gain and 3 | the moves solve and the queue (`docs/ADD_DROP.md`, "The add reserve and the re-cut rule"), logged with a decision only when a rule applies | adds 0 to 3, days 0 to 14 (whole numbers), the release a weekday, the price none or 0 and above; read, never stepped; outside `LIVE_KNOBS` |
+| fills first (#515, #516, `fills_first`), default on | the moves solve, the queue, the due route and the extension (`docs/ADD_DROP.md`, "Fills first"), logged with each decision; the private league never takes it | true or false; read, never stepped (`READ_UNSTEPPED`); outside `LIVE_KNOBS` |
 | the recent-form blend (#486, `rate_shrink`, `rate_shrink_games`), defaults 0.5 and 4 | the moves solve and the week projection (`docs/ADD_DROP.md`, "The recent-form blend"), logged with each decision in `system.recent` | the shrink 0 to 1, the games 1 to 30; read, never stepped; outside `LIVE_KNOBS` |
 | the week's spread and missed games (#487, `rate_cv`, `miss_rate`), defaults 0.25 and 0.07 | every team week: the moves, the week view, the outlook, the matchup view, trades, lineups and sits (`docs/ADD_DROP.md`, "The week's spread and missed games"), logged with each decision in `system.spread` | the cv 0 to 1, the miss rate 0 to 0.3; read, never stepped; outside `LIVE_KNOBS` |
 
@@ -1475,7 +1487,8 @@ weight (the moves solve), the horizon weight (marked recommended on the Strategy
 executed), the protection floor (the keep rule), the plan floors and the daily cap (the streaming
 plan). The stash threshold is read but never stepped (`season.progress.READ_UNSTEPPED`, #373):
 the move model reads it (docs/ADD_DROP.md, "The stash threshold"), none in every league until the
-user rules on a value, and the Monday step never changes it. The FAAB sizing is unhooked: recorded
+user rules on a value, and the Monday step never changes it. Fills first (`fills_first`, #515) is
+read but never stepped too: on in the public leagues by the user's ruling. The FAAB sizing is unhooked: recorded
 in the decision log as the file has them, read by nothing, and never changed by the Monday step.
 
 **The system scored** (#152). Each decision log entry records `knobs.file_system`: the system the

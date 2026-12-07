@@ -214,7 +214,8 @@
     const guard = entry.drop != null && (due.protected || {})[String(entry.drop)];
     if (guard) return `the drop is protected (${guard})`;
     if ((due.pending || []).some((c) => c.add === entry.add)) return "a claim on the add is pending";
-    if (due.cap != null && (due.done || 0) >= due.cap) return "over the day's cap";
+    // A fill under fills first (#515, ``capped`` false) takes no place under the day's cap.
+    if (entry.capped !== false && due.cap != null && (due.done || 0) >= due.cap) return "over the day's cap";
     const week = weekOf(due.adds_left, entry.from);
     if (week && week.adds != null && week.adds < 1) return "no adds left this week";
     return null;
@@ -407,7 +408,8 @@
     const clears = (r) => (r.line.controls && r.line.controls.waiver_date) || null;
     return {
       ...due,
-      done: (due.done || 0) + mine.length,
+      // A fill under fills first is on record with no cap (#515): it takes no place under it.
+      done: (due.done || 0) + mine.filter((r) => r.cap !== null).length,
       pending: [...(due.pending || []), ...mine.map((r) => ({ id: r.line.id, add: r.line.add, drop: r.line.drop, from: clears(r) }))],
       adds_left: (due.adds_left || []).map((w) => {
         const n = mine.filter((r) => clears(r) && w.start <= clears(r) && clears(r) <= w.end).length;
