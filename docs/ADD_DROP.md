@@ -1143,6 +1143,11 @@ is left out (#152). The metric is docs/AUTOPILOT.md's, section 6.
     agent at 08:00 Eastern on its own day, and is valued on its decision's scorer (`placed_move`,
     the scorer of the solve that recommended it) on the judging horizon. A lost claim is valued as
     if it had been won.
+  - *Its limit:* a shadow move holds both its players over the whole span and ignores whether
+    the spot was later filled another way. A blocked fill (no drop) is marked `filled_later` when
+    I added a player without a drop between its day and the end of its judged span; those are
+    counted on each side's summary and pooled (`counted.filled_later`) so a reader can discount
+    them.
   - *Let through:* the placed moves that landed and that the gate checked: the floor, a move
     neither on a week plan nor a fill under fills first, with `floor.below` empty; the guard, one
     whose `season_costly` was checked and false; the cap, a move on a day the cap held another;
@@ -1155,11 +1160,14 @@ is left out (#152). The metric is docs/AUTOPILOT.md's, section 6.
     The card adds a Gates line.
   - *Pooled* (Progress `gates.pooled`, by scoring, the public leagues only): per gate, the mean
     value of a blocked decision and of one let through, and blocked less let through, each with a
-    90% percentile interval from 2,000 bootstrap draws over league-weeks (seed 517, so every read
-    gives the same answer). Under five blocked decisions, under three league-weeks or nothing let
-    through is "too few to judge". The Moves view shows the table; a league's panel its counts.
+    95% percentile interval (the Monday review's level) from 2,000 bootstrap draws over
+    league-weeks (seed 517, so every read gives the same answer). The leagues share players, so
+    these intervals run somewhat narrow; the display and the note say so. Under five blocked
+    decisions, under three league-weeks or nothing let through is "too few to judge". The Moves
+    view shows the table; a league's panel its counts.
   - *The Monday note* gains "## The gates": each gate's counts, means, difference and interval,
-    and whether the interval excludes zero. The #127 comment says counts and that verdict only.
+    and whether the interval excludes zero, with the two limits above. The #127 comment says
+    counts, that verdict and the limits only, no values.
 
 ## Streaming plans (#136)
 

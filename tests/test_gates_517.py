@@ -12,7 +12,7 @@ from pickandroll.season import autopilot as qa
 from pickandroll.season import gates as gt
 from pickandroll.season import hillclimb as hc
 from pickandroll.season import progress as pg
-from tests.test_placed_517 import PUBLIC, TUESDAY, placed_client, queued  # noqa: F401
+from tests.test_placed_517 import PUBLIC, SUNDAY, TUESDAY, placed_client, queued  # noqa: F401
 
 ET = ZoneInfo("America/New_York")
 
@@ -105,7 +105,7 @@ def test_the_gates_a_landed_move_went_through():
     assert gt.LOST not in gt.passed({**base, "outcome": "added", "resolved": None})
 
 
-def row(gate, side, unit, value, week=1, league="1", scoring="categories"):
+def row(gate, side, unit, value, week=1, league="1", scoring="categories", filled_later=None):
     return {
         "gate": gate,
         "side": side,
@@ -114,6 +114,7 @@ def row(gate, side, unit, value, week=1, league="1", scoring="categories"):
         "week": week,
         "league": league,
         "scoring": scoring,
+        "filled_later": filled_later,
     }
 
 
@@ -157,10 +158,28 @@ def test_pooled_keeps_each_scoring_apart_and_counts_every_decision():
     out = gt.pooled(rows)
     assert set(out) == {"categories", "points"}
     cap = out["categories"]["cap"]
-    assert cap["counted"] == {"blocked": 7, "through": 6} and cap["blocked"]["decisions"] == 6
+    assert cap["counted"] == {"blocked": 7, "through": 6, "filled_later": 0}
+    assert cap["blocked"]["decisions"] == 6
     assert cap["difference"]["mean"] == -5.0 and cap["too_few"] is False
     assert out["points"]["floor"]["too_few"] is True
-    assert out["points"]["cap"]["counted"] == {"blocked": 0, "through": 0}
+    assert out["points"]["cap"]["counted"] == {"blocked": 0, "through": 0, "filled_later": 0}
+    assert out["categories"]["cap"]["level"] == 0.95
+
+
+def test_a_blocked_fill_whose_spot_was_later_filled_is_counted_for_the_reader_to_discount():
+    rows = [
+        row("floor", "blocked", "entry:a", 1.0, filled_later=True),
+        row("floor", "blocked", "entry:b", 2.0, filled_later=False),
+        row("floor", "blocked", "plan:p", 1.0, filled_later=None),
+        row("floor", "blocked", "plan:p", 1.0, filled_later=True),
+        row("floor", "through", "entry:t", 3.0),
+    ]
+    assert gt.pooled(rows)["categories"]["floor"]["counted"]["filled_later"] == 2
+    assert gt.league_summary(rows)["floor"]["blocked"]["filled_later"] == 2
+    assert gt.lines(gt.pooled(rows))[0].startswith(
+        "- The noise floor (categories): 3 blocked and 1 let through judged "
+        "(2 blocked fills whose spot was later filled); too few"
+    )
 
 
 def test_the_mondays_note_and_comment_carry_the_gates():
@@ -169,11 +188,13 @@ def test_the_mondays_note_and_comment_carry_the_gates():
     pooled = gt.pooled(rows)
     note = hc.note("2026-12-14", [], [], None, [], [], pooled)
     assert "## The gates" in note and hc.GATES_NOTE in note
+    # The limits are said with it: the shadow holds its spot, and the leagues share players.
+    assert all(limit in note for limit in gt.LIMITS)
     line = next(x for x in note.splitlines() if x.startswith("- The season guard"))
     assert line.startswith(
         "- The season guard (categories): 6 blocked and 6 let through judged; blocked "
     )
-    assert "−8.00 (" in line and "over 6 league-weeks): excludes zero." in line
+    assert "−8.00 (" in line and "95%, over 6 league-weeks): excludes zero." in line
     # The note reads back with the section.
     read, problems = pg.note(note, "2026-12-14")
     assert problems == [] and "The season guard" in read["gates"]
@@ -183,11 +204,11 @@ def test_the_mondays_note_and_comment_carry_the_gates():
     said = hc.comment("2026-12-14", {"1": "categories"}, [], None, [], [], pooled)
     assert "### The gates (reporting only)" in said
     assert (
-        "- The season guard (categories): 6 blocked and 6 let through judged; the difference's 90% interval excludes zero."
+        "- The season guard (categories): 6 blocked and 6 let through judged; the difference's 95% interval excludes zero."
         in said
     )
     assert "- Lost claims (categories): 0 lost and 0 won judged; too few to judge." in said
-    assert "−8.00" not in said
+    assert "−8.00" not in said and all(limit in said for limit in gt.LIMITS)
 
 
 def put_more(data_dir, day: str, extra: list[dict], change: dict[str, dict] | None = None) -> None:
@@ -202,6 +223,12 @@ def test_the_scorecard_and_progress_carry_each_gates_blocked_and_let_through(pla
     # Tuesday: the floor held a free agent's add of 12; the swap of 11 for 12 cleared the floor
     # and the guard.
     floor = {"plan": 0.15, "applies": "plan", "below": None}
+    # Sunday: the cap held a free agent's add of 22, and I filled a spot with 15 that day.
+    put_more(
+        data,
+        "2026-10-26",
+        [held("b0", "2026-10-26", 22, None, qa.OVER_CAP, availability="FA", decision=SUNDAY)],
+    )
     put_more(
         data,
         "2026-10-27",
@@ -220,9 +247,13 @@ def test_the_scorecard_and_progress_carry_each_gates_blocked_and_let_through(pla
     assert rows[("lost", "through", "q1")]["value"] == 18.0
     assert rows[("lost", "blocked", "q3")]["value"] is None
     assert gates["summary"]["floor"] == {
-        "blocked": {"decisions": 1, "valued": 1, "value": 8.0},
-        "through": {"decisions": 1, "valued": 1, "value": 22.0},
+        "blocked": {"decisions": 1, "valued": 1, "value": 8.0, "filled_later": 0},
+        "through": {"decisions": 1, "valued": 1, "value": 22.0, "filled_later": 0},
     }
+    # 22's spot was filled by 15 within its span; 12's was not (15 came the day before).
+    assert rows[("cap", "blocked", "b0")]["filled_later"] is True
+    assert b1["filled_later"] is False and rows[("lost", "blocked", "q3")]["filled_later"] is None
+    assert gates["summary"]["cap"]["blocked"]["filled_later"] == 1
     assert gates["lapsed"] == 1
     p = placed_client.get("/progress").json()["gates"]
     assert p["leagues"][PUBLIC] == gates["summary"]

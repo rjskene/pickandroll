@@ -1483,7 +1483,10 @@ the add reserve, the season guard, and a claim lost to a rival) is judged on wha
 what it let through: a blocked move is valued from the box scores as if it had been made, on the
 solve that recommended it, and the placed moves the gate checked and passed are valued the same way
 (docs/ADD_DROP.md "Scorecard"). Pooled over the public leagues of one scoring, the mean value per
-decision on each side and their difference carry 90% bootstrap intervals over league-weeks. The
+decision on each side and their difference carry 95% bootstrap intervals over league-weeks, which
+run somewhat narrow because the leagues share players. A shadow move holds both its players over the
+whole span and ignores whether the spot was later filled another way; the blocked fills whose spot
+was later filled are counted beside it so a reader can discount them. The
 scorecard carries a league's counts and sums, the Progress view's Moves view the pooled table, and
 the Monday note a "The gates" section (the #127 comment: counts and whether each interval excludes
 zero). Reporting only: the frozen knobs stay frozen and no automatic step acts on it until the user

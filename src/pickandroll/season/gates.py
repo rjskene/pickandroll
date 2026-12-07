@@ -21,6 +21,11 @@ steps one decision) of what it blocked with what it let through, per scoring, wi
 intervals from a bootstrap over league-weeks (:func:`interval`). Reporting only: no knob, floor,
 guard or step reads it.
 
+Its limits (:data:`LIMITS`): a shadow move holds both its players over the whole span and ignores
+whether the spot was later filled another way (a blocked fill whose spot I filled later within its
+span is ``filled_later``, counted so a reader can discount it); and the leagues share players, so
+the intervals run somewhat narrow.
+
 Pure: no I/O."""
 
 from __future__ import annotations
@@ -56,9 +61,17 @@ FREE_AGENT_AT = time(8, 0)
 #: fewest blocked decisions and league-weeks an interval is drawn from.
 DRAWS = 2000
 SEED = 517
-LEVEL = 0.9
+LEVEL = 0.95
 MIN_DECISIONS = 5
 MIN_CLUSTERS = 3
+#: What the ledger cannot see, said beside every showing of it (the master, 2026-12-07).
+LIMITS = (
+    (
+        "A shadow move holds both its players over the whole span and ignores whether the spot "
+        "was later filled another way; blocked fills whose spot was later filled are counted."
+    ),
+    "The leagues share players, so these intervals run somewhat narrow.",
+)
 
 
 def gate_of(e: Mapping[str, Any]) -> str | None:
@@ -166,8 +179,11 @@ def units(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 "scoring": r["scoring"],
                 "value": 0.0,
                 "valued": True,
+                "filled_later": False,
             },
         )
+        if r.get("filled_later"):
+            u["filled_later"] = True
         if r.get("value") is None:
             u["valued"] = False
         else:
@@ -240,7 +256,8 @@ def interval(
 
 def pooled(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     """The gates over ``rows`` (every league's, :func:`units` makes decisions of them), by
-    scoring and gate: how many decisions each side has (``counted``), and the
+    scoring and gate: how many decisions each side has (``counted``, with ``filled_later``, the
+    blocked fills whose spot was later filled), and the
     comparison (:func:`interval`) over the valued ones, each clustered on its league-week."""
     out: dict[str, dict[str, Any]] = {}
     decided = units(rows)
@@ -257,7 +274,10 @@ def pooled(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
                 for side, us in sides.items()
             }
             out[scoring][gate] = {
-                "counted": {side: len(us) for side, us in sides.items()},
+                "counted": {
+                    **{side: len(us) for side, us in sides.items()},
+                    "filled_later": sum(1 for u in sides[BLOCKED] if u["filled_later"]),
+                },
                 **interval(valued[BLOCKED], valued[THROUGH]),
             }
     return out
@@ -265,7 +285,7 @@ def pooled(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
 
 def league_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     """One league's gates, no interval: by gate and side, how many decisions, how many valued,
-    and their values summed."""
+    their values summed, and how many were blocked fills whose spot was later filled."""
     decided = units(rows)
     out: dict[str, dict[str, Any]] = {}
     for gate in GATES:
@@ -277,6 +297,7 @@ def league_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any
                 "decisions": len(us),
                 "valued": len(valued),
                 "value": round(sum(u["value"] for u in valued), 4),
+                "filled_later": sum(1 for u in us if u["filled_later"]),
             }
     return out
 
@@ -315,6 +336,9 @@ def lines(pooled_gates: Mapping[str, Mapping[str, Any]], public: bool = False) -
             a, b = _sides(gate)
             judged = f"{g['blocked']['decisions']} {a} and {g['through']['decisions']} {b} judged"
             head = f"- {GATE_WORDS[gate]} ({scoring}): {judged}"
+            later = (g.get("counted") or {}).get("filled_later")
+            if later:
+                head += f" ({later} {a} fills whose spot was later filled)"
             if g["too_few"]:
                 out.append(f"{head}; too few to judge.")
                 continue

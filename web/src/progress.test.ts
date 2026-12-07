@@ -13,6 +13,7 @@ import {
   moveFigures,
   moveHorizon,
   movesTotals,
+  GATE_LIMITS,
   gateLeagueLine,
   gateSides,
   gateVerdict,
@@ -462,12 +463,12 @@ test("the placed moves are split into fills and swaps on the solve that placed t
 test("the gates' verdicts and league lines, reporting only (#517 PR 3)", () => {
   const mean = (m: number | null, low: number | null = null, high: number | null = null) => ({ decisions: 6, mean: m, low, high });
   const g = {
-    counted: { blocked: 7, through: 9 },
+    counted: { blocked: 7, through: 9, filled_later: 2 },
     blocked: mean(-1),
     through: mean(4),
     difference: { mean: -5, low: -8, high: -2, excludes_zero: true },
     clusters: 6,
-    level: 0.9,
+    level: 0.95,
     too_few: false,
   };
   assert.equal(gateVerdict(g), "blocked realized less than let through");
@@ -481,5 +482,10 @@ test("the gates' verdicts and league lines, reporting only (#517 PR 3)", () => {
     "floor: 3 blocked (1 judged, 8.0) · 5 let through",
   );
   assert.equal(gateLeagueLine("lost", { blocked: { decisions: 1, valued: 0, value: 0 }, through: { decisions: 2, valued: 2, value: 3 } }, fmt), "lost: 1 lost · 2 won (2 judged, 3.0)");
+  assert.equal(
+    gateLeagueLine("cap", { blocked: { decisions: 4, valued: 0, value: 0, filled_later: 2 }, through: { decisions: 1, valued: 0, value: 0 } }, fmt),
+    "cap: 4 blocked, 2 filled later · 1 let through",
+  );
+  assert.equal(GATE_LIMITS.length, 2);
   assert.equal(gateLeagueLine("cap", { blocked: { decisions: 0, valued: 0, value: 0 }, through: { decisions: 0, valued: 0, value: 0 } }, fmt), "");
 });

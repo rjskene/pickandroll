@@ -636,6 +636,12 @@ export const GATE_WORDS: Record<Gate, string> = {
 };
 export const GATES: Gate[] = ["floor", "cap", "reserve", "guard", "lost"];
 
+/** What the gates' ledger cannot see (the master, 2026-12-07; `season.gates.LIMITS`). */
+export const GATE_LIMITS = [
+  "A shadow move holds both its players over the whole span and ignores whether the spot was later filled another way; blocked fills whose spot was later filled are counted.",
+  "The leagues share players, so these intervals run somewhat narrow.",
+];
+
 /** A gate's two sides in words: a lost claim is set against a claim won. */
 export function gateSides(gate: Gate): [string, string] {
   return gate === "lost" ? ["lost", "won"] : ["blocked", "let through"];
@@ -656,6 +662,7 @@ export function gateVerdict(g: GatePooled): string {
 export function gateLeagueLine(gate: Gate, s: Record<GateSide, GateSideSum>, fmt: (v: number) => string): string {
   if (!s.blocked.decisions && !s.through.decisions) return "";
   const [a, b] = gateSides(gate);
-  const side = (n: GateSideSum, w: string) => `${n.decisions} ${w}${n.valued ? ` (${n.valued} judged, ${fmt(n.value)})` : ""}`;
+  const side = (n: GateSideSum, w: string) =>
+    `${n.decisions} ${w}${n.valued ? ` (${n.valued} judged, ${fmt(n.value)})` : ""}${n.filled_later ? `, ${n.filled_later} filled later` : ""}`;
   return `${gate}: ${side(s.blocked, a)} · ${side(s.through, b)}`;
 }

@@ -1,5 +1,6 @@
 import type { GatesPayload, Scoring } from "../api";
 import {
+  GATE_LIMITS,
   GATE_WORDS,
   GATES,
   gateLeagueLine,
@@ -102,6 +103,14 @@ export default function ProgressGates({
                         n={g.blocked.decisions}
                         {range(g.blocked.low, g.blocked.high, s)}
                       </div>
+                      {g.counted.filled_later ? (
+                        <div
+                          className="dim small"
+                          title="blocked fills whose spot I later filled another way within their span: the shadow holds the spot all along, so discount these"
+                        >
+                          {g.counted.filled_later} fills filled later
+                        </div>
+                      ) : null}
                     </td>
                     <td
                       className="num"
@@ -140,7 +149,7 @@ export default function ProgressGates({
       <p className="dim small">
         {Math.round(
           (Object.values(Object.values(gates.pooled)[0] ?? {})[0]?.level ??
-            0.9) * 100,
+            0.95) * 100,
         )}
         % intervals.
         {delayed.length
@@ -148,6 +157,11 @@ export default function ProgressGates({
           : ""}
         {gates.lapsed ? ` Claims lapsed: ${gates.lapsed}.` : ""}
       </p>
+      {GATE_LIMITS.map((l) => (
+        <p key={l} className="dim small">
+          {l}
+        </p>
+      ))}
     </div>
   );
 }

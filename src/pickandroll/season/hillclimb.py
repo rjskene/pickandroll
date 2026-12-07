@@ -817,7 +817,7 @@ def note(
     lines += ["", "## Action items"]
     lines += [f"{i}. {a}" for i, a in enumerate(actions, 1)] or ["1. None."]
     if gates is not None:
-        lines += ["", "## The gates", GATES_NOTE, *gt.lines(gates)]
+        lines += ["", "## The gates", GATES_NOTE, *gt.LIMITS, *gt.lines(gates)]
     return "\n".join(lines) + "\n"
 
 
@@ -931,7 +931,7 @@ def comment(
         *([f"- {a}" for a in _actions(change, pending)] or ["- Nothing pending."]),
     ]
     if gates is not None:
-        lines += ["", "### The gates (reporting only)", *gt.lines(gates, public=True)]
+        lines += ["", "### The gates (reporting only)", *gt.lines(gates, public=True), *gt.LIMITS]
     return "\n".join(lines) + "\n"
 
 

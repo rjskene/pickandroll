@@ -722,6 +722,8 @@ def _gate_row(
         "judged": block["judged"],
         "value": h["value"] if done else None,
         "reason": None if done else (x.get("reason") or ("not over" if x else "no week")),
+        # A blocked fill's spot filled later another way (``gate_rows``); None otherwise.
+        "filled_later": None,
     }
 
 
@@ -744,6 +746,7 @@ def gate_rows(
     recorded week's (``records``, whose transactions also name players). Without the box
     scores, no row."""
     scoring = season.settings.scoring or "categories"
+    made = list(made)
     lapsed = sum(1 for e in queued if e.get("outcome") in qa.PLACED and e.get("resolved") == LAPSED)
     if box is None:
         return {"rows": [], "summary": gt.league_summary([]), "delayed": {}, "lapsed": lapsed}
@@ -782,6 +785,24 @@ def gate_rows(
         block = placed_move(m, e, {}, None, week, entries, players, box, calendar, system)
         return {**block, "week": week.number}
 
+    fills_made = [m for m in made if m.add is not None and m.drop is None and m.day is not None]
+
+    def filled_later(shadow: dl.Made, block: Mapping[str, Any]) -> bool | None:
+        """For a blocked fill, whether I filled a spot another way within its judged span (from
+        its day to the span's end): the shadow holds the spot all along, so this one overstates
+        what the fill would have added. None for a swap."""
+        if shadow.drop is not None or shadow.day is None:
+            return None
+        week = week_of(shadow.day)
+        if week is None:
+            return False
+        spans = rz.spans(week, shadow.day, calendar)
+        end = (spans.get(block["judged"]) or spans[WEEK])[1]
+        return any(
+            shadow.day <= m.day <= end and m.add != shadow.add  # type: ignore[operator]
+            for m in fills_made
+        )
+
     rows = []
     for gate, e in blocked:
         at = gt.landing(e, TRANSACTIONS_TZ)
@@ -789,7 +810,9 @@ def gate_rows(
             continue
         drop = e.get("drop")
         shadow = dl.Made(-1, at.date(), at, int(e["add"]), None if drop is None else int(drop))
-        rows.append(_gate_row(gate, gt.BLOCKED, league, scoring, e, valued(shadow, e)))
+        block = valued(shadow, e)
+        row = _gate_row(gate, gt.BLOCKED, league, scoring, e, block)
+        rows.append({**row, "filled_later": filled_later(shadow, block)})
     for m, e in sorted(
         placed_by.items(), key=lambda x: (str(x[1].get("date")), str(x[1].get("id")))
     ):

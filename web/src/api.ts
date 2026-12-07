@@ -2963,6 +2963,8 @@ export interface GateSideSum {
   /** Of them, those whose judging horizon is over and valued, and their values summed. */
   valued: number;
   value: number;
+  /** Of the blocked, the fills whose spot I later filled another way within their span. */
+  filled_later?: number;
 }
 
 export interface GateMean {
@@ -2975,7 +2977,7 @@ export interface GateMean {
 /** A gate pooled over the public leagues of one scoring: what it blocked against what it let
  * through, a decision's mean value with a bootstrap interval over league-weeks. */
 export interface GatePooled {
-  counted: Record<GateSide, number>;
+  counted: Record<GateSide, number> & { filled_later?: number };
   blocked: GateMean;
   through: GateMean;
   difference: { mean: number | null; low: number | null; high: number | null; excludes_zero: boolean | null };
