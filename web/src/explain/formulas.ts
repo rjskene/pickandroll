@@ -522,7 +522,7 @@ const bid: Formula = (() => {
   return {
     id: "bid",
     name: "A FAAB claim's bid",
-    what: "The move's gain in multiples of the typical gain, scaled by the flag, clamped to the budget; a routine stream bids $0",
+    what: "The gain in typical gains, scaled by the flag, clamped to the budget; $0 for a routine stream or a plain swap",
     lines: [
       [v("m"), "=", "round", par(frac(v("g"), gbar))],
       [v("b"), "=", "min", par(["⌊", v("B"), "⌋", ",", "round", par([v("f"), "·", v("s"), "·", v("m")])])],
@@ -535,7 +535,8 @@ const bid: Formula = (() => {
       { sym: v("s"), meaning: "the FAAB sizing knob, 1.0 while unset; the hill-climb does not step it" },
       { sym: v("B"), meaning: "the budget left, in dollars" },
       { sym: "round", meaning: "half up; a free agent costs $0, and a struck bid is a $0 claim" },
-      { sym: v("b"), meaning: "the bid, with its reason in the queue; a pick with the user's own bid takes theirs" },
+      { sym: v("b"), meaning: "the bid, with its reason; a pick takes the user's own bid if they set one" },
+      { sym: "swap", meaning: "public leagues, fills first: a swap bids $0 unless its add is flagged add or must-add" },
     ],
     given: [
       { sym: v("g"), value: fmt(I.g, 2), say: "the move's gain" },

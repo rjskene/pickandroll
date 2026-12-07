@@ -1,9 +1,9 @@
-// The moves and trades track (#285): the overview (#282), then five steps, from the weekly odds
-// to the queue's choice and to bids, claims and trades. Every card is bullets: key ideas with
-// their sub-ideas, two levels, no paragraphs (the user's rule, #282). Sources are docs/ADD_DROP.md,
-// docs/AUTOPILOT.md, season/weekly.py, season/plans.py, season/picks.py, season/reserve.py,
-// api/season_queue.py and the keep rule in season/moves.py; the overview's times are the
-// routines' (the daily track's day line).
+// The moves and trades track (#285): the overview (#282), then six steps, from the weekly odds
+// to the queue's choice, fills first and to bids, claims and trades. Every card is bullets: key
+// ideas with their sub-ideas, two levels, no paragraphs (the user's rule, #282). Sources are
+// docs/ADD_DROP.md, docs/AUTOPILOT.md, season/weekly.py, season/plans.py, season/picks.py,
+// season/reserve.py, season/fills.py, api/season_queue.py and the keep rule in season/moves.py;
+// the overview's times are the routines' (the daily track's day line).
 import type { Track } from "../types";
 
 export const moves: Track = {
@@ -11,7 +11,7 @@ export const moves: Track = {
   title: "Moves & trades",
   short: "Moves",
   lede: "Which add and drop raises my expected categories, this week and over three, without costing the season.",
-  labels: ["Overview", "Weekly odds", "Horizons", "Keep rule", "The queue", "Bids & trades"],
+  labels: ["Overview", "Weekly odds", "Horizons", "Keep rule", "The queue", "Fills first", "Bids & trades"],
   steps: [
     {
       id: "overview",
@@ -252,19 +252,19 @@ export const moves: Track = {
           sub: ["the Moves card keeps the plan as searched; the queue and what executes are the trimmed plan"],
         },
         {
-          text: "The week's last add is a [reserve] until Friday",
+          text: "The last two adds: a [reserve] from swaps until Friday",
           sub: [
-            "only a move worth more than the typical gain, an add or must-add flag, or a pick uses it",
-            "[recut|no quick re-cut]: a player added within three days goes only for that much, or when out",
+            "[fill|fills] and flagged adds may use them; one in the private league",
+            "[recut|no quick re-cut]: a player added within three days goes only for over the typical gain, or when out",
           ],
         },
       ],
       source: ["docs/ADD_DROP.md · week plans", "docs/AUTOPILOT.md · the queue, picks", "season/plans.py · for_queue, trimmed", "season/picks.py, season/reserve.py"],
       example: {
-        title: "One public league's queue on a Tuesday",
+        title: "One public league's queue on a Friday",
         lead: [
           {
-            text: "All four of the week's adds left; the plan floor 0.10, the typical gain 0.15",
+            text: "Friday, so no add is held back: all four of the week's adds left; the plan floor 0.10, the typical gain 0.15",
             sub: ["score: this week plus 0.33 times weeks 2 to 4; the players and gains are made up"],
           },
         ],
@@ -274,9 +274,9 @@ export const moves: Track = {
           rows: [
             ["the user's pick: Player F for Player G", "+0.08", "+0.10", "0.11"],
             ["the three weeks' set: Player C for Player D", "+0.05", "+0.40", "0.18"],
-            ["plan step 1, Tuesday: Player A for Player B", "+0.24", "+0.12", "0.28"],
-            ["plan step 2, Thursday: Player E for Player A", "+0.07", "0.00", "0.07"],
-            ["plan step 3, Saturday: Player H for Player E", "+0.02", "0.00", "0.02"],
+            ["plan step 1, Friday: Player A for Player B", "+0.24", "+0.12", "0.28"],
+            ["plan step 2, Saturday: Player E for Player A", "+0.07", "0.00", "0.07"],
+            ["plan step 3, Sunday: Player H for Player E", "+0.02", "0.00", "0.02"],
             ["the week plan, trimmed to steps 1 and 2", "+0.31", "+0.12", "0.35"],
           ],
         },
@@ -284,7 +284,63 @@ export const moves: Track = {
           { text: "The pick goes first; the keep rule judges it, the guard and the floor leave it to the user" },
           { text: "Step 3 is trimmed: leaving it out costs 0.02, under half the 0.10 floor" },
           { text: "The plan leads: 0.35 beats the set's 0.18 by 0.17, more than the floor" },
-          { text: "Step 2 waits for step 1 to land; the fourth add stays in reserve until Friday" },
+          { text: "Step 2 waits for step 1 to land; with the held adds free on Friday, three of the four go" },
+        ],
+      },
+    },
+    {
+      id: "fills",
+      title: "Fill open spots first; swaps wait and bid low",
+      kicker: "fills first",
+      figure: "fills-first",
+      bullets: [
+        {
+          text: "In the public leagues a [fill] comes first: an add with no drop, into an open spot or one an IL move frees",
+          sub: ["the ruling: in weeks 1 to 6 the fills realized most gains, the swaps about none"],
+        },
+        {
+          text: "A fill needs only a gain above zero: no noise floor, and no place under the day's cap",
+          sub: ["in the three weeks' set, queued ahead of the swaps; never trimmed out of a week plan"],
+        },
+        {
+          text: "Until Friday a [swap] leaves the week's last two adds",
+          sub: [
+            "fills may use them, as may a swap flagged add or must-add",
+            "the user's picks count first; from Friday all the adds are free",
+          ],
+        },
+        {
+          text: "A swap bids $0 unless its add is flagged add or must-add; a fill's bid is sized as before",
+          sub: ["a pick's bid is never cut to $0: the pick is the user's call"],
+        },
+        {
+          text: "A two-week matchup counts its adds over both weeks and keeps the last two until its second Friday",
+          sub: ["in week one, swaps stop once half the matchup's adds are used"],
+        },
+        { text: "The pinned private league (31822) never takes fills first: its reserve stays one add, as before" },
+      ],
+      source: ["docs/ADD_DROP.md · fills first", "docs/AUTOPILOT.md · the queue", "season/fills.py, season/reserve.py, season/autopilot.py"],
+      example: {
+        title: "A public league's Tuesday: a fill and two swaps",
+        lead: [
+          {
+            text: "Four adds left this week and one open spot; the plan floor 0.10, the typical gain 0.15",
+            sub: ["gains on the three weeks, the queue's horizon; the players and gains are made up"],
+          },
+        ],
+        table: {
+          head: ["Move", "kind", "three weeks", "the queue"],
+          num: [2],
+          rows: [
+            ["add Player H to the open spot", "fill", "+0.32", "first; its bid sized as before: $2"],
+            ["add Player A, drop Player B", "swap", "+0.28", "next; bid $0, its add unflagged"],
+            ["add Player C, drop Player D", "swap", "+0.18", "left out: two adds left, kept from swaps"],
+          ],
+        },
+        read: [
+          { text: "Player H takes no place under the day's cap; at +0.04, under the floor, they would still go" },
+          { text: "Player A's swap would bid $2 as sized; flagged add or must-add, it would keep its sized bid" },
+          { text: "From Friday the last two adds are free: Player C for Player D may go then" },
         ],
       },
     },
@@ -301,6 +357,7 @@ export const moves: Track = {
             "a cleared free agent is added at once for $0; a claim lands at Yahoo's overnight run",
             "the bid: the gain in typical gains; one or less with no flag is a routine stream at $0",
             "a flag doubles or triples it, unless the flag already lifted the move's line; [queue|queued] with its reason",
+            "a [swap] bids $0 unless flagged add or must-add: [fill|fills] first",
           ],
         },
         {
@@ -323,7 +380,7 @@ export const moves: Track = {
         title: "A claim in a public league, and one in the private league",
         lead: [
           {
-            text: "Public: a move worth 0.42 when the typical gain is 0.15, with a breakout flag",
+            text: "Public: a swap worth 0.42 when the typical gain is 0.15, its add flagged add (a breakout)",
             sub: ["$40 of budget left; the pinned private league (31822): 4th in waiver priority"],
           },
         ],
@@ -339,6 +396,7 @@ export const moves: Track = {
         },
         read: [
           { text: "Had the flag lifted the move's line, the bid would stay $3: the gain already counts it" },
+          { text: "With no add or must-add flag the swap would bid $0; a fill of the same worth would bid $3" },
           { text: "A struck bid stands as a $0 claim; a cleared free agent is added at once for $0" },
           { text: "A trade is scored the same way, both horizons and the season beside; nothing sends it" },
         ],
