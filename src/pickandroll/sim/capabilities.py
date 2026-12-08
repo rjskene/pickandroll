@@ -91,7 +91,7 @@ MEASURES_PR = 512
 #: The rivals' held slots' pull request (#172, PR rivals), set when it is opened.
 RIVALS_PR = 513
 #: The records' pull request (#172, PR records), set when it is opened.
-RECORDS_PR = 0
+RECORDS_PR = 525
 #: The log, oldest first (by the day it landed, then by pull request).
 LOG: tuple[Mark, ...] = (
     Mark(
