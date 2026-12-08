@@ -1678,7 +1678,9 @@ def pair_digest(setup) -> tuple[str, int]:
     F2's first question): the digests pinned before them still compare every figure they
     covered, and the new keys have their own tests (``test_sim_bid_seat.py``). The finish
     measures PR measures adds to a pair's result (``finish``) are set aside the same way: they
-    read the season and move nothing in it, and have their own tests (``test_sim_finish*.py``)."""
+    read the season and move nothing in it, and have their own tests (``test_sim_finish*.py``);
+    so are the adds by week PR records adds (``adds_by_week``), which are the counts' adds by
+    week and have their own tests (``test_sim_records.py``)."""
     knobs = {**KNOBS, "daily_cap": 3, "plan_floor_cats": -1.0, "plan_floor_points": -1.0}
     three = rn.Arm("A", "exact", knobs, {"kind": "market"}, policy.QUEUE_SET, True, True)
     weighted = rn.Arm("B", "exact", knobs, {"kind": "market"}, policy.WEIGHTED, False, False)
@@ -1686,6 +1688,7 @@ def pair_digest(setup) -> tuple[str, int]:
     days: list[rn.DayRecord] = []
     out = rounded(rn.paired(setup, w, three, weighted, 1, on_day=days.append))
     out.pop("finish")
+    out.pop("adds_by_week")
     out["counts"] = {
         side: {m: x for m, x in row.items() if m not in ct.PACING}
         for side, row in out["counts"].items()

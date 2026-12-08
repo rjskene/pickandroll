@@ -37,6 +37,7 @@ it spent in each situation: such a run's only.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -183,6 +184,23 @@ APART_BY_CONSTRUCTION: tuple[str, ...] = (
 )
 
 
+@dataclass(frozen=True)
+class Weekly:
+    """One variant's adds by week (PR records, :meth:`Tally.by_week`): the weeks the season
+    played, in order, each one's simulated days, and each team's adds charged to each."""
+
+    weeks: tuple[int, ...] = ()
+    days: tuple[int, ...] = ()
+    adds: Mapping[int, tuple[int, ...]] = field(default_factory=dict)
+
+    def mean_of(self, teams: Sequence[int]) -> list[float] | None:
+        """The mean over ``teams`` of their adds in each week; None with no such team."""
+        got = [self.adds[t] for t in teams if t in self.adds]
+        if not got:
+            return None
+        return [sum(col) / len(got) for col in zip(*got, strict=True)]
+
+
 class Tally:
     """One variant's counts as its season is played. ``stash``: the run names a stash threshold,
     and the returning players each seat drops are counted (:data:`STASH`). ``counted``, by team,
@@ -224,6 +242,8 @@ class Tally:
                 if n:
                     self.adds[t][first.number] = n
         self.weeks: set[int] = set()
+        #: The simulated days of each week (PR records): a reader tells a whole week from these.
+        self.week_days: dict[int, int] = {}
         self.stints = dict.fromkeys(self.teams, 0)
         self.held_days = dict.fromkeys(self.teams, 0)
         self.games = dict.fromkeys(self.teams, 0)
@@ -321,6 +341,7 @@ class Tally:
                     if where is not None:
                         row[f"days_{where}"] += 1
         self.weeks.add(week)
+        self.week_days[week] = self.week_days.get(week, 0) + 1
         for t in self.teams:
             now = {k for k, slot in state.rosters.get(t, ()) if slot in HELD}
             self.stints[t] += len(now - self._held[t])
@@ -342,6 +363,18 @@ class Tally:
         """The day's starters who played (a line once the day is scored)."""
         for t, lineup in starters.items():
             self.games[t] = self.games.get(t, 0) + sum(1 for k in lineup if line(k, day))
+
+    def by_week(self) -> Weekly:
+        """The adds charged to each week the season played (PR records): the weeks in order,
+        each one's simulated days, and each team's adds by week, 0 for a week with none. Over
+        the same weeks ``adds_per_week`` is their mean, and their sum is what was charged (the
+        adds landed, with the adds made before day one in its week)."""
+        weeks = tuple(sorted(self.weeks))
+        return Weekly(
+            weeks,
+            tuple(self.week_days.get(w, 0) for w in weeks),
+            {t: tuple(self.adds[t].get(w, 0) for w in weeks) for t in self.teams},
+        )
 
     def rows(self, state: SimState) -> dict[int, dict[str, float | None]]:
         """Each seat's counts over the season, ``state`` the last day's."""
@@ -442,6 +475,7 @@ __all__ = [
     "SITUATIONS_COUNTED",
     "STASH",
     "Tally",
+    "Weekly",
     "metrics_in",
     "pooled",
     "row_of",

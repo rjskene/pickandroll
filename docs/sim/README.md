@@ -104,8 +104,29 @@ fit. The book holds:
   a week with no rival win counted 0 (a working default): the median and the quartiles over the
   league-weeks. It is a lower bound: each read of a league keeps a limited number of
   transactions, so a busy week's wins can be missed;
+- `adds_by_week` (PR records): the same whole weeks one by one (`bids.weeks_of`), each by its
+  Monday and its place among the table's whole weeks (`week`, from one), with how many leagues'
+  spans hold it:
+  - `rivals`: the rivals' wins per rival team in that week, the median, the quartiles and the
+    mean over those leagues, counted as `adds` counts them;
+  - `ours`: the table's own team's wins that week (its `won` rows), the same figures over the
+    leagues whose rows mark its claims (a league with no `won` and no `lost` row does not tell
+    its team apart, so it is left out of `ours`);
+  - its own `note` says what it is; the book's `notes` do not move;
 - `ours`: the user's claims won and lost in the table;
 - `notes`: what the book does not model, the list below.
+
+What `adds_by_week` is not:
+- **More weeks.** It holds the weeks `adds` holds, one by one: three whole weeks at the start of
+  one season in the table on the box. It says nothing of later weeks (item 7 below).
+- **An upper figure.** Each week's `rivals` is a lower bound, as `adds` is.
+- **A rival's figure in `ours`.** `ours` is one manager, the user, not a rival: the nearest the
+  table comes to a seat's own adds.
+- **In the book on file.** A book written with it would have a new hash: a pair played on the
+  book on file would then trace as drifted (its book's hash not the one on file), and a tune
+  would name a screen played on it as played under another (`cli.screen_differs`). So the book
+  on file stays the book every record names, and the weeks are read from `fit-bids --dry-run`,
+  which prints them and writes nothing (the lead's decision, a working default).
 
 What the book does not model, each plainly (its `notes` say the first six; the last two are of
 a run on the book, not of the table):
@@ -2023,6 +2044,36 @@ What does not move:
 - The finish measures add keys and move no outcome, so `replay_version` did not move, as with
   `by_path` (the capability log dates them: mark `pr-512`, kind `measure`).
 - A record written before them has none, and every reader takes a record with or without them.
+
+**Adds by week, and the finish by path** (PR records). Two keys more in a pair's record, so the
+rivals' rate can be read against the price book from the record itself, and a pooled SE of a
+finish measure over seeds is exact:
+- **`counts.adds_by_week`**, by season and forecaster (`cli.adds_by_week_of`):
+  - `weeks`, the league's own weeks the season played, Monday to Sunday, and `days`, the
+    simulated days of each. A replay plays from the Monday on or before its opener
+    (`state.weeks_from`), so each of its weeks has seven days and its first holds the opener
+    and the days before it. The book's whole weeks begin at the first Monday on or after a
+    league's first claim, and on the table on the box every league's first claim falls in the
+    opener's week: so the book's weeks are read against a record's second to fourth weeks,
+    not its first three;
+  - `start`, the season's first simulated day;
+  - for each arm (`a`, `b`), `seat`, its seat's adds in each week, and `rivals`, the mean of its
+    rival teams' (None with no rival), each the mean over the paths that stand.
+  - The adds are the ones the weekly cap and `adds_per_week` count (`counts.Tally.by_week`): an
+    add landed on a morning counts in the week of the day before, in a same-day league in its
+    own day's. So over a season's weeks their mean is the counts' `adds_per_week` and their sum
+    its `landed` (with any adds made before day one in their week). The book counts a win on
+    its claim's date, so a Monday morning's landing is the book's new week and the record's
+    ending one.
+  - It is not a list a path: the record grows by six lists a season and forecaster.
+- **`by_path`'s `finish`**: on each path that stands, each arm's `all_play` and
+  `playoff_margin`, beside its five outcomes (which do not move, so a trace's check does not).
+- No figure moves, so `replay_version` did not move (as with `by_path` and the finish
+  measures; the capability log dates them: a mark of kind `measure`). A record written before
+  has neither, and every reader takes a record with or without them.
+- A screen's and a tune's pair files are pair records, so they keep both keys too. The screen's
+  and the tune's own records take only a cell's difference, so they gain nothing, and a room's
+  record is as it was.
 
 **The league rules** (`shapes.LeagueRules`, PR D4c, PR Fa, PR Fb, the format PR). How the run's
 league scores, what it holds, how it waives and how its standings count: one set for every path of a run, never an axis of the grid. The grid is the user's ruling

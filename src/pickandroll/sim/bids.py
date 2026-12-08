@@ -14,6 +14,10 @@ are restated (``api/sim_bids.py`` wrote the table).
 - ``adds``: the rivals' wins per rival team (``teams - 1``) per league-week, Monday to Sunday by the
   claim's date, over the whole weeks inside a league's first and last claim dates in the table (a
   week with no rival win counts 0): the median and the quartiles over the league-weeks;
+- ``adds_by_week`` (PR records): the same whole weeks one by one, by Monday (:func:`weeks_of`):
+  the rivals' wins per rival team over the leagues whose span holds the week, and apart the
+  table's own team's wins (``ours`` rows marked ``won``), over the leagues whose rows mark its
+  claims;
 - ``ours``: the user's claims won and lost in the table.
 
 A ``lost`` row repeats a rival's win already in the table (beside the user's losing bid) and a
@@ -94,14 +98,17 @@ def _spread(xs: Sequence[float]) -> dict[str, float | int | None]:
     return {"weeks": len(xs), "q1": q1, "median": mid, "q3": q3}
 
 
-def week_adds(rows: Sequence[Mapping[str, str]]) -> list[float]:
-    """The rivals' wins per rival team in each whole league-week of ``rows``: by league, the
-    Monday-to-Sunday weeks whose Monday is on or after the league's first claim date and whose
-    Sunday is on or before its last, each week's rival wins over the league's ``teams - 1``."""
+def _league_weeks(rows: Sequence[Mapping[str, str]]) -> list[tuple[date, float, int | None]]:
+    """Each whole league-week of ``rows``, by league (in order) and then by Monday: the week's
+    Monday, the rivals' wins in it per rival team, and the table's own team's
+    wins in it (``won`` rows), None in a league whose rows mark none of its own claims (no
+    ``won`` and no ``lost`` row: the table does not tell its team apart there). The weeks are
+    the Monday-to-Sunday weeks whose Monday is on or after the league's first claim date and
+    whose Sunday is on or before its last."""
     by_league: dict[str, list[Mapping[str, str]]] = {}
     for r in rows:
         by_league.setdefault(r["league"], []).append(r)
-    out: list[float] = []
+    out: list[tuple[date, float, int | None]] = []
     for league in sorted(by_league):
         mine = by_league[league]
         teams = {r["teams"] for r in mine}
@@ -114,10 +121,59 @@ def week_adds(rows: Sequence[Mapping[str, str]]) -> list[float]:
         first, last = min(days), max(days)
         monday = first + timedelta((7 - first.weekday()) % 7)
         wins = Counter(_day(r["at"]) for r in mine if r["ours"] == RIVAL)
+        marked = any(r["ours"] in (WON, LOST) for r in mine)
+        own = Counter(_day(r["at"]) for r in mine if r["ours"] == WON)
         while monday + timedelta(6) <= last:
-            got = sum(wins[monday + timedelta(i)] for i in range(7))
-            out.append(got / (n - 1))
+            week = [monday + timedelta(d) for d in range(7)]
+            got = sum(wins[d] for d in week)
+            out.append((monday, got / (n - 1), sum(own[d] for d in week) if marked else None))
             monday += timedelta(7)
+    return out
+
+
+def week_adds(rows: Sequence[Mapping[str, str]]) -> list[float]:
+    """The rivals' wins per rival team in each whole league-week of ``rows``: by league, the
+    Monday-to-Sunday weeks whose Monday is on or after the league's first claim date and whose
+    Sunday is on or before its last, each week's rival wins over the league's ``teams - 1``."""
+    return [rivals for _, rivals, _ in _league_weeks(rows)]
+
+
+def _figures(xs: Sequence[float]) -> dict[str, float | int | None]:
+    """:func:`_spread` with the mean beside it (None with none)."""
+    return {**_spread(xs), "mean": sum(xs) / len(xs) if xs else None}
+
+
+#: What the book's ``adds_by_week`` is, in its own words (the book's ``notes`` do not move).
+BY_WEEK_NOTE = (
+    "the whole weeks of adds one by one, each by its Monday and its place among the table's "
+    "whole weeks (week 1 the first): rivals, the rivals' wins per rival team per league-week, "
+    "over the leagues whose span holds the week, as adds counts them (a lower bound); ours, the "
+    "table's own team's wins per league-week, one manager and not a rival, over the leagues "
+    "whose rows mark its claims; a book holds only the weeks its table covers"
+)
+
+
+def weeks_of(rows: Sequence[Mapping[str, str]]) -> list[dict[str, Any]]:
+    """The book's adds by whole week of the table's span (``adds_by_week``): for each Monday any
+    league's span holds, its place among them (``week``, from one), how many leagues' spans
+    hold it, the rivals' wins per rival team (median, quartiles and mean over those leagues) and
+    the table's own team's wins (``ours``, the same figures over the leagues whose rows mark its
+    claims)."""
+    by_monday: dict[date, list[tuple[float, int | None]]] = {}
+    for monday, rivals, own in _league_weeks(rows):
+        by_monday.setdefault(monday, []).append((rivals, own))
+    out: list[dict[str, Any]] = []
+    for i, monday in enumerate(sorted(by_monday), start=1):
+        got = by_monday[monday]
+        out.append(
+            {
+                "week": i,
+                "monday": monday.isoformat(),
+                "leagues": len(got),
+                "rivals": _figures([r for r, _ in got]),
+                "ours": _figures([float(o) for _, o in got if o is not None]),
+            }
+        )
     return out
 
 
@@ -155,6 +211,7 @@ def book_of(rows: Iterable[Mapping[str, str]], table_sha256: str) -> dict[str, A
             "unit": "the rivals' wins per rival team per league-week",
             **_spread(week_adds(rows)),
         },
+        "adds_by_week": {"note": BY_WEEK_NOTE, "weeks": weeks_of(rows)},
         "ours": {"won": ours[WON], "lost": ours[LOST]},
         "notes": list(NOTES),
     }
@@ -223,6 +280,7 @@ def book_bid(
 
 
 __all__ = [
+    "BY_WEEK_NOTE",
     "LOST",
     "NOTES",
     "READ",
@@ -237,4 +295,5 @@ __all__ = [
     "quantile",
     "rank_of",
     "week_adds",
+    "weeks_of",
 ]
