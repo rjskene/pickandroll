@@ -78,6 +78,38 @@ def test_the_book_keeps_its_adds_week_by_week_by_hand():
     assert "Anyone" not in json.dumps(book) and "AAA" not in json.dumps(book)
 
 
+def league_four() -> list[dict[str, str]]:
+    """A fourth league for the made-up table: three teams from Monday 2026-11-02 to Sunday
+    2026-11-08, two rival wins, and its own team's one claim lost (its ``lost`` row repeating the
+    first rival win): its rows mark its claims, and none is won."""
+    first = table_rows()[-1]
+    return [
+        {**first, "league": "4", "teams": "3", "at": "2026-11-02T09:00:00", "amount": "1", "ours": "", "our_bid": ""},
+        {**first, "league": "4", "teams": "3", "at": "2026-11-02T09:00:00", "amount": "1", "ours": "lost", "our_bid": "0"},
+        {**first, "league": "4", "teams": "3", "at": "2026-11-08T09:00:00", "amount": "1", "ours": "", "our_bid": ""},
+    ]  # fmt: skip
+
+
+def test_a_league_whose_rows_mark_only_lost_claims_reads_ours_zero_by_hand():
+    """League 4 marks its own team's claims, but only a lost one: its whole week reads ``ours``
+    0 and counts among ``ours``' leagues (a ``lost`` row tells the team apart as a ``won`` row
+    does), where league 3, marking none, is left out. Its ``lost`` row repeats a rival's win, so
+    its rivals' share is two wins over two rivals, not three."""
+    (alone,) = bids.book_of(league_four(), "abc")["adds_by_week"]["weeks"]
+    assert (alone["monday"], alone["leagues"]) == ("2026-11-02", 1)
+    assert alone["rivals"] == {"weeks": 1, "q1": 1.0, "median": 1.0, "q3": 1.0, "mean": 1.0}
+    assert alone["ours"] == {"weeks": 1, "q1": 0.0, "median": 0.0, "q3": 0.0, "mean": 0.0}
+    rows = [*table_rows(), *league_three(), *league_four()]
+    two = bids.book_of(rows, "abc")["adds_by_week"]["weeks"][1]
+    assert (two["monday"], two["leagues"]) == ("2026-11-02", 4)
+    # the rivals: league 1's none, two over two in leagues 2, 3 and 4
+    assert two["rivals"]["weeks"] == 4 and two["rivals"]["mean"] == pytest.approx(3 / 4)
+    # ours: league 1's win, league 2's win and league 4's none (0, 1, 1); league 3 is left out
+    assert two["ours"] == {
+        "weeks": 3, "q1": 0.5, "median": 1.0, "q3": 1.0, "mean": pytest.approx(2 / 3)
+    }  # fmt: skip
+
+
 def test_a_table_whose_rows_mark_no_claim_of_its_own_has_no_ours_by_week():
     rows = [r for r in [*table_rows(), *league_three()] if r["ours"] != "won"]
     rows = [r for r in rows if r["ours"] != "lost"]
