@@ -114,9 +114,10 @@ def test_the_adds_by_week_by_hand_on_the_scripted_run():
     assert got == {"weeks": [1, 2], "days": [7, 7], "seat": [2.0, 0.0], "rivals": [0.0, 1.0]}
 
 
-def test_a_season_that_opens_after_a_monday_plays_a_short_first_week():
-    """The scripted run's league opened on the Wednesday: its first week has five simulated
-    days, and the adds still sum to ``landed`` and average to ``adds_per_week``."""
+def test_a_setup_whose_first_day_is_not_a_monday_counts_a_short_first_week():
+    """A replay's first day is a Monday (``state.weeks_from``), but the tally counts the days it
+    is given: the scripted run started on the Wednesday has five simulated days in its first
+    week, and the adds still sum to ``landed`` and average to ``adds_per_week``."""
     setup, lines, plans, _, _ = scripted()
     setup = replace(setup, start=setup.start + timedelta(2))
     assert setup.start.weekday() == 2
@@ -221,8 +222,10 @@ def test_each_arm_s_adds_by_week_sum_and_average_to_the_counts_it_keeps(records)
         got = block["by_season"]["2024"]["prior"]
         counts = p["counts"]["by_season"]["2024"]["prior"]
         assert got["weeks"] == [1, 2, 3] and len(got["days"]) == 3, name
-        assert got["days"][1:] == [7, 7] and 1 <= got["days"][0] <= 7
-        assert got["days"][0] == 7 - date.fromisoformat(got["start"]).weekday(), name
+        # a replay plays from the Monday on or before its opener (``state.weeks_from``): every
+        # week has seven simulated days, the first holding the opener and the days before it
+        assert date.fromisoformat(got["start"]).weekday() == 0, name
+        assert got["days"] == [7, 7, 7], name
         for side in ("a", "b"):
             seat = got[side]["seat"]
             assert len(seat) == 3 and len(got[side]["rivals"]) == 3

@@ -2050,8 +2050,12 @@ rivals' rate can be read against the price book from the record itself, and a po
 finish measure over seeds is exact:
 - **`counts.adds_by_week`**, by season and forecaster (`cli.adds_by_week_of`):
   - `weeks`, the league's own weeks the season played, Monday to Sunday, and `days`, the
-    simulated days of each; the first week is short when the season opens after a Monday, so
-    the book's whole weeks are read against the weeks of seven days;
+    simulated days of each. A replay plays from the Monday on or before its opener
+    (`state.weeks_from`), so each of its weeks has seven days and its first holds the opener
+    and the days before it. The book's whole weeks begin at the first Monday on or after a
+    league's first claim, and on the table on the box every league's first claim falls in the
+    opener's week: so the book's weeks are read against a record's second to fourth weeks,
+    not its first three;
   - `start`, the season's first simulated day;
   - for each arm (`a`, `b`), `seat`, its seat's adds in each week, and `rivals`, the mean of its
     rival teams' (None with no rival), each the mean over the paths that stand.

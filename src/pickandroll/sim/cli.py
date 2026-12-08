@@ -3748,12 +3748,13 @@ ADDS_BY_WEEK_NOTE = (
     "by season and forecaster, the adds charged to each week the season played, as the weekly "
     "cap and adds_per_week count them (an add landed on a morning counts in the week of the day "
     "before, in a same-day league in its own day's): for each arm, its seat's and the mean of "
-    "its rivals' a team, "
-    "each the mean over the paths that stand; weeks are the league's own, Monday to Sunday, "
-    "with days the simulated days of each (the first week is short when the season opens after "
-    "a Monday), so the price book's whole weeks are read against the weeks of seven days; the "
-    "seat is one team and a rival's figure is a mean of the rival teams; a record written before "
-    "it has none"
+    "its rivals' a team, each the mean over the paths that stand; weeks are the league's own, "
+    "Monday to Sunday, with days the simulated days of each; a replay plays from the Monday on "
+    "or before its opener, so its first week holds the opener and the days before it, while the "
+    "price book's whole weeks begin at the first Monday on or after a league's first claim: "
+    "match the two by where each week stands from the opener, not by its number; the seat is "
+    "one team and a rival's figure is a mean of the rival teams; a record written before it "
+    "has none"
 )
 
 
