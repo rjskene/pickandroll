@@ -929,6 +929,7 @@ FULL_SPEC = {
     "guard": "off",
     "stake": 0,
     "guard_pool": 5,
+    "plan_ahead": True,
     "fit_sha": "abc",
 }
 
@@ -942,6 +943,7 @@ def test_the_spec_keys_are_the_ones_the_simulator_reads():
     assert spec.read == set(rn.SPEC_KEYS) == set(FULL_SPEC)
     assert a.fields == policy.Fields(20, 0.02, 3, (0, 3), 5)
     assert (a.guard, a.stake, a.named) == ("off", 0.0, policy.SEASON_FIELDS)
+    assert a.plan_ahead is True
     opponents = _Reading(a.opponents)
     op.of(opponents, a.knobs, 0.1, a.fields)
     assert opponents.read == set(op.SPEC_KEYS)
