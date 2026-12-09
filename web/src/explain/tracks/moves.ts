@@ -367,15 +367,16 @@ export const moves: Track = {
             "an add before a player's game plays that night",
             "no bid: the odds that no team ahead in priority claims them, at an assumed rate, shown as assumed",
             "one win a week, valued on matchup odds; suggestions by hand, each passing the queue's checks",
+            "adds spent: the list is for the next matchup's first day",
           ],
         },
         {
           text: "A proposed trade is scored on both horizons with the season beside",
           sub: ["the least costly drop and the best fill named; the margin that makes it neutral reported"],
         },
-        { text: "The bid sizing is a knob at 1.0; the hill-climb does not step it" },
+        { text: "Bid sizing is a knob at 1.0; the hill-climb never steps it" },
       ],
-      source: ["docs/ADD_DROP.md · the two kinds of league, trades", "docs/AUTOPILOT.md · the bid rule", "season/autopilot.py · bid_of", "api/season_queue.py"],
+      source: ["docs/ADD_DROP.md · the two kinds of league, trades", "docs/AUTOPILOT.md · the bid rule, planning ahead", "season/autopilot.py · bid_of", "api/season_queue.py"],
       example: {
         title: "A claim in a public league, and one in the private league",
         lead: [
