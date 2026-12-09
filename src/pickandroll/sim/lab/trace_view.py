@@ -313,6 +313,9 @@ def day_line(d: Mapping[str, Any], name: _Names) -> list[str]:
         )
     if d.get("plan_leads"):
         out.append("the week plan led")
+    if d.get("ahead"):
+        # PR plan-ahead: the week's adds were spent and the seat planned from the next week.
+        out.append(f"the week's adds spent: planned for {d['ahead']}, held to that day")
     if d.get("past_guard"):
         out.append("a set the season guard would refuse (the guard is off)")
     if d.get("union_refused"):

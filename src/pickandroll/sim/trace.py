@@ -341,6 +341,9 @@ class Recorder:
             "held": [] if d is None else [list(h) for h in d.held],
             "plan": plan,
             "plan_leads": bool(d and d.plan_leads),
+            # PR plan-ahead: the day the seat planned from and held its moves to, only on such
+            # a day, so a trace of an arm without the flag is as before.
+            **({"ahead": d.reset.isoformat()} if d and d.ahead and d.reset else {}),
             "past_guard": bool(d and d.past_guard),
             "union_refused": None if d is None or d.union is None else d.union.refused,
             "queued": [_move(m) for m in queued],

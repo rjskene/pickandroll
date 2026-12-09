@@ -1170,6 +1170,99 @@ What the rule does not mirror, each plainly:
 6. **The budget.** Live builds the week plans on the guarded streaming plan when its solve
    budget has run out; the simulator has no budget and always solves the unguarded one.
 
+## Planning ahead when the adds are spent (`sim/policy.py`, PR plan-ahead)
+
+**What live does** (#526, the user's ruling of 2026-12-09; `api/season_moves.py`, read as the
+reference and never imported). In the private league only, when the matchup still has days but
+its adds are spent, the moves are planned from the next matchup's first day
+(`season_moves.plan_ahead_of`, `build(plan_ahead=True)` from `Seasons._built`): each candidate's
+effective day is the later of its own and that day; this matchup's limit stays at zero and the
+next one's adds count in full; there is no streaming plan and no week plan, so the checks take
+the three weeks' set. The page, the landing row and the push label the list "for <date>, when the
+adds reset". With one add left, and in a public league, nothing changes. Live never plans ahead
+in a public league; the simulator lets a public run name it too, as every rule crosses.
+
+**The arm's key.** An arm's spec may name `plan_ahead` (true or false, false by default): the
+seat's own, as live's rule is the user's team's, so a mirror rival never plans ahead. The exact
+and the surrogate tiers read it; it is refused by name on the ranking tier, which decides nothing
+on a day its week's adds are spent (it stops on this week's zero), and on a static seat. An arm
+that names it false is the arm that names nothing: the same seat and the same record. Two arms
+apart in it are not one seat (`run.same_seat`), and the key is part of the seat
+(`opponents.Seat.plan_ahead`), so of the runner's decision key. The payload's `fields` carry
+`plan_ahead: true` for an arm that plans ahead and nothing for one that does not. A private-ruleset
+run that mirrors live names it in its arms (the lead's decision, a working default, not a ruling:
+an arm's key rather than a run's flag, so that one pair can compare the flag on and off).
+
+**The day** (`policy.reset_of`, live's `plan_ahead_of`): this week's adds are read and none is
+left, and a next week is in the seat's spans. Live's day is the next matchup's first day, the day
+a move is made on. A move's day here is the day it lands, one after it is made unless a free
+agent's add plays the day it is made (PR today), and the add windows are shifted by the same
+lag. So the day is the next week's add window's first: its Monday in a same-day league, its
+Tuesday otherwise, a move made on its Monday. A day is simulated whole, so live's #209 (a
+Sunday read once its games began, a week with no days left) has no twin: a Sunday still has its
+games, and with its adds spent the seat plans from the next week as on any other day. With one
+add left, in the season's last week, with one week in the spans (`weeks_ahead` 1) or in a league
+with no limit, the problem is as before.
+
+**The problem** (`policy.problem_of`, `plan_ahead`): every candidate's effective day is the
+later of his own and that day (a player on waivers who clears after it keeps his clear date);
+the limits are as without the flag, this week's zero and the next week's in full. The problem's
+`reset` is the day whatever the flag (the counts read it on the arm without it), and `ahead` says
+the seat plans from it.
+
+**The tiers.** The exact tier draws no streaming plan (one solve where it drew two), and the
+queue's rule draws no week plan: its decision is the three weeks' set, one solve, with that
+set's union pool, as live's checks take it. The weighted set is searched on the same problem.
+The surrogate's pool still ranks its candidates by value times games this week, the days of the
+week left from the day a move would first play, which live has no twin of; its set is then
+dated from the reset like any other. The ranking tier is as before. A decision carries the
+problem's `reset` and `ahead` (`Decision.reset`, `ahead`).
+
+**The executor holds the whole decision to that day** (the lead's decision, a working default,
+not a ruling). Live's private league is never queued: its list is the user's to act on, labelled
+for the day the adds reset, and on that day live's route plans from the new adds and lists
+again. So on a day the seat plans ahead nothing is queued (`policy.held_ahead`): no free
+agent's add, no held-slot move and no claim, a claim that would clear in the next week included,
+which main places that day, charged to the next week. Each move of the set is left out as
+`for the reset day` (`policy.FOR_RESET`, which a trace shows). The seat decides again every
+day; on the reset day its week's adds are new, it plans as on any other day, and that day's
+decision is what lands. What the held day keeps: the fortnight's record of the recommended
+moves' gains, as on any day (live's typical gain reads the day's recommended set, planned ahead
+or not); the names of who leaves when a held player comes back, made with nothing queued
+(`policy.decide`, `named`), since nothing is; and, in a waiver league, the claims the queue
+would have placed, counted (`ahead_claims_held`).
+
+**Days lost by a held claim: none, but one case.** A claim main places on a spent day is charged
+to the next week, so its player clears in it. If he clears after the reset day and is still the
+seat's pick that day, the claim placed then is decided on the same morning as main's: no day is
+lost. In a same-day league a claim that would clear on the reset morning itself is the next
+week's, and main places it on the spent Sunday; held, he clears that morning with no claim of the
+seat's and is on the wire, so the seat's add of him that day is a free agent's and plays that
+day, as the won claim would have, unless a rival's claim took him that morning. Under the
+default rule such a claim is the ending week's and main refuses it too. Tests hold both
+(`tests/sim/test_sim_plan_ahead.py`).
+
+**The counts** (**The audit and the counts**): `ahead_spent_days`, `ahead_days`,
+`ahead_claims_placed` and `ahead_claims_held`, on the arms' seats in a run where an arm plans
+ahead. **The trace** keeps the day planned from as the decision's `ahead`, on such a day only,
+and the lab says "the week's adds spent: planned for <date>, held to that day".
+
+What still differs from live, each plainly:
+
+1. **The user may act on the planned list itself.** Live hands the user the list for the reset
+   day; the simulator's seat decides again on that day and lands that day's decision, which
+   live's route lists that day too. A user who acts on the earlier list instead is not played.
+2. **The user may place a claim early.** A claim in the list whose player clears in the next week
+   could be placed before the reset day; the simulator holds it (and counts it).
+3. **No time of day, and no value in preparing.** A day is simulated whole (no #209 state), and
+   the seat gains nothing from seeing the next week's list early: knowing the list ahead is
+   live's purpose, and the simulator has no manager who prepares.
+4. **The surrogate's pool** ranks on this week's games (above); live has no surrogate.
+
+**Versions.** `replay_version` 26: an arm that names no `plan_ahead` plays version 25's season,
+outcome for outcome. A screen's or a tune's base arm that names it carries it to every arm it
+plays (the arms are made from its spec), and their own versions do not step.
+
 ## The other seats (`sim/opponents.py`)
 
 The ladder from the design note. **Static** makes no move. **Market** moves on a day with the
@@ -1337,7 +1430,7 @@ Each command runs as `python -m pickandroll.sim <command>`:
   default. `--grid full` visits the grid of league shapes and `--league` names one, and
   `--scoring points` (with `--points`), `--held`, `--waivers` (with `--waiver-days` and
   `--waiver-rule`, and under `faab` `--budget`, `--rival-scale` and `--rival-bids`) and `--h2h` set
-  the run's league rules ("The league shapes"). The payload (`replay_version` 25) keys by season
+  the run's league rules ("The league shapes"). The payload (`replay_version` 26) keys by season
   what is one season's: the forecasters,
   the sources, the weights, the players, the shape, the results, the counts, the season scale and
   the unprojected count; `cells` says which were served and why the others were not, and `adp` what
@@ -1427,7 +1520,8 @@ executes (`executes`: `three`, the default, `weighted` or `queue`, **The queue's
 `three` or `weighted` it may name `with_plan` and `execute_plan`, the streaming plan beside the
 set, and with `queue` neither), may name its five fields (their defaults otherwise), its `guard`
 and its `stake` (the block and 0 otherwise), may name its `bid` block (PR F2; the live rule
-otherwise) and may name the fit it was written
+otherwise), may name `plan_ahead` (PR plan-ahead, **Planning ahead when the adds are spent**;
+false otherwise) and may name the fit it was written
 for (`fit_sha`; another fit on disk refuses the run). Every run writes
 `data/sim/runs/<stamp>-<kind>-<name>.json` with the code's commit, the fit's hash and file (whose
 `lag` the run reads), on the book the book's hash, file and table's hash (`book_sha`, `book_file`,
@@ -2857,7 +2951,18 @@ every arm's seat whatever its tier and on no rival's: the simulated days the sea
 situation (`counts.SITUATIONS`), `days_opening`, `days_middle`, `days_run_in` and
 `days_bracket` by the week's phase, and `days_safe`, `days_line` and `days_behind` by its
 standing that week. The standing's three sum to the regular weeks' days, and every day before a
-week is finished is a `days_line` day. A pair (`--arms`) adds the
+week is finished is a `days_line` day. In a run where an arm plans ahead (PR plan-ahead; a run
+whose arms name no `plan_ahead` has no such keys), after the union pool's, on each of the run's
+arms' seats on the exact or the surrogate tier, the arm without the flag too, and never a
+rival's: `ahead_spent_days`, the days the seat decided with its week's adds spent and a next
+week in its spans (the days the flag fires on, flag or not); `ahead_days`, the days it planned
+from the next week and held its decision (as many with the flag, none without it);
+`ahead_claims_placed`, the claims it placed on such days (none with the flag, which holds them);
+and `ahead_claims_held`, the claims the executor held on the days it planned ahead that it
+would have placed (none without the flag). Side by side in a pair of the flag on and off, the
+last two say how much of a difference is claims placed later. `ahead_days` parts by
+construction between two such arms and is declared so (`counts.APART_BY_CONSTRUCTION`). A pair
+(`--arms`) adds the
 rivals'
 seats as one row, both arms' seasons pooled. The landing counters are per seat on the state
 (`SimState.executed_by`, `gone_by`, `forced_by`, `held_refused_by`, their sums the whole-state
@@ -3196,7 +3301,9 @@ mechanism counts.
   whatever the arm then bids, so two arms apart in it alone placed the same claims at the same
   bids and played one season. Four more are the union pool's (PR pool: all but
   `union_taken_days`), which an arm with `guard_pool` on counts and an arm at 0 never does,
-  whatever either plays, so the `guard_pool` row can read "did nothing" as any other. Both
+  whatever either plays, so the `guard_pool` row can read "did nothing" as any other. So is
+  `ahead_days` (PR plan-ahead): an arm that plans ahead counts its days planned ahead and one
+  without the flag never does; a claim it held shows in the claim counts. Both
   rows are recorded whole. Both
   arms play one world, so equal counts with an outcome that differs is a lever that changed
   which moves were made, not how many; it did something, and the row keeps both facts

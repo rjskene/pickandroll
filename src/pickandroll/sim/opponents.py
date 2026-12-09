@@ -381,7 +381,11 @@ class Seat:
     the block and no stake unless the arm says otherwise: an arm that names the defaults is the
     seat of one that names nothing. Only an arm's own seat carries them: a mirror rival runs
     the surrogate on the arm's knobs under the block, with no stake. The bid policy reads the
-    season figure with no stake (``policy.with_bid``)."""
+    season figure with no stake (``policy.with_bid``).
+
+    ``plan_ahead`` (PR plan-ahead) is the arm's too, the seat's own as live's private league's
+    (#526): its problem plans from the next matchup when this week's adds are spent
+    (``policy.problem_of``); a mirror rival never does. Part of the seat, so of the cache's key."""
 
     name: str
     tier: str
@@ -394,6 +398,7 @@ class Seat:
     stake: float = 0.0
     kind: str = "seat"
     bid: bp.BidPolicy | None = None
+    plan_ahead: bool = False
 
     @property
     def reads_week(self) -> bool:
@@ -424,6 +429,7 @@ class Seat:
             returns,
             self.fields.weeks_ahead,
             blended,
+            self.plan_ahead,
         )
         if built is None:
             return policy.NONE

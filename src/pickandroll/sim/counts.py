@@ -32,6 +32,10 @@ head and the days it brought any, the days the seat queued or claimed one of the
 days the guard refused the best single move of an add of the head: such a run's only.
 In a run where an arm names an override (PR dynamic knobs) also, on every arm's seat, the days
 it spent in each situation: such a run's only.
+In a run where an arm plans ahead (PR plan-ahead) also, on the run's arms' seats on the exact or
+the surrogate tier, the days the week's adds were spent with a next week to plan from, the days
+the seat planned from it, and on those days the claims placed and the claims held: such a run's
+only.
 """
 
 from __future__ import annotations
@@ -127,6 +131,17 @@ STASH = ("returning_dropped",)
 #: 0 for an arm at 0, by construction; never a rival's. A run that leaves the field off has
 #: none, so its counts are as before. Under the queue's rule a day's figures are its two sets'
 #: together (``policy.queue_rule``).
+#:
+#: The plan ahead's counts (PR plan-ahead), by the arm key whose naming brings them: in a run
+#: where an arm plans ahead, on each of the run's arms' seats on the exact or the surrogate tier
+#: whatever its own key, the days the seat decided with its week's adds spent and a next week in
+#: its spans (``ahead_spent_days``: the days the flag fires on, ``policy.reset_of``), the days
+#: it planned from the next week (``ahead_days``: as many with the flag on, none with it off),
+#: and on such days the claims the seat placed (``ahead_claims_placed``: none with the flag on,
+#: which holds them) and the claims the executor held that it would have placed
+#: (``ahead_claims_held``: none with the flag off; ``policy.held_ahead``). So a pair of the flag
+#: on and off says how often it fired and how much of a difference is claims placed later.
+#: Never a rival's; a run where no arm plans ahead has none, so its counts are as before.
 SEASON: dict[str, tuple[str, ...]] = {
     "guard": ("sets_past_guard",),
     "stake": ("stake_mean", "stake_weeks_above_half"),
@@ -136,6 +151,12 @@ SEASON: dict[str, tuple[str, ...]] = {
         "union_admitted_days",
         "union_taken_days",
         "union_head_refused_days",
+    ),
+    "plan_ahead": (
+        "ahead_spent_days",
+        "ahead_days",
+        "ahead_claims_placed",
+        "ahead_claims_held",
     ),
 }
 
@@ -181,6 +202,10 @@ APART_BY_CONSTRUCTION: tuple[str, ...] = (
     "union_admitted",
     "union_admitted_days",
     "union_head_refused_days",
+    # PR plan-ahead: an arm that plans ahead counts its days planned ahead and one without the
+    # flag never does, whatever either plays; a held claim is not one of them (it shows in the
+    # claims placed).
+    "ahead_days",
 )
 
 
@@ -265,6 +290,13 @@ class Tally:
             for t, names in self.counted.items()
             if "guard_pool" in names
         }
+        #: A counted seat's days with its week's adds spent, planned ahead or not (PR
+        #: plan-ahead); its claims held come from ``SimState.claim_counts``.
+        self.ahead: dict[int, dict[str, int]] = {
+            t: dict.fromkeys(SEASON["plan_ahead"][:3], 0)
+            for t, names in self.counted.items()
+            if "plan_ahead" in names
+        }
 
     def charge(self, week: int, before: Mapping[int, int], after: Mapping[int, int]) -> None:
         """The adds that landed this morning (``executed_by`` before and after the landing),
@@ -318,6 +350,21 @@ class Tally:
         row["union_admitted_days"] += union.admitted > 0
         row["union_taken_days"] += any(c in queued for c in union.took)
         row["union_head_refused_days"] += union.refused > 0
+
+    def planned(self, team: int, decision: Any, state: SimState) -> None:
+        """``team``'s decision of the day (a ``policy.Decision``) and the state its queue left
+        (PR plan-ahead): on a counted seat, a day its week's adds were spent with a next week to
+        plan from (``Decision.reset``) is counted, as planned ahead when the seat did
+        (``Decision.ahead``), else with the claims it placed today."""
+        row = self.ahead.get(team)
+        if row is None or decision.reset is None:
+            return
+        row["ahead_spent_days"] += 1
+        if decision.ahead:
+            row["ahead_days"] += 1
+        else:
+            placed = sum(1 for c in state.claims.get(team, ()) if c.placed == state.day)
+            row["ahead_claims_placed"] += placed
 
     def took(self, team: int, steps: int) -> None:
         """``team``'s queue took a week plan today (PR E), and ``steps`` of it were queued."""
@@ -427,6 +474,10 @@ class Tally:
                 )
             if t in self.unions:
                 out[t] |= {m: float(n) for m, n in self.unions[t].items()}
+            if t in self.ahead:
+                held = state.claim_counts.get(t, {}).get(policy.HELD_AHEAD, 0)
+                out[t] |= {m: float(n) for m, n in self.ahead[t].items()}
+                out[t]["ahead_claims_held"] = float(held)
             if self.plans:
                 out[t] |= {
                     "plan_days": float(self.plan_days.get(t, 0)),
