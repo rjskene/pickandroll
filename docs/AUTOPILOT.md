@@ -504,6 +504,22 @@ page, from PR 2:
   suggested, with why: a refused move of the checked set, and any move of another set (the week
   set, another week plan, the streaming plan). No digest line lists the private league's moves.
   A public league's payload carries no `checks`, and its queue is built as before.
+  **Planning ahead when the adds are spent (#526, the user's ruling of 2026-12-09).** When the
+  private league's matchup still has days but no adds left, the solve plans from the next
+  matchup's first day (`season_moves.plan_ahead_of`, `build(plan_ahead=True)` from
+  `Seasons._built`):
+  - each candidate's effective day is the later of its own and that day;
+  - this matchup's limit stays at zero and the next one's adds count in full, as when a week has
+    no days left (#209);
+  - no streaming plan and no week plan, so the checks take the three weeks' set on the three
+    weeks, against the next matchup's adds;
+  - the week horizon's label reads "week N: no adds left".
+
+  The payload and the landing row carry `plan_ahead` (`{"from": "<date>", "reason": "adds
+  spent"}`). The moves page, the landing row and the push label the list "for <date>, when the
+  adds reset", and the page and the push add that the free agents are as read today and rivals
+  may take some first. With one add left the league plans as today. A public league never plans
+  ahead and its payload carries no `plan_ahead`.
   The payload's `names` gives a name for every player the entries mention (the add, the drop, the
   held move's player), read from each league's snapshot at request time.
   **Pass results (#200).** A dry run moves no queue outcome, so the payload reads the passes from
