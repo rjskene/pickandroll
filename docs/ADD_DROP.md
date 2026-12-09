@@ -1124,9 +1124,10 @@ is left out (#152). The metric is docs/AUTOPILOT.md's, section 6.
     below mine (`outbid` false) means my claim failed for another reason; on the 12-07 copy two
     of the five lost claims with a winner shown were such (a $0 win against my $1 and $4).
     `lost_counts` and the season's `lost` count them by kind, with `outbid`.
-  - Reporting only. The noise floor (`scored_differences`), the hill-climb's `over` and the
-    Progress view's `compared` stay on the match; moving the floor onto the placed decision
-    would change what the engine does, which is the user's ruling.
+  - The noise floor's spread (`scored_differences`) is pooled from these blocks since #527 (the
+    user's ruling of 2026-12-09): each placed move on the decision that placed it, a week plan's
+    steps one decision, and a move no placed entry made left out. The hill-climb's `over`, the
+    Progress view's `compared` and the gates ledger stay on the match.
   - On the card each placed row says `fill` or `swap`, the bid placed, and "on an earlier solve"
     when the decision is not the solve it matched; the week's claims that never landed follow
     its moves; the season to date adds a placed line and a not-landed line.

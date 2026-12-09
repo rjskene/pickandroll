@@ -2031,6 +2031,9 @@ test("the Queue card says what the moves executor does, each entry's state and b
     "Floor: a gain of 0.1 expected categories over the three weeks; the scorecard's spread joins it once 20 moves are scored (3 so far). Bids scale by a typical gain of 0.1 (the plan floor until 10 moves); a routine stream, one typical or less with no breakout flag, bids $0.",
   );
   assert.ok(queueFloorLine({ scoring: "points", floor: { ...floor, scored: 41.25, moves: 22, applies: "plan and scored" }, typical: { value: 0.02, from: "the fortnight's median" } }).includes("0.1 points over the three weeks and the scorecard's spread of 41.3 in value units over 22 moves"));
+  // The spread measured on the moves the queue placed (#527) says so.
+  assert.ok(queueFloorLine({ scoring: "points", floor: { ...floor, scored: 41.25, moves: 22, applies: "plan and scored", from: "placed" }, typical: { value: 0.02, from: "the fortnight's median" } }).includes("the scorecard's spread of 41.3 in value units over 22 placed moves"));
+  assert.ok(queueFloorLine({ scoring: "categories", floor: { ...floor, from: "placed" }, typical: { value: 0.1, from: "the plan floor until 10 moves" } }).includes("joins it once 20 placed moves are scored (3 so far)"));
   const pass: MovesPassLog = {
     at: "2026-10-24T16:01:00Z",
     day: "2026-10-24",

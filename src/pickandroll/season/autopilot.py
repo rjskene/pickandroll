@@ -77,6 +77,9 @@ SEASON = "season"
 #: The scored moves the scorecard's spread needs before it is a floor; the moves the fortnight's
 #: typical gain needs, over how many days.
 SCORED_MIN = 20
+#: What the scored floor's spread is measured on (#527): the moves the queue placed, each on the
+#: decision that placed it.
+SCORED_FROM = "placed"
 TYPICAL_MIN = 10
 TYPICAL_DAYS = 14
 #: The veto window: an entry executes no sooner than this after it is queued, and no sooner than
@@ -174,7 +177,8 @@ class Floor:
     """The noise floor (the ruling's point 2): the plan floor of the knob file against a move's
     gain on its judging horizon, always; once :data:`SCORED_MIN` moves are scored, also the
     scorecard's spread (the standard deviation of realized less projected value on each move's
-    judging horizon) against the move's value there, in the scorer's units. The scored floor
+    judging horizon, over the moves the queue placed, :data:`SCORED_FROM`) against the move's
+    value there, in the scorer's units. The scored floor
     never opens the gate below the plan floor: a move clears both."""
 
     plan: float
@@ -188,6 +192,7 @@ class Floor:
             "moves": self.moves,
             "needs": SCORED_MIN,
             "applies": "plan and scored" if self.scored is not None else "plan",
+            "from": SCORED_FROM,
         }
 
     def below(self, gain: float | None, value: float | None) -> str | None:

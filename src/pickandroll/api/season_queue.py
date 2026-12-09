@@ -496,17 +496,21 @@ def resolutions(
 def scored_differences(
     payloads: Iterable[Mapping[str, Any]], scoring: Mapping[str, str]
 ) -> dict[str, list[float]]:
-    """The public leagues' scored moves whose judging horizon is over, realized less projected on
+    """The public leagues' placed moves whose judging horizon is over, realized less projected on
     it in the scorer's units, by scoring (``categories``, ``points``): the noise floor's spread
-    (``season.autopilot.noise_floor``). The private league is never pooled."""
+    (``season.autopilot.noise_floor``, :data:`season.autopilot.SCORED_FROM`). Each move is taken
+    on the decision that placed it (the row's ``placed`` block, #527, the user's ruling of
+    2026-12-09); a move no placed entry made (by hand, or before the queue) is left out. The
+    private league is never pooled."""
     out: dict[str, list[float]] = {}
     for p in payloads:
         kind = scoring.get(p.get("league") or "")
         if not p.get("public") or kind is None:
             continue
         for card in p.get("weeks") or []:
+            blocks = [r["placed"] for r in card.get("moves") or [] if r.get("placed")]
             # A week plan's steps are one decision (#221 part 2): one difference, not one a step.
-            for _, projected, realized in season_scorecard.compared_units(card.get("moves") or []):
+            for _, projected, realized in season_scorecard.compared_units(blocks):
                 out.setdefault(kind, []).append(round(realized - projected, 4))
     return out
 
