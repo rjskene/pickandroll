@@ -939,7 +939,8 @@ class SeasonService:
             knobs = season_knobs.for_league(self.data_dir, league)
             # Fills first (#515) is the public leagues' alone: the private league's suggestions
             # keep the rules as before, whatever the knob file says.
-            if not leagues.load_settings(self.data_dir, league).get("public", True):
+            private = not leagues.load_settings(self.data_dir, league).get("public", True)
+            if private:
                 knobs = {**knobs, fills.FILLS_FIRST: False}
             claims = self._league_claims(league)
             # A pick leaves the league once its player is on a team there (#434).
@@ -954,8 +955,19 @@ class SeasonService:
                 )
                 flags = {}
             typical = self._typical(base.scoring, today, knobs)
+            # The private league plans from the next matchup once this one's adds are spent
+            # (#526): its list is the user's to act on when the adds reset.
             return season_moves.build(
-                season, today, self.data_dir, system, knobs, claims, picks, flags, typical
+                season,
+                today,
+                self.data_dir,
+                system,
+                knobs,
+                claims,
+                picks,
+                flags,
+                typical,
+                plan_ahead=private,
             )
 
         built = self.moves_cache.get(key, make)
@@ -2529,6 +2541,7 @@ class SeasonService:
                 exports,
                 str(best.get("status")),
                 best.get("checks"),
+                best.get("plan_ahead"),
             ),
         }
 

@@ -368,11 +368,15 @@ def markdown(
     exports: Mapping[str, Mapping[str, Any] | None],
     status: str,
     checks: Mapping[str, Any] | None = None,
+    plan_ahead: Mapping[str, Any] | None = None,
 ) -> str:
     """The push's text: the league's recommended set (or why there is none) and the inputs' line.
     With ``checks`` (#494) ``moves`` are the ones that pass the queue's checks: the floor in force
-    is named, and when none passes the push says why (the adds not read, or no move clearing)."""
+    is named, and when none passes the push says why (the adds not read, or no move clearing).
+    With ``plan_ahead`` (#526) the list is for the day the adds reset, and says so first."""
     lines = [f"League {league}, pre-tip suggestions for {day:%a %b} {day.day}:"]
+    if status == "solved" and plan_ahead and plan_ahead.get("from"):
+        lines.append(f"- {ahead_text(plan_ahead)}")
     if status != "solved":
         lines.append("- not solved: no suggestion")
     elif checks is not None and checks.get("status") != CHECKED:
@@ -389,6 +393,21 @@ def markdown(
         lines.append(f"- {NONE_CLEAR}: {floor_text(checks)}")
     lines.append(exports_line(exports))
     return "\n".join(lines) + "\n"
+
+
+def reset_label(plan_ahead: Mapping[str, Any]) -> str:
+    """The list's date when the private league plans ahead (#526): "for Mon Dec 14, when the
+    adds reset"."""
+    d = date.fromisoformat(str(plan_ahead["from"]))
+    return f"for {d:%a %b} {d.day}, when the adds reset"
+
+
+def ahead_text(plan_ahead: Mapping[str, Any]) -> str:
+    """The push's line for a list planned ahead (#526): its date, and that the pool may change."""
+    return (
+        f"{reset_label(plan_ahead)}: this week's adds are spent; free agents as read today, "
+        "rivals may take some first"
+    )
 
 
 def floor_text(checks: Mapping[str, Any]) -> str:

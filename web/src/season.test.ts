@@ -100,6 +100,8 @@ import {
   checkOf,
   checkReason,
   checksNote,
+  planAheadNote,
+  resetLabel,
   refusedOf,
   toggleExpanded,
   placeLabel,
@@ -1493,6 +1495,16 @@ test("the set reads in a line: together, one move, none, or not solved", () => {
   assert.equal(setSummary(solved("1", null)), "no move gains 0.01 over weeks 2-4 against the field");
   assert.equal(setSummary({ league: "1", status: "not_solved", system: "bbm" }), "not solved yet");
   assert.equal(setSummary(undefined), "");
+});
+
+test("the private league's list planned ahead says for when the adds reset (#526)", () => {
+  const ahead = { from: "2026-12-14", reason: "adds spent" };
+  assert.equal(resetLabel(ahead), "for Mon Dec 14, when the adds reset");
+  assert.equal(planAheadNote(ahead), "For Mon Dec 14, when the adds reset: this week's adds are spent, so these moves take effect from that day. The free agents are as read today, and rivals may take some first.");
+  const b = solved("1", 0.25) as Extract<BestMove, { status: "solved" }>;
+  assert.equal(setSummary({ ...b, plan_ahead: ahead }), "For Mon Dec 14, when the adds reset: 1 move recommended adds +0.25 over weeks 2-4 against the field");
+  // A league planning from today, or a public one, reads as before.
+  assert.equal(setSummary(b), "1 move recommended adds +0.25 over weeks 2-4 against the field");
 });
 
 test("the private league's line and set name the checks, the floor and the move's own gain (#494)", () => {
