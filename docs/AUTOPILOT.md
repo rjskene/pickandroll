@@ -413,8 +413,9 @@ page, from PR 2:
   player is on any team there (`left` on the pick), and every league at its expiry.
 - **The noise floor.** The plan floor of the knobs against the move's gain; once 20 moves are
   scored, also the scorecard's spread (the standard deviation of realized less projected value of
-  the public leagues' scored moves, by scoring) against the move's value on its judging horizon,
-  in the scorer's units. The scored floor never lets a move through below the plan floor: a move
+  the public leagues' placed moves, by scoring, each on the decision that placed it, #527) against
+  the move's value on its judging horizon, in the scorer's units. A move no placed entry made (by
+  hand, or before the queue) is not in the spread, and the floor's record says `from: placed`. The scored floor never lets a move through below the plan floor: a move
   clears both, and the entry names both figures and which one stopped it. Both are in expected
   categories (points in a points league). A one-win league's gains are odds (#397), but its
   floor here is left as it is: the only one-win league is the private one, which is suggestions
@@ -1474,9 +1475,9 @@ fills and swaps apart, and each week lists the placed claims that never landed w
 winning bid where a stored read shows it. The Progress view's week rows and pooled rows carry
 `placed` (fills and swaps: how many, scored, bids, realized on the week, compared) and `lost` (by
 kind: lost, lapsed, winning bids shown); the Moves view adds a fills · swaps tile, and a league's
-panel a placed line and a not-landed line. Reporting only: the noise floor, the hill-climb's `over`
-and the `compared` tiles stay on the match. Moving the floor onto the placed decision is a change to
-what the engine does and waits for the user's ruling.
+panel a placed line and a not-landed line. The noise floor's spread is pooled from the placed
+blocks since #527 (the user's ruling of 2026-12-09); the hill-climb's `over`, the `compared` tiles
+and the gates ledger stay on the match.
 
 **The gates' shadow ledger** (#517 PR 3). Each gate of the queue (the noise floor, the day's cap,
 the add reserve, the season guard, and a claim lost to a rival) is judged on what it blocked against

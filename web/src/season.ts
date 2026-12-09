@@ -967,14 +967,20 @@ export function queueMoveText(
 }
 
 /** The floor and the typical gain the league's entries were judged with, in a line. */
+/** "placed " when the spread is measured on the moves the queue placed (#527); "" from a server
+ * before it. */
+function placedOf(f: { from?: string }): string {
+  return f.from === "placed" ? "placed " : "";
+}
+
 export function queueFloorLine(r: Pick<QueueLeague, "floor" | "typical" | "scoring">): string {
   const f = r.floor;
   if (!f || !r.typical) return "";
   const units = r.scoring === "points" ? "points" : "expected categories";
   const scored =
     f.scored == null
-      ? `; the scorecard's spread joins it once ${f.needs} moves are scored (${f.moves} so far)`
-      : ` and the scorecard's spread of ${f.scored.toFixed(1)} in value units over ${f.moves} moves`;
+      ? `; the scorecard's spread joins it once ${f.needs} ${placedOf(f)}moves are scored (${f.moves} so far)`
+      : ` and the scorecard's spread of ${f.scored.toFixed(1)} in value units over ${f.moves} ${placedOf(f)}moves`;
   return `Floor: a gain of ${f.plan} ${units} over the three weeks${scored}. Bids scale by a typical gain of ${r.typical.value} (${r.typical.from}); a routine stream, one typical or less with no breakout flag, bids $0.`;
 }
 

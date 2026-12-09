@@ -304,7 +304,8 @@ def placed_move(
     its decision, set and basis, its kind (:func:`kind_of`, on the entry's drop), the bid it
     was placed with, the decision's projection of it, the horizon it is judged on, its realized
     value on the decision's scorer (the row's own when the decision is the entry it matched)
-    and its group. Reporting only: the noise floor and the hill-climb read ``match``."""
+    and its group. The noise floor's spread is pooled from these blocks (#527,
+    ``season_queue.scored_differences``); the hill-climb reads ``match``."""
     decision = e.get("decision")
     own = {
         "kind": dl.AS_RECOMMENDED,
@@ -525,8 +526,8 @@ def placed_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     decision (the rows' ``placed``): how many, how many the decision projected, how many were
     scored, the bids placed summed, the realized value summed on each horizon and the scored
     ones compared on their judging horizons (:func:`_compared`); and ``not_placed``, the moves
-    no placed entry made (by hand, or before the queue). Reporting only (#517): the noise floor
-    and the hill-climb read the ``match``."""
+    no placed entry made (by hand, or before the queue). The noise floor pools the same blocks
+    (#527); the hill-climb and Progress ``compared`` read the ``match``."""
     rows = list(rows)
     blocks = [r["placed"] for r in rows if r.get("placed")]
     out: dict[str, Any] = {}

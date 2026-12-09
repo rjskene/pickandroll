@@ -1384,6 +1384,8 @@ export interface QueueFloor {
   moves: number;
   needs: number;
   applies: "plan" | "plan and scored";
+  /** What the spread is measured on (#527): the moves the queue placed; absent before. */
+  from?: "placed";
 }
 
 /** A move of the day's queue: the three weeks' set's, queued or with its reason. */

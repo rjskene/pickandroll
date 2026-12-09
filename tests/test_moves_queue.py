@@ -152,20 +152,36 @@ def scored_row(projected: float, realized: float, complete: bool = True, own: bo
     }
 
 
-def test_the_spread_pools_the_public_leagues_scored_moves_by_scoring():
-    rows = [scored_row(10.0, 4.0), scored_row(5.0, 9.0), scored_row(1.0, 0.0, complete=False)]
-    rows.append(scored_row(1.0, 2.0, own=False))
+def placed_row(block, match=None):
+    """A scorecard move row the queue placed: the old match's own figures (``match``, a scored
+    row of other numbers by default) and the placed block on the decision that placed it."""
+    return {**(match or scored_row(100.0, -100.0)), "placed": block}
+
+
+def test_the_spread_pools_the_public_leagues_placed_moves_by_scoring():
+    rows = [
+        placed_row(scored_row(10.0, 4.0)),
+        placed_row(scored_row(5.0, 9.0)),
+        placed_row(scored_row(1.0, 0.0, complete=False)),
+        placed_row(scored_row(1.0, 2.0, own=False)),
+        # Made by hand, or before the queue: scored on the match, never pooled (#527).
+        scored_row(7.0, 0.0),
+        {**scored_row(7.0, 0.0), "placed": None},
+    ]
     payloads = [
         {"league": "900001", "public": True, "weeks": [{"moves": rows}]},
-        {"league": "900002", "public": True, "weeks": [{"moves": [scored_row(2.0, 1.0)]}]},
-        {"league": "900003", "public": False, "weeks": [{"moves": [scored_row(9.0, 0.0)]}]},
+        {"league": "900002", "public": True, "weeks": [{"moves": [placed_row(scored_row(2, 1))]}]},
+        {"league": "900003", "public": False, "weeks": [{"moves": [placed_row(scored_row(9, 0))]}]},
     ]
     scoring = {"900001": "categories", "900002": "points", "900003": "categories"}
-    # Only the scored moves whose horizon is over; the private league is never pooled.
+    # Only the placed blocks scored whose horizon is over, on their own decision's figures (not
+    # the match's); the private league is never pooled.
     assert season_queue.scored_differences(payloads, scoring) == {
         "categories": [-6.0, 4.0],
         "points": [-1.0],
     }
+    # The floor's record names what the spread is measured on.
+    assert qa.noise_floor([], 0.1).to_dict()["from"] == qa.SCORED_FROM == "placed"
 
 
 def test_a_week_plans_steps_are_one_scored_decision_for_the_floor_and_the_summary():
@@ -178,7 +194,9 @@ def test_a_week_plans_steps_are_one_scored_decision_for_the_floor_and_the_summar
 
     rows = [stepped(3.0, 1.0, 1), scored_row(5.0, 9.0), stepped(2.0, 2.5, 2)]
     assert season_scorecard.compared_units(rows) == [("three", 5.0, 3.5), ("three", 5.0, 9.0)]
-    payloads = [{"league": "900001", "public": True, "weeks": [{"moves": rows}]}]
+    # The floor pools the placed blocks: a placed plan's steps are one decision too.
+    placed = [placed_row(r) for r in rows]
+    payloads = [{"league": "900001", "public": True, "weeks": [{"moves": placed}]}]
     assert season_queue.scored_differences(payloads, {"900001": "categories"}) == {
         "categories": [-1.5, 4.0]
     }
