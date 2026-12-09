@@ -491,8 +491,10 @@ class Tally:
 def metrics_in(rows: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
     """The counts ``rows`` hold, in the payload's order: :data:`METRICS`, then the claim counts
     when a row has them (a waiver run's), then the bid counts (a FAAB run's), then the stash
-    count (a run's that names a stash threshold, PR G), then the guard's, the stake's and the
-    union pool's (a run that names them, :data:`SEASON`), then the queue's (a run with an arm that executes ``queue``, PR E), then the situations' (a run with an arm that names an override, PR dynamic knobs)."""
+    count (a run's that names a stash threshold, PR G), then the guard's, the stake's, the
+    union pool's and the plan ahead's (a run that names them, :data:`SEASON`), then the queue's
+    (a run with an arm that executes ``queue``, PR E), then the situations' (a run with an arm
+    that names an override, PR dynamic knobs)."""
     season = (m for group in SEASON.values() for m in group)
     extra = (*CLAIMS, *BIDS, *STASH, *season, *PLANS, *SITUATIONS)
     return (*METRICS, *(m for m in extra if any(m in r for r in rows)))

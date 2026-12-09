@@ -166,6 +166,38 @@ def test_a_decision_says_its_reset_and_a_held_one_gathers_nothing():
         assert r.moves == () and r.reset == built.reset
 
 
+def test_planned_ahead_the_names_are_made_with_nothing_queued(monkeypatch):
+    """The site of ``decide``'s names (``policy.named`` on a decision planned ahead): a held
+    player told back today, six active spots full, the week's adds spent. The tier's decision
+    (fixed here) drops the player the names made with nothing queued would send, and is named
+    as a tier names it, with its move made. Planned ahead, the executor queues nothing, so
+    ``decide`` makes the names again with nothing made; without the flag the tier's stand."""
+    from tests.sim.test_sim_queue import held_back
+
+    setup = make_setup(weeks=4, max_weekly_adds=2, held_slots=("IL",))
+    wednesday = setup.calendar.weeks[1].start + 2 * DAY
+    state, status, returns, back, _ = held_back(setup, (wednesday - setup.start).days)
+    state = replace(state, adds_used={ME: 2})
+    knobs = dict(KNOBS)
+
+    def built(plan_ahead: bool):
+        return policy.problem_of(
+            setup, state, ME, knobs, setup.projection, status, returns, 4, None, plan_ahead
+        )
+
+    on, off = built(True), built(False)
+    assert on.ahead and back in [k for k, *_ in on.problem.held]
+    ((_, plain),) = policy.sends_of(on.problem, ())
+    move = mv.Move(min(state.pool), plain)
+    made = policy.sends_of(on.problem, [move])
+    assert made != ((back, plain),)
+    monkeypatch.setattr(
+        policy, "_decide", lambda b, *_: policy.named(b.problem, policy.Decision((move,)))
+    )
+    assert policy.decide(on, "exact").sends == ((back, plain),)
+    assert policy.decide(off, "exact").sends == made
+
+
 # --------------------------------------------------------------------------- the executor
 def held_day(waivers: str, rule: str = TOMORROW):
     """A Wednesday of week two, team 1 at its limit, deciding a free agent's swap and a claim on
