@@ -36,7 +36,7 @@ from pickandroll.sim import run as rn
 from pickandroll.sim.engine import mv
 from pickandroll.sim.lab import trace_view
 from pickandroll.sim.shapes import TODAY, TOMORROW
-from pickandroll.sim.state import Waiting, initial
+from pickandroll.sim.state import Claim, Waiting, initial
 from tests.sim import takein_matrix as tm
 from tests.sim.sim_league import KNOBS, arm, make_data_dir, make_setup, of_format
 from tests.sim.test_sim_screen_run import BASE, SMALL, small  # noqa: F401 - the league made small
@@ -400,6 +400,39 @@ def test_the_arm_without_the_flag_counts_its_spent_days_and_the_claims_it_placed
     assert b["ahead_days"] == b["ahead_spent_days"] >= 1 and b["ahead_claims_placed"] == 0
     assert set(ct.SEASON["plan_ahead"]) <= set(a) and "ahead_days" in ct.APART_BY_CONSTRUCTION
     assert "ahead_days" not in ra.counts[2]  # never a rival's
+
+
+def test_the_tally_counts_the_claims_placed_on_a_spent_day_and_those_held():
+    """The made-up seasons place no claim on a spent day (a claim then is on a player who clears
+    in the next week), so the tally is held by hand: a spent day not planned ahead counts the
+    claims placed that day and not the ones placed before; a day planned ahead counts as one;
+    a day with adds left counts nothing; the claims held are the executor's count; a seat not
+    counted has none."""
+    setup = setup_of(TOMORROW, "priority")
+    s = initial(setup)
+    day = setup.calendar.weeks[1].start + 2 * DAY
+    a, b, c = sorted(s.pool)[:3]
+    drop = setup.rosters[ME][-1][0]
+    claims = tuple(
+        Claim(mv.Move(k, drop), placed, day + 6 * DAY, 3)
+        for k, placed in ((a, day), (b, day), (c, day - DAY))
+    )
+    s = replace(s, day=day, claims={ME: claims, 2: claims})
+    tally = ct.Tally(setup, counted={ME: ("plan_ahead",)})
+    reset = setup.calendar.weeks[2].start + DAY
+    for team in (ME, 2):
+        tally.planned(team, policy.Decision((), reset=reset), s)
+        tally.planned(team, policy.Decision((), reset=reset, ahead=True), s)
+        tally.planned(team, policy.Decision(()), s)
+    rows = tally.rows(replace(s, claim_counts={ME: {policy.HELD_AHEAD: 3}}))
+    got = {k: rows[ME][k] for k in ct.SEASON["plan_ahead"]}
+    assert got == {
+        "ahead_spent_days": 2.0,
+        "ahead_days": 1.0,
+        "ahead_claims_placed": 2.0,
+        "ahead_claims_held": 3.0,
+    }
+    assert not set(ct.SEASON["plan_ahead"]) & set(rows[2])
 
 
 # --------------------------------------------------------------------------- a pair's record
