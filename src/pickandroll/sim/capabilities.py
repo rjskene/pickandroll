@@ -303,7 +303,7 @@ LOG: tuple[Mark, ...] = (
         replay_version=25,
     ),
     Mark(
-        f"pr-{RECORDS_PR}", "2026-12-07", RECORDS_PR, "measure", "Adds by week, the finish by path",
+        f"pr-{RECORDS_PR}", "2026-12-08", RECORDS_PR, "measure", "Adds by week, the finish by path",
         "The price book and a pair's record keep the adds week by week, the rivals' and the "
         "seat's, and each path of a pair keeps its finish measures; no figure moves.",
     ),
