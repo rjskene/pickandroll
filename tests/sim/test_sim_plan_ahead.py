@@ -276,7 +276,12 @@ def test_the_arm_key_is_true_or_false_and_read_by_the_tiers_that_plan():
     assert rn.arm_of({**spec, "plan_ahead": False}).season_payload() == {}
     # two arms apart in it are not one seat, and a run of one counts it on both arms' seats
     off = rn.arm_of(spec)
-    assert rn.same_seat(off, on, [policy.Shape()]) is None
+    # a knob the arm does not read makes two arms one seat; the key keeps them two
+    unread = rn.arm_of({**spec, "knobs": {**KNOBS, "three_weight": 0.5}})
+    assert rn.same_seat(off, unread, [policy.Shape()]) == [
+        "three_weight (the arm does not execute queue; read by the exact tier executing queue)"
+    ]
+    assert rn.same_seat(off, replace(unread, plan_ahead=True), [policy.Shape()]) is None
     assert rn.counted_of([off, on]) == ("plan_ahead",) and rn.counted_of([off, off]) == ()
     assert rn._counted([off, on], {1: off}) == {1: ("plan_ahead",)}
     assert repr(off.seat()) != repr(on.seat())
