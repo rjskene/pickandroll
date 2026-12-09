@@ -891,6 +891,8 @@ export type BestMove =
       gain: number | null;
       gain_of?: "move";
       checks?: PrivateChecks;
+      /** The private league planning from the next matchup (#526); absent otherwise. */
+      plan_ahead?: PlanAhead;
       /** The week plan the queue takes in place of the three weeks' set (#332): the line above is
        * then its step that adds most this week. Null or absent when the set leads. */
       plan?: BestPlan | null;
@@ -2294,6 +2296,15 @@ export interface MovesPayload {
   /** The private league's moves checked by the public queue's own checks (#494); absent for a
    * public league. */
   checks?: PrivateChecks;
+  /** The private league with this matchup's adds spent (#526): the moves are planned from the
+   * next matchup's first day. Absent when the moves are today's, and always in a public league. */
+  plan_ahead?: PlanAhead;
+}
+
+/** Why and from when the private league's moves are planned ahead (#526). */
+export interface PlanAhead {
+  from: string;
+  reason: string;
 }
 
 /** The private league's checks (#494): the set checked (the week plan the queue takes, else the

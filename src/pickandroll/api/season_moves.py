@@ -155,6 +155,10 @@ class Built:
     #: each team's dated players until then (``season_week.project_team``). ``problem.returns``
     #: holds mine.
     returns: Mapping[int, date] = field(default_factory=dict)
+    #: The private league's plan ahead (#526, :func:`plan_ahead_of`): this matchup's adds are
+    #: spent, so the moves take effect from the next matchup's first day (``from``); None when
+    #: the solve plans from today, and always in a public league.
+    plan_ahead: dict[str, str] | None = None
 
     @property
     def as_read(self) -> mv.MoveProblem:
@@ -391,6 +395,22 @@ def add_limits(
     return used, limits
 
 
+#: Why the private league plans from the next matchup (#526).
+ADDS_SPENT = "adds spent"
+
+
+def plan_ahead_of(ahead: list[sw.Span], limits: Sequence[mv.AddLimit]) -> date | None:
+    """The next matchup's first day when the moves must wait for it (#526, the user's ruling of
+    2026-12-09): this matchup still has days but its adds are spent (read, and none left), and a
+    next matchup is in the spans; None otherwise."""
+    if len(ahead) < 2 or not ahead[0].days or not limits:
+        return None
+    left = limits[0].adds
+    if left is None or left > 0:
+        return None
+    return ahead[1].week.start
+
+
 def build(
     season: Season,
     today: date,
@@ -401,6 +421,7 @@ def build(
     picks: Sequence[pk.Pick] = (),
     flags: Mapping[int, fl.Flag] | None = None,
     typical: float | None = None,
+    plan_ahead: bool = False,
 ) -> Built | None:
     """The move problem for my team, or None when the season lacks my team or its weeks; the
     solve runs on ``system`` with ``knobs``, the league's knobs as ``api.season_knobs`` reads
@@ -416,7 +437,10 @@ def build(
     (``season.lift``, the lift's knobs in ``knobs`` else the code's first guesses). ``typical``
     is the fortnight's typical recommended gain (``autopilot.typical_gain``), the add reserve's
     and the re-cut rule's price unless the knobs set one (#436, ``season.reserve``); the plan
-    floor when None."""
+    floor when None. ``plan_ahead`` (the private league's, #526): when this matchup's adds are
+    spent the moves are planned from the next matchup's first day (:func:`plan_ahead_of`), each
+    candidate's effective day the later of his own and that day, this matchup's limit kept at
+    zero and the next matchup's adds counted in full."""
     s = season.settings
     mine = s.my_team_id
     if mine is None or not season.calendar or mine not in season.rosters:
@@ -513,6 +537,12 @@ def build(
     # The adds are counted from the first week a move can take effect in: the next one when
     # this week is over (a claim placed on Sunday clears on Monday, #209).
     used, limits = add_limits(season, mine, ahead[1:] if over else ahead, today, data_dir)
+    # The private league with this matchup's adds spent plans from the next one (#526): every
+    # move takes effect on its first day or later, counted on its adds; this matchup keeps its
+    # zero, so no move can be dated in it.
+    ahead_from = plan_ahead_of(ahead, limits) if plan_ahead and not over else None
+    if ahead_from is not None:
+        effective = {k: max(d, ahead_from) for k, d in effective.items()}
     claims = frozenset(
         a.player.yahoo_id for a in pool if a.player.yahoo_id in rates and a.availability == "W"
     )
@@ -550,6 +580,9 @@ def build(
             "label": (
                 f"week {this.number} has no days left"
                 if over
+                # Planning from the next matchup (#526): no move changes this one.
+                else f"week {this.number}: no adds left"
+                if ahead_from is not None
                 else f"rest of week {this.number}"
                 + (f" against {names.get(other, f'team {other}')}" if other is not None else "")
             ),
@@ -677,6 +710,7 @@ def build(
         unpicked,
         reserve,
         returns,
+        None if ahead_from is None else {"from": ahead_from.isoformat(), "reason": ADDS_SPENT},
     )
 
 
@@ -1351,6 +1385,10 @@ def moves_payload(built: Built, budget: mv.Budget | None = None) -> dict[str, An
     (#364), ``cycles`` how many did."""
     with mv.budgeted(budget):
         out = _payload(built)
+    # The private league planning from the next matchup (#526): the page, the landing row and the
+    # push label the list with its date. A public league's payload never carries the key.
+    if built.plan_ahead is not None:
+        out["plan_ahead"] = dict(built.plan_ahead)
     if budget is not None:
         planned = budget.searches + budget.skipped
         finished = budget.searches - budget.cut
@@ -1469,11 +1507,14 @@ def _payload(built: Built) -> dict[str, Any]:
         }
         if (held := reserve_held(built, ev, key, sets[key], unreserved)) is not None:
             recommended[key]["reserve"] = held
-    stream = stream_of(built, ev, sets["week"], guard)
+    # Planning from the next matchup (#526), no move can land in this one: no streaming plan and
+    # no week plan (``week_plans_payload``), the queue's set the three weeks'.
+    ahead = built.plan_ahead is not None
+    stream = None if ahead else stream_of(built, ev, sets["week"], guard)
     picks = picks_payload(built)
     # The week plans' pool takes the chain the three-week guard would refuse, the season guard
     # kept, unless the budget has run out (#306): the plans weigh the week first themselves.
-    free = None if mv.budget_out() else stream_of(built, ev, sets["week"], guard, False)
+    free = None if ahead or mv.budget_out() else stream_of(built, ev, sets["week"], guard, False)
     return {
         "pending": pending_payload(built),
         "cleared": cleared_payload(p),
@@ -1721,7 +1762,7 @@ def week_plans_payload(
     floor plan 1 is ranked by, the search's limits and its seconds. None with no day left in the
     week."""
     p = built.problem
-    if not p.horizons["week"][0].days:
+    if not p.horizons["week"][0].days or built.plan_ahead is not None:
         return None
     began = time.perf_counter()
     knob = float(built.knobs.get("three_weight", pl.THREE_WEIGHT))
@@ -1921,6 +1962,9 @@ def best_payload(built: Built, payload: dict[str, Any]) -> dict[str, Any]:
     if checks is not None:
         # ``gain`` is the shown move's own (``gain_of``), and the checks ride along for the panel.
         out |= {"gain_of": "move", "checks": checks}
+    if payload.get("plan_ahead") is not None:
+        # The private league planning from the next matchup (#526): the row says for when.
+        out["plan_ahead"] = payload["plan_ahead"]
     return out
 
 

@@ -131,6 +131,7 @@ import {
   type PositionFilter,
   checkReason,
   checksNote,
+  planAheadNote,
   refusedOf,
 } from "../season";
 import { DRAWER_WIDTH, isShown, SEASON_CARDS, SEASON_SHEET, SEASON_VIEWS, seasonKeys, stepHighlight, type DrawerState, type Half, type SeasonCardId, type SeasonViewId } from "../keys";
@@ -1033,6 +1034,11 @@ function Moves({
         </p>
       ))}
       {rankedLine(m.measure) && <p className="muted small">{rankedLine(m.measure)}</p>}
+      {m.plan_ahead && (
+        <p className="accent small" title="your private league's adds this matchup are used up: the list is planned from the next matchup's first day, on its adds">
+          {planAheadNote(m.plan_ahead)}
+        </p>
+      )}
       {m.checks && (
         <p className="accent small" title="your private league is suggestions only: its moves pass the public queue's own checks (the floor on each move's horizon, the season guard, the re-add rule, the keep rule's drops, the add reserve, the adds left), and nothing is ever clicked there">
           {checksNote(m.checks)}

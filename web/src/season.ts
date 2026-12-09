@@ -58,6 +58,7 @@ import type {
   OutlookWeek,
   PickMove,
   PrivateCheck,
+  PlanAhead,
   PrivateChecks,
   PickSkipped,
   PlanStep,
@@ -2599,9 +2600,32 @@ export function leaguesLabel(shown: Pick<SeasonSummary, "scoring">[]): string {
   return `${shown.length} leagues: ${cats} categories, ${points} points`;
 }
 
+/** The private league's list planned ahead (#526): "for Mon Dec 14, when the adds reset". */
+export function resetLabel(p: PlanAhead): string {
+  const d = new Date(`${p.from}T12:00:00`);
+  const weekday = d.toLocaleDateString("en-US", { weekday: "short" });
+  const month = d.toLocaleDateString("en-US", { month: "short" });
+  return `for ${weekday} ${month} ${d.getDate()}, when the adds reset`;
+}
+
+/** The moves page's note on a list planned ahead (#526): its date, and that the pool may change. */
+export function planAheadNote(p: PlanAhead): string {
+  const label = resetLabel(p);
+  return `${label[0].toUpperCase()}${label.slice(1)}: this week's adds are spent, so these moves take effect from that day. The free agents are as read today, and rivals may take some first.`;
+}
+
 /** The recommended set in a line: "3 moves recommended together add +0.60 over weeks 2-4 against
- * the field"; "not solved yet" before today's solve; blank while the look runs. */
+ * the field"; "not solved yet" before today's solve; blank while the look runs. The private
+ * league's list planned ahead (#526) says for when first. */
 export function setSummary(b: BestMove | undefined): string {
+  if (b?.status === "solved" && b.plan_ahead) {
+    const label = resetLabel(b.plan_ahead);
+    return `${label[0].toUpperCase()}${label.slice(1)}: ${summaryOf(b)}`;
+  }
+  return summaryOf(b);
+}
+
+function summaryOf(b: BestMove | undefined): string {
   if (!b) return "";
   if (b.status !== "solved") return "not solved yet";
   if (b.checks) {
