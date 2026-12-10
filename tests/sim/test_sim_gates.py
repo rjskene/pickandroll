@@ -317,7 +317,7 @@ def test_the_day_s_cap_is_read_by_the_executor_alone_until_it_is_opened():
     opened = [replace(x, open_cap=True) for x in (one, three)]
     got = rn.same_seat(*opened, [shape])
     assert got is not None and got[0].startswith(f"daily_cap ({policy.OPEN_CAP_UNREAD};")
-    assert got[0].endswith(f", and {policy.WHEN_READ_GATES['daily_cap']})")
+    assert got[0].endswith(f"), and {policy.WHEN_READ_GATES['daily_cap']}")
     # the cap's gate words are said only of an arm that opens it
     one_ranking = replace(one, tier="ranking")
     (why,) = rn.same_seat(one_ranking, replace(one_ranking, knobs=three.knobs), [shape])
