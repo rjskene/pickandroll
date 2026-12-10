@@ -236,6 +236,104 @@ def test_the_executor_holds_a_decision_planned_ahead_and_counts_the_claims_it_he
         assert held.recent[ME] == ((s.day, 2.0), (s.day, 1.0))
 
 
+@pytest.mark.parametrize("waivers", ["none", "priority", "faab"])
+@pytest.mark.parametrize("rule", [TOMORROW, TODAY])
+def test_on_a_spent_day_the_unheld_queue_keeps_no_free_agent_and_no_held_slot_move(waivers, rule):
+    """Why the held day's empty queue of free agents and of held-slot moves is the one the
+    unheld queue writes on such a day (the review's breaks of ``held_ahead``'s two lines, which
+    cannot change a state while this holds). The problem says the week's adds are spent when
+    the adds made reach the limit (``problem_of``'s limits); the queue checks a free agent
+    against the same adds made, with the claims in flight and the free agents kept today added,
+    so it keeps none, and it queues a held-slot move only beside a kept add that needs a spot.
+    The same decision with an add left queues both: the add into an open spot and the held-slot
+    move the engine paired with it. The morning lands and clears every team's queue
+    (``policy.land``), so a held day writes the team's entries as the unheld queue does."""
+    setup = setup_of(rule, waivers, held_slots=("IL",))
+    s = initial(setup)
+    free = min(s.pool)
+    roster = [k for k, _ in setup.rosters[ME]]
+    wednesday = setup.calendar.weeks[1].start + 2 * DAY
+    d = policy.Decision((mv.Move(free, None),), held=((roster[0], "IL"),))
+    spots = len(s.active(ME))  # every active spot taken, so the add needs the held-slot move
+    room = policy.queue(
+        replace(s, day=wednesday, adds_used={ME: 1}), ME, d, 2, 2, False, spots, setup
+    )
+    assert room.pending[ME] == (mv.Move(free, None),) and room.pending_held[ME] == d.held
+    spent = replace(s, day=wednesday, adds_used={ME: 2})
+    tried = policy.queue(spent, ME, d, 2, 2, False, spots, setup)
+    assert tried.pending[ME] == () and tried.pending_held[ME] == ()
+    nxt = setup.calendar.weeks[2]
+    held = policy.queue(
+        spent, ME, replace(d, reset=nxt.start, ahead=True), 2, 2, False, spots, setup
+    )
+    assert (held.pending, held.pending_held) == (tried.pending, tried.pending_held)
+
+
+@pytest.mark.parametrize("waivers", ["priority", "faab"])
+def test_a_claim_standing_from_an_earlier_day_stays_and_only_today_s_are_counted_held(waivers):
+    """A claim placed on an earlier day, still waiting for its clear date, stands on the held
+    day as on main's (the executor holds only what the seat decided today); the count of claims
+    held is today's alone."""
+    setup, s, d = held_day(waivers)
+    nxt = setup.calendar.weeks[2]
+    y = sorted(s.pool)[2]
+    roster = [k for k, _ in setup.rosters[ME]]
+    standing = Claim(mv.Move(y, roster[-3]), s.day - DAY, nxt.start + 2 * DAY, nxt.number)
+    waits = {**s.waivers, y: Waiting(nxt.start + 2 * DAY, 2)}
+    s = replace(s, waivers=waits, claims={ME: (standing,)})
+    spots = setup.spots()
+    plain = policy.queue(s, ME, replace(d, ahead=False), 1, 2, False, spots, setup)
+    assert plain.claims[ME][0] == standing and len(plain.claims[ME]) == 2
+    held = policy.queue(s, ME, d, 1, 2, False, spots, setup)
+    assert held.claims[ME] == (standing,)
+    assert held.claim_counts[ME] == {policy.HELD_AHEAD: 1}
+
+
+def test_a_held_day_keeps_the_names_its_decision_made_as_the_unheld_queue_does():
+    """Who leaves when a held player comes back (``Decision.sends``, made with nothing queued on
+    a held day) is kept for the morning, as the unheld queue keeps it; a day whose decision
+    names nobody leaves no name of the team's from before, and another team's stands."""
+    setup, s, d = held_day("priority")
+    roster = [k for k, _ in setup.rosters[ME]]
+    names = ((roster[0], roster[1]),)
+    spots = setup.spots()
+    held = policy.queue(s, ME, replace(d, sends=names), 1, 2, False, spots, setup)
+    plain = policy.queue(s, ME, replace(d, ahead=False, sends=names), 1, 2, False, spots, setup)
+    assert held.sends[ME] == names and held.sends == plain.sends
+    other = ((roster[2], roster[3]),)
+    stale = replace(s, sends={ME: names, 2: other})
+    none = policy.queue(stale, ME, d, 1, 2, False, spots, setup)
+    assert ME not in none.sends and none.sends[2] == other
+
+
+@pytest.mark.parametrize("waivers", ["priority", "faab"])
+def test_a_churn_claim_held_to_the_reset_day_sends_no_held_player_away(waivers):
+    """A churn (#221: a claim whose drop is a held player, who leaves on his own the morning
+    after it is placed) on a player who clears in the next week: main places it on the spent
+    day, charged to the next week, and its held player leaves the next morning. Held, nothing
+    is placed and nobody leaves; the claim is counted held."""
+    setup = setup_of(TOMORROW, waivers, held_slots=("IL",))
+    week, nxt = setup.calendar.weeks[1], setup.calendar.weeks[2]
+    s = initial(setup)
+    x = min(s.pool)
+    *rest, (hurt, _) = s.rosters[ME]
+    s = replace(
+        s,
+        day=week.start + 2 * DAY,
+        adds_used={ME: 2},
+        rosters={**s.rosters, ME: (*rest, (hurt, "IL"))},
+        waivers={x: Waiting(nxt.start + 3 * DAY, 2)},
+    )
+    d = policy.Decision((mv.Move(x, hurt),), reset=nxt.start + DAY, ahead=True)
+    spots = setup.spots()
+    plain = policy.queue(s, ME, replace(d, ahead=False), 1, 2, False, spots, setup)
+    (claim,) = plain.claims[ME]
+    assert claim.churn and claim.week == nxt.number and plain.pending_drops[ME] == (hurt,)
+    held = policy.queue(s, ME, d, 1, 2, False, spots, setup)
+    assert held.pending_drops[ME] == () and held.claims.get(ME, ()) == ()
+    assert held.claim_counts[ME] == {policy.HELD_AHEAD: 1}
+
+
 def test_in_a_league_without_waivers_the_held_day_queues_nothing_and_counts_no_claim():
     setup, s, d = held_day("none")
     held = policy.queue(s, ME, d, 1, 2, False, setup.spots(), setup)
