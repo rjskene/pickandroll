@@ -84,7 +84,7 @@ def test_the_capability_a_run_was_played_on():
     assert (
         ahead["id"] == "replay-26" and ahead["kind"] == "engine" and ahead["date"] == "2026-12-09"
     )
-    assert ahead["pr"] == cap.PLAN_AHEAD_PR and ahead["replay_version"] == 26
+    assert ahead["pr"] == cap.PLAN_AHEAD_PR == 531 and ahead["replay_version"] == 26
     assert all(ahead[k] is None for k in cap.VERSIONS if k != "replay_version")
     assert ahead["takes_in"] == ["#526"] and cap.taken_in("#526").id == "replay-26"
     # the adds by week and the finish by path (PR records) add record keys and step no version:

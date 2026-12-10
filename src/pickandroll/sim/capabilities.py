@@ -93,7 +93,7 @@ RIVALS_PR = 513
 #: The records' pull request (#172, PR records), set when it is opened.
 RECORDS_PR = 525
 #: The plan ahead's pull request (#172, PR plan-ahead), set when it is opened.
-PLAN_AHEAD_PR = 0
+PLAN_AHEAD_PR = 531
 #: The log, oldest first (by the day it landed, then by pull request).
 LOG: tuple[Mark, ...] = (
     Mark(
