@@ -241,11 +241,36 @@ route's weighted set when the arm executes `weighted`, or the live queue's rule 
 arm's `pool` (thirty by default) best candidates by value times games this week, the greedy search
 alone, on the arm's `surrogate_days` (Mondays and Thursdays by default). **Ranking** swaps the
 pool's best for the roster's worst the keep rule does not keep, when it gains, with no evaluator.
-Two rules of the live route are played by no seat here, on any tier: the breakout lift (#439; a
-seat's `MoveProblem` always has `lifted` and `marginal` empty) and the add reserve with the
-no-quick-re-cut rule (#441; applied where live builds its solve and its queue, in the API's layer
-and `autopilot.queue_of`, neither of which the simulator calls). "Exact is the live route" holds
-but for those two; whether the simulator gets readers for them is open with the user.
+What of the live route a seat here plays, and what it does not (brought up to date by PR gates 1):
+
+- **The breakout lift** (#439): played by no seat. A seat's `MoveProblem` always has `lifted`
+  and `marginal` empty, and no breakout flag is modelled, so neither is what live reads a flag
+  for: the reserve's exemption and a flagged swap's bid under fills first.
+- **The add reserve and the no-quick-re-cut rule** (#436, PR #441): played by no seat. Live
+  builds them where it builds its solve, in the API's layer, into every search's `allowed`, and
+  refuses again at its queue (`autopilot.queue_of`); the simulator calls neither. With them goes
+  the reserve's hold of adds for fills under fills first. Whether the simulator gets readers for
+  them is open with the user.
+- **The floor of live's queue** (#171): an arm's `floor_gate`, off by default (**The gates of
+  live's queue**, below). With it off, no seat leaves a move of its set out for the move's own
+  gain.
+- **The scored floor**: played by no seat. From twenty scored moves on, live's public queue
+  raises the floor to the scorecard's spread (`noise_floor`); a simulated season keeps no
+  scorecard, so the floor gate plays the league's floor alone.
+- **The private list's open cap** (#494): an arm's `open_cap`, off by default. With it off,
+  every seat takes its arm's `daily_cap`, at most three a day by the engine's own bound.
+- **Fills first** (#515): an arm's `fills_first`, off by default; the reserve's side and the
+  flagged swap's bid are the two items above.
+- **The order of live's queue**: live sorts the set's moves by their own gain on the three
+  weeks (the fills first, under that rule); a seat queues them in its search's order (under
+  fills first the fills, then the swaps, each in that order). The order decides which moves the
+  day's cap or the week's adds leave out.
+- **The user's own picks** (#434): live's queue takes them ahead of the set, outside the floor
+  and the cap; a seat has no user.
+
+So "Exact is the live route" holds for an arm that plays the three gates, but for the breakout
+lift, the reserve and the re-cut rule, the scored floor, the order of the queue and the user's
+picks.
 The executor lands yesterday's queue team by team in a rotating order. First its return rule: a held
 player whose status no longer fits his slot comes back to the bench that morning and, while the
 active roster is then over the league's spots, a player goes to the pool, counted as a forced
@@ -1266,6 +1291,95 @@ What still differs from live, each plainly:
 outcome for outcome. A screen's or a tune's base arm that names it carries it to every arm it
 plays (the arms are made from its spec), and their own versions do not step.
 
+## The gates of live's queue (`sim/policy.py`, PR gates 1)
+
+**What live does** (`season/autopilot.queue_of`, read as the reference; the simulator takes its
+names through `sim/engine.py` alone). Live's queue judges a day's set before it is placed, and
+three of its gates were played by no seat here:
+
+- **The floor** (#171): a move of the set whose own gain on the three weeks (its leave-one-out
+  gain: the set's value less the set without it) is below the league's floor is left out
+  (`BELOW_FLOOR`), before the day's cap. A week plan's steps are not judged; the plan is gated as
+  a whole. The public queue's floor is the knob (`plan_floor_cats`, `plan_floor_points`),
+  raised by the scored floor from twenty scored moves on; the private list's is the engine's own
+  in the matchup's odds (`stream.PLAN_FLOOR_ODDS`).
+- **The private list's open cap** (#494): the private list is checked with the day's cap open
+  (`autopilot.UNCAPPED`), where a public league's queue takes the user's cap or the knob's. The
+  knob is bounded by the engine, so no arm could play the private list as live checks it.
+- **Fills first** (#515; the public leagues, the private league's knobs set it off): the set's
+  fills (an add with no drop) go ahead of its swaps, take no place under the day's cap and pass
+  the floor on any gain above zero (`ZERO`); a swap's claim bids `fills.SWAP_BID` unless its add
+  is flagged; the reserve holds adds for fills; and the engine's plans count a fill outside the
+  day's cap (`plans.counts_free`, `stream._room`).
+
+**The arm's keys.** An arm's spec may name `floor_gate`, `open_cap` and `fills_first`, each true
+or false, false by default: the seat's own, as live's rules are the user's team's, so a mirror
+rival plays none. The exact and the surrogate tiers read them; each is refused by name on the
+ranking tier (it holds no gain in the engine's units, queues one move a day under any cap, and
+makes one swap a day and no fill) and on a static seat, which never moves. An arm that names
+one false is the arm that names nothing: the same seat and the same record. The keys are part of
+the seat (`opponents.Seat`), so of the runner's decision key, and two arms apart in one are two
+seats. The payload's `fields` carry each key an arm plays, `true`, and nothing for one it does
+not, and a run says before any path which arm plays which gate (`cli.gate_lines`). Live plays
+the floor in both rulesets, the open cap in the private league alone and fills first in the
+public leagues alone; a run of either ruleset may name any of the three, as every rule crosses.
+
+**The floor gate** (`policy.gated`, `policy.queue`). Each decision of the seat carries the
+league's floor, `stream.floor_of` of its problem (in a one-win league the engine's own figure in
+the matchup's odds, whatever the knob; else the arm's `plan_floor_cats` or `plan_floor_points`),
+and each move's own gain on the three weeks on a plain evaluator of the problem (`policy.gains_of`,
+the gains a FAAB seat bids on). The executor leaves out a move of the set whose gain is below the
+floor, judged by live's own `autopilot.Floor`, and does so before the day's cap, as live gives
+its reasons in that order: a move below the floor takes no place under the cap. A week plan that
+leads under the queue's rule, and a streaming plan's steps an arm executes beside the set, are
+not judged. In a one-win league the gate reads no knob; in a league that counts every category,
+or one that scores points, it reads the plan floor, and two arms apart in it alone are then two
+seats (`run.same_seat`). Live's public queue takes the knob whatever its league counts, and its
+private list the engine's figure: in the runs of each ruleset (the public leagues counting every
+category, the private league one win) the two agree; a run in the other format plays its
+format's figure.
+
+**The open cap** (the runner). A seat whose arm opens the cap is queued at `policy.OPEN_CAP`
+(live's `autopilot.UNCAPPED`) in place of its knob's `daily_cap`. The exact tier's plans still
+read the problem's day's cap for their room (a streaming plan's, and the queue's rule's), so an
+exact arm that executes a plan still reads `daily_cap`, and so does a mirror rival, which plays
+the arm's knobs without its gates. Nothing else reads it: two arms that open the cap, execute no
+plan and play no mirror rivals, apart in it alone, are one seat. The cap binds where a day's set is larger
+than the knob's cap, as on the reset day of a seat that planned ahead.
+
+**Fills first** (`policy.problem_of`, `policy.queue`). The seat's problem takes `fills_first`, so
+the exact tier's plans count a fill outside the day's cap, as live's do. The executor puts the
+set's fills ahead of its swaps, each group in the search's order, and queues a fill whatever the
+day's cap; a fill still counts toward the week's adds. Under the floor gate a fill is queued on
+any gain above zero and left out with none (`ZERO`). A swap's claim bids `fills.SWAP_BID`, its
+value unchanged; a fill's claim bids as before. No breakout flag is modelled, so no swap is
+exempt. The reserve's hold for fills is not played (the reserve is open with the user).
+
+**With every key off** the executor's order, cap and bids are as before: the day's cap, which
+ended the queue's loop, now leaves out each move past it, and says the same of each.
+
+**The counts** (**The audit and the counts**): for each gate an arm of the run plays, its group,
+on the arms' seats on the exact or the surrogate tier, the arm without the gate too:
+`floor_refused` and `floor_zero`; `cap_days` and `cap_moves`; `fills_queued`,
+`fills_past_floor` and `fills_past_cap`.
+
+What still differs from live, each plainly (and the list at the top, "What of the live route a
+seat here plays"):
+
+1. **The scored floor.** A simulated season keeps no scorecard, so the public floor is never
+   raised by it.
+2. **The order.** Live sorts the set's moves by their own gain on the three weeks, the fills
+   first under that rule; a seat queues them in its search's order. The order decides which
+   moves the day's cap or the week's adds leave out.
+3. **No flags.** A flagged swap's claim is never exempt from the swap's bid.
+4. **The reserve's side of fills first**, with the reserve itself.
+5. **The format's floor** in a run whose format is not its ruleset's (above).
+
+**Versions.** `replay_version` 27: an arm that names no gate plays version 26's season, outcome
+for outcome. Its mark (kind `engine`) takes in #171, #494 and #515. A screen's or a tune's base
+arm that names one carries it to every arm it plays (the arms are made from its spec), and their
+own versions do not step.
+
 ## The other seats (`sim/opponents.py`)
 
 The ladder from the design note. **Static** makes no move. **Market** moves on a day with the
@@ -1336,9 +1450,11 @@ taken after the lineup is set and before the day's lines are scored: the beliefs
 return dates heard, the moves that landed, each seat's decision, the queue, every team's starters
 and the state. With a caller to hand them to, each seat's queue is also asked why it left out
 any move it gathered (`policy.queue`'s `why`, `policy.UNQUEUED`: the day's cap, the week's adds,
-an add not on the wire or gathered twice, and in a waiver league `READD`, `DROP_CLAIMED`,
+an add not on the wire or gathered twice, the floor and a fill's zero under the gates of live's
+queue (`BELOW_FLOOR`, `ZERO`, PR gates 1), and in a waiver league `READD`, `DROP_CLAIMED`,
 `ALREADY_CLAIMED` and `NO_ADDS`), and the day record carries it (`unqueued`, PR trace). Without a
-caller nothing is asked, and either way the seasons are the same. `paired` and `paired_apart`
+caller nothing is asked, unless the run counts a gate of live's queue (PR gates 1: the count
+reads what each gate left out); either way the seasons are the same. `paired` and `paired_apart`
 can also hand a caller the two seasons' results before the pair's result is made of them
 (`on_end`); a result carries every week's totals at the season's end (`totals`), which no
 decision reads.
@@ -1433,7 +1549,7 @@ Each command runs as `python -m pickandroll.sim <command>`:
   default. `--grid full` visits the grid of league shapes and `--league` names one, and
   `--scoring points` (with `--points`), `--held`, `--waivers` (with `--waiver-days` and
   `--waiver-rule`, and under `faab` `--budget`, `--rival-scale` and `--rival-bids`) and `--h2h` set
-  the run's league rules ("The league shapes"). The payload (`replay_version` 26) keys by season
+  the run's league rules ("The league shapes"). The payload (`replay_version` 27) keys by season
   what is one season's: the forecasters,
   the sources, the weights, the players, the shape, the results, the counts, the season scale and
   the unprojected count; `cells` says which were served and why the others were not, and `adp` what
@@ -2964,7 +3080,17 @@ from the next week and held its decision (as many with the flag, none without it
 and `ahead_claims_held`, the claims the executor held on the days it planned ahead that it
 would have placed (none without the flag). Side by side in a pair of the flag on and off, the
 last two say how much of a difference is claims placed later. `ahead_days` parts by
-construction between two such arms and is declared so (`counts.APART_BY_CONSTRUCTION`). A pair
+construction between two such arms and is declared so (`counts.APART_BY_CONSTRUCTION`). In a
+run where an arm plays a gate of live's queue (PR gates 1; a run whose arms play none has no
+such keys), after the plan ahead's, on the same seats, the arm without the gate too, and never a
+rival's, each gate's group. For `floor_gate`: `floor_refused`, the moves of the set left out
+below the floor, and `floor_zero`, the fills left out with no gain above zero under fills first.
+For `open_cap`: `cap_days` and `cap_moves`, on an arm whose cap is open the days its queue took
+more than its knob's cap and the moves past it, on one capped the days the cap cut and the moves
+it left out. For `fills_first`: `fills_queued`, the fills queued, with the rule or without;
+`fills_past_floor`, those queued under the rule whose gain was below the floor; and
+`fills_past_cap`, those queued under the rule past the knob's cap on an arm whose cap is not
+open. All but `fills_queued` part by construction between two arms and are declared so. A pair
 (`--arms`) adds the
 rivals'
 seats as one row, both arms' seasons pooled. The landing counters are per seat on the state
@@ -3306,7 +3432,10 @@ mechanism counts.
   `union_taken_days`), which an arm with `guard_pool` on counts and an arm at 0 never does,
   whatever either plays, so the `guard_pool` row can read "did nothing" as any other. So is
   `ahead_days` (PR plan-ahead): an arm that plans ahead counts its days planned ahead and one
-  without the flag never does; a claim it held shows in the claim counts. Both
+  without the flag never does; a claim it held shows in the claim counts. So are the gates'
+  own counts (PR gates 1, all but `fills_queued`): a move below the floor that the cap would
+  have left out anyway is counted under the floor on the arm with the gate and under the cap on
+  the arm without it, in one season. Both
   rows are recorded whole. Both
   arms play one world, so equal counts with an outcome that differs is a lever that changed
   which moves were made, not how many; it did something, and the row keeps both facts

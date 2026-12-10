@@ -501,7 +501,7 @@ def test_a_run_whose_rivals_hold_records_the_key_and_their_held_days(wire: Path)
     out = replay(wire, "--seats", "RH", "SH")
     (line,) = [x for x in out.splitlines() if x.startswith("written: ")]
     p = json.loads(Path(line.removeprefix("written: ")).read_text())
-    assert p["replay_version"] == ss.REPLAY_VERSION == 26
+    assert p["replay_version"] == ss.REPLAY_VERSION == 27
     assert "25: rivals that use held slots: " in p["replay_version_why"]
     want = {"kind": "market", "rate": 0.6, "view": "season", "among": 3, "held": True}
     assert [v["opponents"] for v in p["specs"].values()] == [want, want]

@@ -385,7 +385,13 @@ class Seat:
 
     ``plan_ahead`` (PR plan-ahead) is the arm's too, the seat's own as live's private league's
     (#526): its problem plans from the next matchup when this week's adds are spent
-    (``policy.problem_of``); a mirror rival never does. Part of the seat, so of the cache's key."""
+    (``policy.problem_of``); a mirror rival never does. Part of the seat, so of the cache's key.
+
+    The gates of live's queue (PR gates 1) are the arm's too, each off by default and the seat's
+    own (a mirror rival takes none): ``floor_gate``, a move of the set below the league's floor
+    is not queued; ``open_cap``, the day's cap is open, as live's private list is
+    (``autopilot.suggestions_of``; the runner's ``_cap``); ``fills_first``, live's rule for the
+    public leagues (#515), on the seat's problem and at the executor (``policy.gated``)."""
 
     name: str
     tier: str
@@ -399,6 +405,9 @@ class Seat:
     kind: str = "seat"
     bid: bp.BidPolicy | None = None
     plan_ahead: bool = False
+    floor_gate: bool = False
+    open_cap: bool = False
+    fills_first: bool = False
 
     @property
     def reads_week(self) -> bool:
@@ -430,11 +439,13 @@ class Seat:
             self.fields.weeks_ahead,
             blended,
             self.plan_ahead,
+            self.fills_first,
         )
         if built is None:
             return policy.NONE
         built = policy.guarded(built, setup, state, self.guard, self.stake)
         decision = policy.decide(built, self.tier, self.executes, self.with_plan, self.fields)
+        decision = policy.gated(built, decision, self.floor_gate, self.fills_first)
         return policy.with_bid(built, decision, self.bid)
 
 

@@ -77,10 +77,18 @@ def test_the_capability_a_run_was_played_on():
     for nothing in (None, 0, True, "21", 2.5):
         assert cap.at(nothing) is None
     assert cap.current().replay_version == cli.REPLAY_VERSION
-    assert cap.latest() is cap.LOG[-1] and cap.at(cli.REPLAY_VERSION).id == "replay-26"
+    assert cap.latest() is cap.LOG[-1] and cap.at(cli.REPLAY_VERSION).id == "replay-27"
+    # the gates of live's queue (PR gates 1): the floor gate (#171), the private list's open cap
+    # (#494) and fills first (#515), each an arm's key, off by default; the version alone steps
+    gates = cap.latest().payload()
+    assert gates["id"] == "replay-27" and gates["kind"] == "engine"
+    assert gates["pr"] == cap.GATES1_PR == 532 and gates["replay_version"] == 27
+    assert all(gates[k] is None for k in cap.VERSIONS if k != "replay_version")
+    assert gates["takes_in"] == ["#171", "#494", "#515"]
+    assert all(cap.taken_in(n).id == "replay-27" for n in ("#171", "#494", "#515"))
     # planning ahead when the adds are spent (PR plan-ahead): live's private league's rule since
     # #526, taken in as an arm's key, off by default; it steps the replay's version alone
-    ahead = cap.latest().payload()
+    ahead = cap.LOG[-2].payload()
     assert (
         ahead["id"] == "replay-26" and ahead["kind"] == "engine" and ahead["date"] == "2026-12-10"
     )
@@ -89,17 +97,17 @@ def test_the_capability_a_run_was_played_on():
     assert ahead["takes_in"] == ["#526"] and cap.taken_in("#526").id == "replay-26"
     # the adds by week and the finish by path (PR records) add record keys and step no version:
     # dated the Central day #525 merged, no version, so a run of 25 reads the rivals' mark
-    records = cap.LOG[-2].payload()
+    records = cap.LOG[-3].payload()
     assert records["id"] == f"pr-{cap.RECORDS_PR}" and records["kind"] == "measure"
     assert records["pr"] == cap.RECORDS_PR and all(records[k] is None for k in cap.VERSIONS)
     assert records["date"] == "2026-12-08" and cap.at(25).id == "replay-25"
     # rivals that use held slots (PR rivals): a rule of the run's world, off by default
-    rivals = cap.LOG[-3].payload()
+    rivals = cap.LOG[-4].payload()
     assert rivals["id"] == "replay-25" and rivals["kind"] == "world"
     assert rivals["pr"] == cap.RIVALS_PR and rivals["replay_version"] == 25
     assert all(rivals[k] is None for k in cap.VERSIONS if k != "replay_version")
     # the finish measures (PR measures) add record keys and step no version: dated, no version
-    measures = cap.LOG[-4].payload()
+    measures = cap.LOG[-5].payload()
     assert measures["id"] == f"pr-{cap.MEASURES_PR}" and measures["kind"] == "measure"
     assert all(measures[k] is None for k in cap.VERSIONS)
     # a mark that took a live change in closes it: the take-in closes the odds calibration's

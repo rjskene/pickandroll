@@ -40,6 +40,7 @@ only.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -142,6 +143,25 @@ STASH = ("returning_dropped",)
 #: (``ahead_claims_held``: none with the flag off; ``policy.held_ahead``). So a pair of the flag
 #: on and off says how often it fired and how much of a difference is claims placed later.
 #: Never a rival's; a run where no arm plans ahead has none, so its counts are as before.
+#:
+#: The gates' counts (PR gates 1), by the arm key whose naming brings them, on each of the run's
+#: arms' seats on the exact or the surrogate tier whatever its own keys, so the arm without a gate
+#: shows what it did where the other's gate acted:
+#:
+#: - ``floor_gate``: the moves of the set the executor left out below the league's floor
+#:   (``floor_refused``) and the fills it left out under fills first for no gain above zero
+#:   (``floor_zero``); none on a seat without the gate, by construction.
+#: - ``open_cap``: the days the day's cap cut a move (``cap_days``) and the moves it cut
+#:   (``cap_moves``: each gathered move after the cap, some of which another rule would have left
+#:   out too); on a seat whose cap is open, the days it queued more moves that take a place
+#:   under the cap than its knob's ``daily_cap`` and the moves past it, the cap it opened.
+#: - ``fills_first``: the fills (an add that drops nobody, a set's or a plan's) the seat queued or
+#:   placed (``fills_queued``, on every counted seat), and on a seat under fills first those of
+#:   the set below the floor its gate holds (``fills_past_floor``) and those past the day's cap
+#:   it applied (``fills_past_cap``: of the moves queued past it, as many as were fills; none
+#:   when the cap is open).
+#:
+#: Never a rival's; a run that names no gate has none, so its counts are as before.
 SEASON: dict[str, tuple[str, ...]] = {
     "guard": ("sets_past_guard",),
     "stake": ("stake_mean", "stake_weeks_above_half"),
@@ -158,7 +178,12 @@ SEASON: dict[str, tuple[str, ...]] = {
         "ahead_claims_placed",
         "ahead_claims_held",
     ),
+    "floor_gate": ("floor_refused", "floor_zero"),
+    "open_cap": ("cap_days", "cap_moves"),
+    "fills_first": ("fills_queued", "fills_past_floor", "fills_past_cap"),
 }
+#: The gates' groups of :data:`SEASON` (PR gates 1), each named by its arm key.
+GATES = ("floor_gate", "open_cap", "fills_first")
 
 #: The queue's counts (PR E), only in a run where an arm executes ``queue``, after the guard's
 #: and the stake's (:data:`SEASON`): the days the queue took a week plan instead of the three
@@ -206,6 +231,18 @@ APART_BY_CONSTRUCTION: tuple[str, ...] = (
     # flag never does, whatever either plays; a held claim is not one of them (it shows in the
     # claims placed).
     "ahead_days",
+    # PR gates 1: the gates' own counts. A move below the floor that the cap or the week's adds
+    # would have left out anyway is counted under the floor on an arm with the gate and under
+    # the cap on one without, in one season; an arm whose cap is open counts the days its knob's
+    # cap would have cut where one capped counts those it did; and a fill let through under
+    # fills first is counted only on an arm that plays it. ``fills_queued`` is not one of them:
+    # a fill queued is a real difference.
+    "floor_refused",
+    "floor_zero",
+    "cap_days",
+    "cap_moves",
+    "fills_past_floor",
+    "fills_past_cap",
 )
 
 
@@ -297,6 +334,12 @@ class Tally:
             for t, names in self.counted.items()
             if "plan_ahead" in names
         }
+        #: A counted seat's gates (PR gates 1), each group its arm key names.
+        self.gates: dict[int, dict[str, int]] = {}
+        for t, names in self.counted.items():
+            row = {m: 0 for g in GATES if g in names for m in SEASON[g]}
+            if row:
+                self.gates[t] = row
 
     def charge(self, week: int, before: Mapping[int, int], after: Mapping[int, int]) -> None:
         """The adds that landed this morning (``executed_by`` before and after the landing),
@@ -365,6 +408,55 @@ class Tally:
         else:
             placed = sum(1 for c in state.claims.get(team, ()) if c.placed == state.day)
             row["ahead_claims_placed"] += placed
+
+    def counts_gates(self, team: int) -> bool:
+        """Whether ``team``'s seat counts the gates (PR gates 1): the runner then hands
+        :meth:`gated` what its queue left out."""
+        return team in self.gates
+
+    def gated(
+        self,
+        team: int,
+        decision: Any,
+        why: Sequence[tuple[Any, str]],
+        state: SimState,
+        cap: int,
+        opened: bool,
+    ) -> None:
+        """``team``'s decision of the day (a ``policy.Decision``), what its queue left out with
+        each rule (``why``), the state the queue left, its knob's day's cap ``cap`` and whether
+        its cap was open (``opened``): its gates' counts (PR gates 1, :data:`SEASON`)."""
+        row = self.gates.get(team)
+        if row is None:
+            return
+        rules = Counter(rule for _, rule in why)
+        queued = [
+            *state.pending.get(team, ()),
+            *(c.move for c in state.claims.get(team, ()) if c.placed == state.day),
+        ]
+        # A fill drops nobody (``fills.is_fill``); under fills first it takes no place under the
+        # day's cap.
+        fills = [m for m in queued if m.drop is None]
+        taking = len(queued) - (len(fills) if decision.fills_first else 0)
+        if "floor_refused" in row:
+            row["floor_refused"] += rules[policy.BELOW_FLOOR]
+            row["floor_zero"] += rules[policy.ZERO]
+        if "cap_days" in row:
+            cut = max(0, taking - cap) if opened else rules[policy.DAILY_CAP]
+            row["cap_days"] += 1 if cut else 0
+            row["cap_moves"] += cut
+        if "fills_queued" in row:
+            row["fills_queued"] += len(fills)
+            if decision.fills_first:
+                if decision.floor is not None and decision.gains is not None:
+                    adds = {m.add for m in fills}
+                    row["fills_past_floor"] += sum(
+                        1
+                        for m, g in zip(decision.moves, decision.gains, strict=True)
+                        if m.drop is None and m.add in adds and g < decision.floor
+                    )
+                if not opened:
+                    row["fills_past_cap"] += min(len(fills), max(0, len(queued) - cap))
 
     def took(self, team: int, steps: int) -> None:
         """``team``'s queue took a week plan today (PR E), and ``steps`` of it were queued."""
@@ -478,6 +570,8 @@ class Tally:
                 held = state.claim_counts.get(t, {}).get(policy.HELD_AHEAD, 0)
                 out[t] |= {m: float(n) for m, n in self.ahead[t].items()}
                 out[t]["ahead_claims_held"] = float(held)
+            if t in self.gates:
+                out[t] |= {m: float(n) for m, n in self.gates[t].items()}
             if self.plans:
                 out[t] |= {
                     "plan_days": float(self.plan_days.get(t, 0)),

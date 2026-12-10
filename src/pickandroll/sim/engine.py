@@ -41,6 +41,13 @@ PR take-in): ``season.recent`` (``rc``), the per-game line blended toward recent
 ``season.spread`` (``spr``), the week's spread widened for the line's error and missed games
 (#487). Their knobs, defaults, bounds and refusals are read from them, and the blend and the
 noise are theirs: the simulator hands them the day's lines and takes the answer.
+
+From the queue (#172, PR gates 1) the simulator takes three names. ``Floor`` is the floor a
+move of the set must clear (``autopilot.Floor``, its ``below`` with no scored floor): the
+simulator hands it a move's gain and the league's floor (``stream.floor_of``) and takes the
+answer. ``UNCAPPED`` is the cap live's private list is checked under
+(``autopilot.suggestions_of``). From fills first (``season.fills``, #515) come ``is_fill``, a move
+that drops nobody, and ``SWAP_BID``, the bid a swap places under the rule.
 """
 
 from __future__ import annotations
@@ -54,8 +61,16 @@ from pickandroll.season import spread as spr
 from pickandroll.season import strategy as sg
 from pickandroll.season import stream as st
 from pickandroll.season import weekly as wk
-from pickandroll.season.autopilot import TYPICAL_DAYS, TYPICAL_MIN, bid_of, typical_gain
+from pickandroll.season.autopilot import (
+    TYPICAL_DAYS,
+    TYPICAL_MIN,
+    UNCAPPED,
+    Floor,
+    bid_of,
+    typical_gain,
+)
 from pickandroll.season.calendar import Calendar, Week, monday_of
+from pickandroll.season.fills import SWAP_BID, is_fill
 from pickandroll.season.hillclimb import FLOOR_STEP, PLAN_CAP, PLAN_DEFAULT
 from pickandroll.season.moves import HELD, Move
 from pickandroll.season.progress import BLEND, DEFAULTS, LIVE_KNOBS, refused
@@ -78,15 +93,19 @@ __all__ = [
     "PLAN_CAP",
     "PLAN_DEFAULT",
     "STATS",
+    "SWAP_BID",
     "TYPICAL_DAYS",
     "TYPICAL_MIN",
+    "UNCAPPED",
     "Calendar",
+    "Floor",
     "Move",
     "Player",
     "SeasonSettings",
     "Week",
     "bid_of",
     "dl",
+    "is_fill",
     "monday_of",
     "mv",
     "pl",
