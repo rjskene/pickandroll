@@ -94,6 +94,8 @@ RIVALS_PR = 513
 RECORDS_PR = 525
 #: The plan ahead's pull request (#172, PR plan-ahead), set when it is opened.
 PLAN_AHEAD_PR = 531
+#: The first gates' pull request (#172, PR gates 1), set when it is opened.
+GATES1_PR = 0
 #: The log, oldest first (by the day it landed, then by pull request).
 LOG: tuple[Mark, ...] = (
     Mark(
@@ -316,6 +318,14 @@ LOG: tuple[Mark, ...] = (
         "figures are the previous version's.",
         replay_version=26,
         takes_in=("#526",),
+    ),
+    Mark(
+        "replay-27", "2026-12-10", GATES1_PR, "engine", "Live's queue gates for a seat",
+        "An arm's seat may play three gates of live's queue: the floor a move must clear, the "
+        "day's cap open as the private list's, and fills first; each off by default, so with "
+        "them off the figures are the previous version's.",
+        replay_version=27,
+        takes_in=("#171", "#494", "#515"),
     ),
 )  # fmt: skip
 

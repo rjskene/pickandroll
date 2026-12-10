@@ -608,7 +608,7 @@ def test_a_pair_planning_ahead_on_one_side_records_and_traces_it(data):
     assert "plan ahead, arm B (B): when its week's adds are spent" in out
     (line,) = [x for x in out.splitlines() if x.startswith("written: ")]
     p = json.loads(Path(line.removeprefix("written: ")).read_text())
-    assert p["replay_version"] == ss.REPLAY_VERSION == 26
+    assert p["replay_version"] == ss.REPLAY_VERSION == 27
     assert p["fields"]["b"]["plan_ahead"] is True and "plan_ahead" not in p["fields"]["a"]
     assert p["specs"]["b"]["plan_ahead"] is True
     counts = p["counts"]["by_season"]["2024"]["prior"]
@@ -645,6 +645,6 @@ def test_a_pair_without_the_flag_records_nothing_new(data):
     assert "plan ahead" not in out
     (line,) = [x for x in out.splitlines() if x.startswith("written: ")]
     p = json.loads(Path(line.removeprefix("written: ")).read_text())
-    assert p["replay_version"] == 26 and p["replay_version_why"].startswith("26: the plan ahead")
+    assert p["replay_version"] == 27 and "26: the plan ahead" in p["replay_version_why"]
     text = json.dumps({k: v for k, v in p.items() if k != "replay_version_why"})
     assert "plan_ahead" not in text and "ahead_" not in text

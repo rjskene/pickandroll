@@ -174,11 +174,14 @@ from .engine import (
     DEFAULTS,
     LIVE_KNOBS,
     ONE_WIN,
+    SWAP_BID,
     TYPICAL_DAYS,
     TYPICAL_MIN,
+    Floor,
     Week,
     bid_of,
     dl,
+    is_fill,
     mv,
     pl,
     rc,
@@ -190,6 +193,7 @@ from .engine import (
     typical_gain,
     wk,
 )
+from .engine import UNCAPPED as LIVE_UNCAPPED
 from .league import LeagueSpec, fpts, round_pairs, round_weeks
 from .shapes import BOOK, CONTINUOUS, DROPPED
 from .stake import level as week_stake
@@ -256,6 +260,14 @@ NO_ADDS = "NO_ADDS"
 #: A move of a seat that plans from the next matchup (PR plan-ahead, :func:`reset_of`): held to
 #: the day the adds reset, as live's list is for that day (#526), and decided again then.
 FOR_RESET = "for the reset day"
+#: A move of the set below the league's floor on a seat with the floor gate (PR gates 1,
+#: :func:`gated`), as live's queue refuses it (``autopilot.BELOW_FLOOR``); and a fill under fills
+#: first that adds nothing above zero (``autopilot.ZERO``), whatever the floor.
+BELOW_FLOOR = "below the floor"
+#: The day's cap of a seat whose arm opens it (PR gates 1, ``run``'s executor): live's own, the
+#: cap its private list is checked under (``autopilot.suggestions_of``).
+OPEN_CAP = LIVE_UNCAPPED
+ZERO = "no gain above zero"
 UNQUEUED = (
     DAILY_CAP,
     WEEK_ADDS,
@@ -266,6 +278,8 @@ UNQUEUED = (
     ALREADY_CLAIMED,
     NO_ADDS,
     FOR_RESET,
+    BELOW_FLOOR,
+    ZERO,
 )
 #: A decided move lands this long after it is made: it takes effect then, and is charged to the
 #: week of the day it is made, as Yahoo charges a free-agent add (never the week it lands in).
@@ -914,6 +928,15 @@ class Decision:
     #: (:func:`gathered`), holding it to that day, when the seat decides again.
     reset: date | None = None
     ahead: bool = False
+    #: The floor gate (PR gates 1, :func:`gated`): the league's floor a move of the set must
+    #: clear (``stream.floor_of``), None on a seat without the gate; and each of ``moves``'s own
+    #: gain on the three weeks (:func:`gains_of`, the leave-one-out gain live's queue judges),
+    #: in order, None without the gate.
+    floor: float | None = None
+    gains: tuple[float, ...] | None = None
+    #: Fills first (PR gates 1, live's #515): the executor queues the set's fills ahead of its
+    #: swaps, outside the day's cap, and a swap's claim bids :data:`SWAP_BID`.
+    fills_first: bool = False
 
 
 NONE = Decision()
@@ -1471,6 +1494,7 @@ def problem_of(
     weeks_ahead: int = WEEKS_AHEAD,
     blended: Mapping[int, Mapping[str, float]] | None = None,
     plan_ahead: bool = False,
+    fills_first: bool = False,
 ) -> Built | None:
     """The move problem for ``me`` on ``state.day``; None with no week left. Mirrors
     ``api.season_moves.build`` from in-memory inputs. This week is read through
@@ -1501,7 +1525,11 @@ def problem_of(
     of his own and the day the next week's adds count from; this week's limit stays at zero and
     the next week's counts in full, as before. The problem's ``reset`` is that day whatever the
     flag (a count's), and ``ahead`` says the seat plans from it. Without the flag, or on any
-    other day, the problem is as before."""
+    other day, the problem is as before.
+
+    ``fills_first`` (PR gates 1, an arm's, live's #515) is the problem's own: the engine's week
+    plans leave a fill out of the day's cap and never trim one. The executor's side of the rule
+    is :func:`gated`'s and :func:`queue`'s."""
     knobs = check_knobs(knobs)
     day = state.day
     weeks = setup.calendar.ahead(day, weeks_ahead)
@@ -1674,6 +1702,10 @@ def problem_of(
         floor=float(knob(knobs, "protection_floor")),
         plan_floor=float(knob(knobs, "plan_floor_points" if points else "plan_floor_cats")),
         daily_cap=int(knob(knobs, "daily_cap")),
+        # Fills first (PR gates 1, live's #515): an arm's, as live's knob file's for a public
+        # league; the engine's week plans then leave a fill out of the day's cap and never trim
+        # one (``plans.counts_free``, ``stream``'s room). False by default, as before.
+        fills_first=fills_first,
         # The stash threshold (PR G), as the live build passes the knob file's
         # (``api.season_moves.stash_threshold``): None stays None, no test, as before the reader.
         stash_threshold=stash_of(knobs),
@@ -2403,6 +2435,27 @@ def decide(
     return named(built.problem, out) if built.ahead else out
 
 
+def gated(built: Built, decision: Decision, floor_gate: bool, fills_first: bool) -> Decision:
+    """``decision`` with the arm's gates of live's queue (PR gates 1), each the seat's own and off
+    by default, for the executor (:func:`queue`) to apply. ``floor_gate``: the league's floor a
+    move of the set must clear (``stream.floor_of``: the knob ``plan_floor_cats`` or
+    ``plan_floor_points``, or in a one-win league the engine's own floor in the matchup's odds),
+    as live's queue judges each move of the three weeks' set (``autopilot.queue_of``), and each
+    move's own gain on the three weeks on the seat's plain evaluator (:func:`gains_of`, live's
+    leave-one-out gain: no season term, which live's queue does not weigh). ``fills_first``:
+    live's rule for the public leagues (#515; the seat's problem took it, :func:`problem_of`).
+    Neither: the decision as it was."""
+    if not floor_gate and not fills_first:
+        return decision
+    out = replace(decision, fills_first=fills_first)
+    if not floor_gate:
+        return out
+    gains = (
+        gains_of(mv.Evaluator(built.problem), QUEUE_SET, decision.moves) if decision.moves else ()
+    )
+    return replace(out, floor=float(st.floor_of(built.problem)), gains=gains)
+
+
 def _decide(
     built: Built,
     tier: str,
@@ -2612,13 +2665,33 @@ NO_THREE = (
 #: :data:`WHEN_READ`'s words and :data:`WHEN_READ_FAAB`'s: the categories plan floor is read only
 #: where the league counts every category.
 WHEN_READ_H2H: Mapping[str, str] = {
-    "plan_floor_cats": "either only in a league that counts every category (--h2h each_category)",
+    "plan_floor_cats": "only in a league that counts every category (--h2h each_category)",
 }
 #: Why ``plan_floor_cats`` is not read in a one-win league by a seat that would read it in one
 #: that counts every category (the format PR).
 ONE_WIN_FLOOR = (
     "a one-win league's plan floor is the engine's own, stream.PLAN_FLOOR_ODDS in the matchup's "
     "odds"
+)
+
+#: What else makes a knob read under the gates of live's queue (PR gates 1), said in the refusal's
+#: message after the others: the floor gate reads its league's plan floor on any seat that moves
+#: with the engine, and an open cap leaves ``daily_cap`` to the plans that read it.
+WHEN_READ_GATES: Mapping[str, str] = {
+    "plan_floor_cats": (
+        "the exact or the surrogate tier on an arm that plays floor_gate, in a categories league"
+    ),
+    "plan_floor_points": (
+        "the exact or the surrogate tier on an arm that plays floor_gate, in a points league"
+    ),
+    "daily_cap": (
+        "under open_cap only a week plan the exact tier executes, or the queue's rule, or a "
+        "mirror rival"
+    ),
+}
+#: Why ``daily_cap`` is not read by a seat whose arm opens the day's cap (PR gates 1).
+OPEN_CAP_UNREAD = (
+    "the arm's day's cap is open (open_cap), and it executes no week plan whose room the cap sets"
 )
 
 #: What makes each knob and field read, for the refusal's message.
@@ -2764,7 +2837,14 @@ def reads(
     moves = odds or arm.tier in TIERS
     out: dict[str, str] = {}
     out["protection_floor"] = READ if moves else STATIC
-    if odds:
+    # An open cap (PR gates 1): the seat's executor reads no cap, and the knob is left to a week
+    # plan the exact tier executes (its room by day, ``stream``; the queue's rule's trim, ``plans``)
+    # and to a mirror rival on the arm's knobs, which never opens it.
+    plans_cap = arm.tier == "exact" and (_queue(arm) or (arm.with_plan and arm.execute_plan))
+    opened = getattr(arm, "open_cap", False) and not mirrored and not plans_cap
+    if odds and opened:
+        out["daily_cap"] = OPEN_CAP_UNREAD
+    elif odds:
         out["daily_cap"] = READ
     elif arm.tier == "ranking":
         out["daily_cap"] = "the ranking tier queues one move a day, under any cap"
@@ -2803,6 +2883,11 @@ def reads(
             why = READ
         if bids and shape.scoring == scoring and why != READ:
             why = READ if three else NO_THREE
+        # The floor gate (PR gates 1) judges each move of the set against the league's floor
+        # (``stream.floor_of``) on any seat that moves with the engine.
+        gate = getattr(arm, "floor_gate", False) and arm.tier in GUARDED_TIERS
+        if gate and shape.scoring == scoring:
+            why = READ
         # In a one-win league the engine's floor is its own and the knob reaches nothing (the
         # format PR); a seat that would not read it anyway keeps its reason.
         if why == READ and name == "plan_floor_cats" and shape.one_win:
@@ -3123,7 +3208,18 @@ def queue(
     watches: the state returned is the same with it or without it.
 
     A decision planned from the next matchup (``Decision.ahead``, PR plan-ahead) is held whole to
-    the day the adds reset (:func:`held_ahead`)."""
+    the day the adds reset (:func:`held_ahead`).
+
+    The gates of live's queue (PR gates 1, :func:`gated`), each the seat's arm's and off by
+    default. Under the floor gate (``Decision.floor``) a move of the set whose own gain on the
+    three weeks (``Decision.gains``) is below the floor is left out (:data:`BELOW_FLOOR`), first,
+    as live's queue judges it before the cap; a plan's step is not judged. Under fills first
+    (``Decision.fills_first``) the set's fills (``fills.is_fill``: no drop) go ahead of its
+    swaps, each group in the set's order, take no place under the day's cap, and under the floor
+    gate need only a gain above zero (:data:`ZERO`); a swap's claim bids :data:`SWAP_BID`, as
+    live's ``autopilot.swap_bid`` (no breakout flag is modelled to exempt one). An open cap is
+    the runner's (``daily_cap`` at :data:`OPEN_CAP`). With every gate off the order, the cap and
+    the bids are as before, and ``why`` says the same."""
     if decision.ahead:
         return held_ahead(state, team, decision, daily_cap, limit, execute_plan, spots, setup, why)
     tomorrow = state.day + timedelta(1)
@@ -3221,11 +3317,40 @@ def queue(
         if why is not None:
             why.append((m, rule))
 
-    for i, m in enumerate(moves):
-        if len(kept) + len(placed) >= max(0, daily_cap):
-            for rest_ in moves[i:]:
-                left_out(rest_, DAILY_CAP)
-            break
+    # Fills first (PR gates 1, live's #515): the set's fills ahead of its swaps, each group in the
+    # set's order, then a plan's steps as gathered. Without it the order gathered.
+    fills = decision.fills_first
+    order = list(range(len(moves)))
+    if fills:
+        set_ = range(of_set)
+        order = [
+            *(i for i in set_ if is_fill(moves[i].drop)),
+            *(i for i in set_ if not is_fill(moves[i].drop)),
+            *order[of_set:],
+        ]
+    floor = None if decision.floor is None else Floor(decision.floor, None, 0)
+    # The moves that take a place under the day's cap: every one kept or placed, but a fill under
+    # fills first. Without it the count of both, so a move past the cap is left out as before.
+    capped = 0
+    for i in order:
+        m = moves[i]
+        fill = fills and is_fill(m.drop)
+        if floor is not None and i < of_set:
+            # The floor gate (PR gates 1): a move of the set judged on its own gain on the three
+            # weeks before the cap, as live's queue judges it (``autopilot.queue_of``); under
+            # fills first a fill needs only a gain above zero. A plan's step is not judged here:
+            # its plan was, as a whole.
+            gain = None if decision.gains is None else decision.gains[i]
+            if fill:
+                if gain is None or gain <= mv.EPS:
+                    left_out(m, ZERO)
+                    continue
+            elif floor.below(gain, None) is not None:
+                left_out(m, BELOW_FLOOR)
+                continue
+        if not fill and capped >= max(0, daily_cap):
+            left_out(m, DAILY_CAP)
+            continue
         wait = state.waivers.get(m.add) if waiting else None
         if wait is None and not continuous:
             full = used + len(kept) if this is None else charged(this.number)
@@ -3240,6 +3365,7 @@ def queue(
                 continue  # DROP_CLAIMED
             seen_adds.add(m.add)
             kept.append(mv.Move(m.add, m.drop))
+            capped += not fill
             continue
         if wait is None and m.add not in state.pool:
             left_out(m, NOT_ON_WIRE)
@@ -3270,9 +3396,15 @@ def queue(
         if m.drop is not None:
             claimed_drops.add(m.drop)
         churn = m.drop is not None and m.drop in held_keys
+        amount, worth = bid(i, clears)
+        if fills and not is_fill(m.drop):
+            # A swap's bid under fills first (live's ``autopilot.swap_bid``): the minimum unless
+            # its add carries a breakout flag, which the simulator does not model.
+            amount = min(amount, SWAP_BID)
         placed.append(
-            Claim(mv.Move(m.add, m.drop), state.day, clears, number, (), churn, *bid(i, clears))
+            Claim(mv.Move(m.add, m.drop), state.day, clears, number, (), churn, amount, worth)
         )
+        capped += not fill
     pending = dict(state.pending)
     pending[team] = tuple(kept)
     # Whom the seat's returning held players send (PR G), for tomorrow morning alone: the

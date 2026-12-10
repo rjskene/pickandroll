@@ -439,6 +439,32 @@ def ahead_lines(arms: Mapping[str, rn.Arm], rivals: bool) -> list[str]:
     return out
 
 
+#: What a run says of each gate of live's queue an arm plays (PR gates 1), before any path.
+GATE_WORDS = {
+    "floor_gate": (
+        "a move of the set whose own gain on the three weeks is below the league's floor is "
+        "not queued (live's queue, #171); a plan's step is not judged"
+    ),
+    "open_cap": "the day's cap is open, as live's private list is checked (#494)",
+    "fills_first": (
+        "the set's fills go ahead of its swaps, outside the day's cap, and a swap's claim bids "
+        "$0 (live's public leagues, #515)"
+    ),
+}
+
+
+def gate_lines(arms: Mapping[str, rn.Arm], rivals: bool) -> list[str]:
+    """What a run says of each gate of live's queue each arm plays (PR gates 1), before any
+    path; its rivals never play one."""
+    out = []
+    for key, arm in arms.items():
+        whose = f"arm {key.upper()} ({arm.name})" if rivals else f"arm {key}"
+        for g in rn.GATES:
+            if getattr(arm, g):
+                out.append(f"{g}, {whose}: {GATE_WORDS[g]}; its rivals never play it")
+    return out
+
+
 def base_payload(
     kind: str,
     name: str,
@@ -661,6 +687,28 @@ SEASON_NOTE = {
         "ahead_claims_held": "claims the executor held on the days the seat planned ahead that it "
         "would have placed (by the same claim rules): 0 for an arm without plan_ahead; with "
         "ahead_claims_placed it says how much of a difference is claims placed later",
+    },
+    # PR gates 1: a run's in which an arm plays a gate of live's queue, on its arms' seats on the
+    # exact or the surrogate tier, the arm without the gate too.
+    "floor_gate": {
+        "floor_refused": "moves of the set the executor left out below the league's floor (its "
+        "own gain on the three weeks): 0 for an arm without floor_gate, by construction",
+        "floor_zero": "fills the executor left out under fills_first for no gain above zero: 0 "
+        "for an arm without floor_gate or fills_first",
+    },
+    "open_cap": {
+        "cap_days": "days the day's cap left out a move; on an arm with open_cap, the days it "
+        "queued more moves that take a place under the cap than its daily_cap knob",
+        "cap_moves": "the moves the cap left out (each gathered after it, some of which another "
+        "rule would have left out too); on an arm with open_cap, the moves past its daily_cap",
+    },
+    "fills_first": {
+        "fills_queued": "fills (adds that drop nobody, the set's or a plan's) the seat queued or "
+        "placed, on every counted arm",
+        "fills_past_floor": "of them, on an arm with fills_first and floor_gate, the set's fills "
+        "below the league's floor, let through by fills first",
+        "fills_past_cap": "of them, on an arm with fills_first, those past the day's cap it "
+        "applied, let through by fills first: 0 under open_cap",
     },
 }
 
@@ -1719,8 +1767,18 @@ def task_scale(
 #: keyed by the forecaster's label (``prior``, ``oracle:0.1``), where version 2 keyed them by kind
 #: and spread (``prior:0``); 2 since its seats believe only the games played (PR B1), a version 1
 #: replay's seats having seen each season's rates.
-REPLAY_VERSION = 26
+REPLAY_VERSION = 27
 REPLAY_VERSION_WHY = (
+    "27: the gates of live's queue: an arm may name floor_gate, open_cap and fills_first (each "
+    "false by default, the seat's own, never a rival's); floor_gate leaves out a move of the set "
+    "whose own gain on the three weeks is below the league's floor (the plan floor knob, or in "
+    "a one-win league the engine's floor in the odds), as live's queue does (#171), a plan's "
+    "step not judged; open_cap opens the day's cap, as live's private list is checked (#494); "
+    "fills_first is live's rule for the public leagues (#515): the seat's problem takes it, and "
+    "the executor queues the set's fills ahead of its swaps, outside the day's cap (and with the "
+    "floor gate needing only a gain above zero), a swap's claim bidding $0; a run in which an "
+    "arm names one counts, on the arms' seats, how often each acted; with nothing new named the "
+    "figures are version 26's. "
     "26: the plan ahead: an arm may name plan_ahead (false by default), the live engine's rule "
     "for the private league since #526; on a day its seat's week has no add left and a next "
     "week is in its spans, the seat plans from the day the next week's adds count from (every "
@@ -2811,6 +2869,8 @@ def replay_plan(
     for line_ in bid_lines(arms, shapes_read, paired):
         print(line_)
     for line_ in ahead_lines(arms, paired):
+        print(line_)
+    for line_ in gate_lines(arms, paired):
         print(line_)
     for r in reads:
         for line_ in weights_lines(r.fits):

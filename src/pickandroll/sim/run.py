@@ -124,6 +124,12 @@ class Arm:
     #: plan-ahead, live's private league since #526, ``policy.problem_of``): its spec's
     #: ``plan_ahead``, false when it names none. The seat's own: a mirror rival never does.
     plan_ahead: bool = False
+    #: The gates of live's queue the arm's seat plays (PR gates 1, :data:`GATES`), each its
+    #: spec's key, false when it names none; the seat's own, never a mirror rival's: the floor
+    #: gate, the day's cap open as live's private list's, and fills first (``op.Seat``).
+    floor_gate: bool = False
+    open_cap: bool = False
+    fills_first: bool = False
 
     def seat(self) -> op.Seat:
         return op.Seat(
@@ -138,14 +144,19 @@ class Arm:
             stake=self.stake,
             bid=self.bid,
             plan_ahead=self.plan_ahead,
+            floor_gate=self.floor_gate,
+            open_cap=self.open_cap,
+            fills_first=self.fills_first,
         )
 
     def season_payload(self) -> dict[str, Any]:
         """The season fields the arm's spec names, each with its value: what its payload carries
         of them (nothing when it names neither); and ``plan_ahead`` when the arm plans ahead (PR
-        plan-ahead), so an arm that names it false records what one that names nothing does."""
+        plan-ahead), and each gate it plays (PR gates 1), so an arm that names one false records
+        what one that names nothing does."""
         out = {k: getattr(self, k) for k in policy.SEASON_FIELDS if k in self.named}
-        return out | ({PLAN_AHEAD: True} if self.plan_ahead else {})
+        out |= {PLAN_AHEAD: True} if self.plan_ahead else {}
+        return out | {g: True for g in GATES if getattr(self, g)}
 
 
 #: The keys of an arm's spec file the simulator reads (:func:`arm_of`, :func:`check_fit`); any
@@ -162,10 +173,25 @@ SPEC_KEYS = (
     *policy.SEASON_FIELDS,
     "bid",
     "plan_ahead",
+    "floor_gate",
+    "open_cap",
+    "fills_first",
     "fit_sha",
 )
 #: The spec key of an arm whose seat plans from the next matchup (PR plan-ahead).
 PLAN_AHEAD = "plan_ahead"
+#: The spec keys of the gates of live's queue an arm's seat may play (PR gates 1), each off by
+#: default: ``floor_gate``, a move of the set below the league's floor is not queued
+#: (``autopilot.queue_of``); ``open_cap``, the day's cap is open, as live's private list is
+#: checked (``autopilot.suggestions_of``); ``fills_first``, live's rule for the public leagues
+#: (#515). The counts' groups by the same names (``counts.GATES``).
+GATES = ct.GATES
+#: Why a gate reads nothing on the ranking tier (:func:`gate_of`).
+RANKING_GATE = {
+    "floor_gate": "it holds no gain in the engine's units to judge against a floor",
+    "open_cap": "it queues one move a day, under any cap",
+    "fills_first": "it makes one swap a day and no fill, and its claims bid $0 already",
+}
 
 
 #: The two plan switches of an arm's spec: the streaming plan beside the set. A spec that
@@ -226,7 +252,25 @@ def arm_of(spec: Mapping[str, Any]) -> Arm:
         named=named,
         bid=bp.of(spec["bid"]) if "bid" in spec else None,
         plan_ahead=plan_ahead_of(spec, tier),
+        **{g: gate_of(spec, tier, g) for g in GATES},
     )
+
+
+def gate_of(spec: Mapping[str, Any], tier: str, key: str) -> bool:
+    """An arm's gate ``key`` (PR gates 1, :data:`GATES`) from its spec, false when it names none.
+    Refused by name (ValueError): a value that is not true or false; and true on the ranking
+    tier (:data:`RANKING_GATE` says why it reads nothing there) or a static seat, which never
+    moves. The exact and the surrogate tiers read each (``policy.GUARDED_TIERS``)."""
+    value = spec.get(key, False)
+    if value is not True and value is not False:
+        raise ValueError(f"{key} {value!r}: true or false")
+    if value and tier not in policy.GUARDED_TIERS:
+        why = f"the ranking tier: {RANKING_GATE[key]}" if tier == "ranking" else "a static seat"
+        raise ValueError(
+            f"{key} named true on tier {tier!r}, which reads nothing of it ({why}); the exact "
+            "and the surrogate tiers play it"
+        )
+    return bool(value)
 
 
 def plan_ahead_of(spec: Mapping[str, Any], tier: str) -> bool:
@@ -270,6 +314,19 @@ def mirrored(arm: Arm) -> bool:
 _MISSING = object()
 
 
+def _quantifier(ways: int) -> str:
+    """The word before a refusal's format tail: what it says of ``ways`` ways a knob is read."""
+    return {1: "", 2: "either "}.get(ways, "each ")
+
+
+def _gate_words(known: str, a: Arm, b: Arm) -> bool:
+    """Whether a refusal of ``known`` says what makes it read under the gates of live's queue
+    (PR gates 1): only where a gate could change it, on the exact or the surrogate tier, and for
+    the day's cap only on an arm that opens it."""
+    tiers = any(arm.tier in policy.GUARDED_TIERS for arm in (a, b))
+    return tiers and (known != "daily_cap" or a.open_cap or b.open_cap)
+
+
 def same_seat(
     a: Arm, b: Arm, shapes: Sequence[policy.Shape], rivals: bool = True
 ) -> list[str] | None:
@@ -294,6 +351,7 @@ def same_seat(
             sorted(arm.opponents.items()) if rivals else None,
             arm.forecaster,
             arm.plan_ahead,
+            *(getattr(arm, g) for g in GATES),
         )
 
     if identity(a) != identity(b):
@@ -329,11 +387,13 @@ def same_seat(
             return None
         known = policy.parse_override(name)[0] if policy.is_override(name) else name
         also = policy.WHEN_READ_FAAB.get(known)
+        gates = policy.WHEN_READ_GATES.get(known) if _gate_words(known, a, b) else None
         only = policy.WHEN_READ_H2H.get(known)
         out.append(
             f"{name} ({rows[0]}; read by {policy.WHEN_READ[known]})"
             + (f", and {also}" if also else "")
-            + (f"; {only}" if only else "")
+            + (f", and {gates}" if gates else "")
+            + (f"; {_quantifier(1 + bool(also) + bool(gates))}{only}" if only else "")
         )
     if bids:
         rows = [
@@ -373,8 +433,8 @@ def counted_of(arms: Sequence[Arm]) -> tuple[str, ...]:
     PR pool): an arm of another tier that sets it reads nothing of it, and a run of such arms
     alone counts none; then ``situations`` when any of them names an override (PR dynamic
     knobs, :func:`overrides_named`); then ``plan_ahead`` when any of them plans ahead (PR
-    plan-ahead). None named or set, nothing counted, and the run's counts are as before the
-    fields."""
+    plan-ahead); then each gate any of them plays (PR gates 1, :data:`GATES`, in that order).
+    None named or set, nothing counted, and the run's counts are as before the fields."""
     names = tuple(f for f in policy.SEASON_FIELDS if any(f in arm.named for arm in arms))
     sets = any(arm.tier in policy.UNION_TIERS and arm.fields.guard_pool > 0 for arm in arms)
     over = overrides_named(arms)
@@ -384,6 +444,7 @@ def counted_of(arms: Sequence[Arm]) -> tuple[str, ...]:
         *(("guard_pool",) if sets else ()),
         *((ct.SITUATIONS_COUNTED,) if over else ()),
         *((PLAN_AHEAD,) if ahead else ()),
+        *(g for g in GATES if any(getattr(arm, g) for arm in arms)),
     )
 
 
@@ -912,13 +973,21 @@ def _rotation(teams: Sequence[int], i: int) -> list[int]:
 
 
 def _cap(strategy: Any, setup: Setup, state: SimState, team: int, week: int) -> int:
-    """The executor's cap on the adds ``team``'s strategy queues today: its ``daily_cap`` in
+    """The cap on the adds ``team``'s strategy queues today by its knobs: its ``daily_cap`` in
     force that morning (``policy.knobs_on``, PR dynamic knobs), the one its search read; 1 for a
-    strategy with no knobs (a market or a static rival)."""
+    strategy with no knobs (a market or a static rival). The executor's is this unless the
+    strategy's cap is open (:func:`_opened`)."""
     knobs = getattr(strategy, "knobs", None)
     if knobs is None:
         return 1
     return int(policy.knob(policy.knobs_on(knobs, setup, state, team, week), "daily_cap"))
+
+
+def _opened(strategy: Any) -> bool:
+    """Whether ``team``'s strategy queues under an open cap (PR gates 1): a seat whose arm plays
+    ``open_cap``, as live's private list is checked (``autopilot.suggestions_of``,
+    ``policy.OPEN_CAP``)."""
+    return bool(getattr(strategy, "open_cap", False))
 
 
 @dataclass(frozen=True)
@@ -1329,20 +1398,27 @@ def simulate(
                     # Before today's queue: the claims open are those placed on earlier days.
                     tallies[vi].reading(team, decision.returning, state)
                 tallies[vi].decided(team, decision)
-                why: list[tuple[mv.Move, str]] | None = [] if on_day is not None else None
+                # What the queue leaves out: for a traced day (PR trace), and for the gates'
+                # counts (PR gates 1) on a seat that counts them.
+                gates = tallies[vi].counts_gates(team)
+                why: list[tuple[mv.Move, str]] | None = [] if on_day is not None or gates else None
+                cap = _cap(strat, setup, state, team, week.number)
+                opened = _opened(strat)
                 state = policy.queue(
                     state,
                     team,
                     decision,
-                    _cap(strat, setup, state, team, week.number),
+                    policy.OPEN_CAP if opened else cap,
                     setup.max_weekly_adds,
                     plans[vi],
                     spots,
                     setup,
                     why=why,
                 )
-                if why:
+                if why and on_day is not None:
                     unqueued[team] = tuple(why)
+                if gates:
+                    tallies[vi].gated(team, decision, why or (), state, cap, opened)
                 # A day this week's adds are spent (PR plan-ahead): planned ahead and held, or
                 # the claims placed on it, on a seat that counts it.
                 tallies[vi].planned(team, decision, state)
@@ -1495,8 +1571,9 @@ def _counted(arms: Sequence[Arm], seated: Mapping[int, Arm]) -> dict[int, tuple[
     in each situation when any arm names an override (PR dynamic knobs), on every arm's seat,
     whatever its tier; and ``plan_ahead`` when any arm plans ahead (PR plan-ahead), on each seat
     whose arm's tier reads it (``policy.GUARDED_TIERS``), so the arm without it shows the days
-    it would have and the claims it placed on them. Empty when none is named or set. A rival's
-    seat counts none."""
+    it would have and the claims it placed on them; and each gate any arm plays (PR gates 1), on
+    each such seat too, so the arm without it shows what it did where the gate acted. Empty when
+    none is named or set. A rival's seat counts none."""
     names = counted_of(arms)
     out: dict[int, tuple[str, ...]] = {}
     for t, arm in seated.items():
