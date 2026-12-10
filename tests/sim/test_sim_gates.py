@@ -5,14 +5,17 @@ and ``fills_first`` (live's rule for the public leagues, #515).
 
 By hand at the executor: a move of the set below the floor is left out before the cap and a
 plan's step is never judged; under fills first the set's fills go ahead of its swaps and take no
-place under the cap, a fill needs only a gain above zero under the floor gate, and a swap's claim
-bids $0. ``policy.gated`` gives the floor of ``stream.floor_of`` and the leave-one-out gains a FAAB
-seat bids on; the problem takes fills first. The keys are true or false, refused where nothing
-reads them, the seat's own and never a mirror rival's; each knob read at a new site alone proves
-the site. Whole seasons cross the three with the take-in matrix's leagues and arms (held slots,
-points, both waiver kinds, continuous waivers, both formats, same-day adds, both tiers, the
-queue's rule and an arm that executes its plan on plan floors of -1), with plan-ahead, a daily
-surrogate and a split seat. A pair's record counts them; one without them records nothing new."""
+place under the cap (a plan's fill and a fill's claim neither), a fill needs only a gain above
+zero under the floor gate, and a swap's claim bids $0. ``policy.gated`` gives the floor of
+``stream.floor_of`` and the leave-one-out gains a FAAB seat bids on; the problem takes fills
+first, the seat's too. The keys are true or false, refused where nothing reads them, the seat's
+own and never a mirror rival's, and two arms apart in one are never one seat; each knob read at a
+new site alone proves the site. The open cap reaches the executor in a run, and the tally counts
+each gate by hand. Whole seasons cross the three with the take-in matrix's leagues and arms
+(held slots, points, both waiver kinds, continuous waivers, both formats, same-day adds, both
+tiers, the queue's rule and an arm that executes its plan on plan floors of -1), with plan-ahead,
+a daily surrogate and a split seat. A pair's record counts them; one without them records
+nothing new."""
 
 from __future__ import annotations
 
@@ -134,6 +137,37 @@ def test_under_fills_first_the_fills_go_first_and_take_no_place_under_the_cap():
     spent = replace(s, adds_used={ME: 2})
     got, why = queued(setup, spent, d, cap=1)
     assert got.pending[ME] == (f1,) and why == [(s1, policy.WEEK_ADDS), (s2, policy.WEEK_ADDS)]
+
+
+def test_under_fills_first_a_plan_s_fill_after_a_full_cap_still_goes():
+    """A swap of the set takes a cap of one; a streaming plan's step the arm executes beside the
+    set is a fill: under the rule it takes no place wherever it stands (live's queue counts no fill,
+    ``counts = not fill``) and goes; without the rule the cap leaves it out."""
+    setup = setup_of()
+    s, (a, b, *_), roster = wednesday_of(setup)
+    swap, step = mv.Move(a, roster[-1]), mv.Move(b, None)
+    d = policy.Decision((swap,), plan=(step,), fills_first=True)
+    got, why = queued(setup, s, d, cap=1, execute_plan=True)
+    assert got.pending[ME] == (swap, step) and why == []
+    got, why = queued(setup, s, replace(d, fills_first=False), cap=1, execute_plan=True)
+    assert got.pending[ME] == (swap,) and why == [(step, policy.DAILY_CAP)]
+
+
+def test_under_fills_first_a_fill_s_claim_takes_no_place_under_the_cap():
+    """A priority league, a swap of a free agent and a fill of a player on waivers at a cap of
+    one: under the rule the fill's claim is placed first and takes no place, so the swap goes too;
+    without it the swap takes the place and the fill waits."""
+    setup = setup_of("priority")
+    s, (a, b, *_), roster = wednesday_of(setup)
+    s = replace(s, waivers={b: Waiting(s.day + 3 * DAY, 2)})
+    swap, fill = mv.Move(a, roster[-1]), mv.Move(b, None)
+    d = policy.Decision((swap, fill), fills_first=True)
+    got, why = queued(setup, s, d, cap=1)
+    assert [c.move for c in got.claims[ME]] == [fill]
+    assert got.pending[ME] == (swap,) and why == []
+    got, why = queued(setup, s, replace(d, fills_first=False), cap=1)
+    assert not got.claims.get(ME) and got.pending[ME] == (swap,)
+    assert why == [(fill, policy.DAILY_CAP)]
 
 
 def test_with_the_floor_a_fill_needs_only_a_gain_above_zero():
@@ -271,6 +305,52 @@ def test_the_keys_reach_the_seat_s_decision_and_never_a_mirror_rival_s():
     rival = mirror.decide(setup, s, 2, setup.projection, {}, {}, None)
     assert (rival.floor, rival.gains, rival.fills_first) == (None, None, False)
     assert rn._opened(a.seat()) and not rn._opened(mirror)
+
+
+def test_the_seat_s_problem_takes_fills_first_from_its_arm(monkeypatch):
+    """The problem the seat decides on (``opponents.Seat.decide``) takes the arm's fills first, as
+    the engine reads it in its plans and its room by day."""
+    setup = setup_of()
+    s = replace(initial(setup), day=setup.calendar.weeks[1].start)
+    seen: list[bool] = []
+    real = policy.decide
+
+    def spy(built, *args, **kw):
+        seen.append(built.problem.fills_first)
+        return real(built, *args, **kw)
+
+    monkeypatch.setattr(policy, "decide", spy)
+    for on in (True, False):
+        seen.clear()
+        a = replace(arm("P", "surrogate", "market"), fills_first=on)
+        a.seat().decide(setup, s, ME, setup.projection, {}, {}, None)
+        assert seen and all(x is on for x in seen), on
+
+
+def test_two_arms_apart_in_a_gate_are_never_one_seat():
+    """Two arms apart in a knob neither reads (``plan_floor_cats`` on a surrogate in a one-win
+    league) are one seat; apart in a gate too, they are two, whichever gate."""
+    shape = policy.Shape()
+    low = arm("A", "surrogate", "market", plan_floor_cats=-1.0)
+    high = arm("A", "surrogate", "market", plan_floor_cats=50.0)
+    assert rn.same_seat(low, high, [shape]) is not None
+    for g in GATES:
+        assert rn.same_seat(replace(low, **{g: True}), high, [shape]) is None, g
+
+
+def test_the_floor_gate_reads_its_own_scoring_s_plan_floor_alone():
+    """Under the floor gate a categories league that counts every category reads
+    ``plan_floor_cats`` and never ``plan_floor_points``, and a points league the other way round:
+    the floor of ``stream.floor_of`` is the league's own."""
+    cats, points = policy.Shape(h2h="each_category"), policy.Shape(scoring="points")
+    for name, read, unread in (
+        ("plan_floor_cats", cats, points),
+        ("plan_floor_points", points, cats),
+    ):
+        low = replace(arm("A", "surrogate", "market", **{name: -1.0}), floor_gate=True)
+        high = replace(arm("A", "surrogate", "market", **{name: 50.0}), floor_gate=True)
+        assert rn.same_seat(low, high, [read]) is None, name
+        assert rn.same_seat(low, high, [unread]) is not None, name
 
 
 def test_the_plan_floor_is_read_at_the_floor_gate_alone():
@@ -430,6 +510,41 @@ def test_on_the_reset_day_an_open_cap_queues_what_the_knob_s_cap_cut():
     assert tally.gates[ME] == {"cap_days": 2, "cap_moves": 4}
 
 
+def test_an_open_cap_reaches_the_executor_in_a_run():
+    """A daily surrogate at a cap of one, the cap open against closed, in one run: the closed
+    arm's cap cuts moves; the open arm queues more than one move on some day, its queue never
+    cuts a move at the cap, and its moves past the knob's cap are counted."""
+    setup = replace(LEAGUES["priority"](), max_weekly_adds=4)
+    daily = arm("S", "surrogate", "mirror", daily_cap=1)
+    daily = replace(daily, fields=replace(daily.fields, surrogate_days=tuple(range(7))))
+    opened = replace(daily, open_cap=True)
+    (closed, open_), days = season_of(setup, daily, opened)
+    assert closed.breaches == open_.breaches == ()
+    mine = {v: [r for r in days if r.variant == v] for v in (0, 1)}
+    cut = [why for r in mine[0] for _, why in r.unqueued.get(ME, ())]
+    assert policy.DAILY_CAP in cut and closed.counts[ME]["cap_moves"] > 0
+    assert any(len(r.queued.get(ME, ())) > 1 for r in mine[1])
+    assert policy.DAILY_CAP not in [why for r in mine[1] for _, why in r.unqueued.get(ME, ())]
+    assert open_.counts[ME]["cap_moves"] > 0
+
+
+def test_under_fills_first_a_closed_cap_never_queues_more_swaps_than_the_cap():
+    """A daily surrogate under fills first at a closed cap of one, a season: no day queues more
+    than one swap, a claim included, so the moves past the cap are never more than the fills
+    queued (why ``fills_past_cap``'s bound by the fills queued never binds), and some day a fill
+    goes past the cap."""
+    setup = replace(LEAGUES["priority"](), max_weekly_adds=4)
+    daily = arm("S", "surrogate", "mirror", daily_cap=1)
+    daily = replace(daily, fields=replace(daily.fields, surrogate_days=tuple(range(7))))
+    first = replace(daily, fills_first=True)
+    (res,), days = season_of(setup, first)
+    assert res.breaches == ()
+    for r in days:
+        moves = [*r.queued.get(ME, ()), *(c.move for c in r.claims.get(ME, ()))]
+        assert sum(1 for m in moves if m.drop is not None) <= 1, r.day
+    assert res.counts[ME]["fills_past_cap"] > 0
+
+
 def test_a_split_seat_plays_the_gates_on_its_own_table():
     """The split test's season, the seat on a ``yahoo`` table of its own with the three gates."""
     from tests.sim.test_no_peek import recorded
@@ -482,6 +597,42 @@ def test_the_tally_counts_each_gate_from_what_the_queue_left_out():
         "fills_past_floor": 1,
         "fills_past_cap": 1,
     }
+
+
+def test_the_tally_of_an_open_cap_under_fills_first_counts_the_swaps_alone():
+    """By hand, an open seat under fills first: the moves past its knob's cap are the swaps past
+    it, a fill taking no place, and no fill is past a cap that is open. Then the floor refuses two
+    swaps and zeroes one fill, each counted under its own rule."""
+    setup = setup_of(adds=9)
+    s, (a, b, c, d_), roster = wednesday_of(setup)
+    s1, f1, s2, f2 = (
+        mv.Move(a, roster[-1]),
+        mv.Move(b, None),
+        mv.Move(c, roster[-2]),
+        mv.Move(d_, None),
+    )
+    tally = ct.Tally(setup, counted={ME: GATES})
+    d = policy.Decision((s1, f1, s2, f2), fills_first=True)
+    opened, why = queued(setup, s, d, cap=policy.OPEN_CAP)
+    assert opened.pending[ME] == (f1, f2, s1, s2) and why == []
+    tally.gated(ME, d, why, opened, 1, True)
+    assert tally.gates[ME] == {
+        "floor_refused": 0,
+        "floor_zero": 0,
+        "cap_days": 1,
+        "cap_moves": 1,
+        "fills_queued": 2,
+        "fills_past_floor": 0,
+        "fills_past_cap": 0,
+    }
+    gated = replace(d, floor=0.1, gains=(0.05, 0.0, 0.05, 0.2))
+    after, why = queued(setup, s, gated, cap=policy.OPEN_CAP)
+    assert after.pending[ME] == (f2,)
+    assert why == [(f1, policy.ZERO), (s1, policy.BELOW_FLOOR), (s2, policy.BELOW_FLOOR)]
+    tally.gated(ME, gated, why, after, 1, True)
+    row = tally.gates[ME]
+    assert (row["floor_refused"], row["floor_zero"]) == (2, 1)
+    assert (row["cap_days"], row["cap_moves"], row["fills_past_cap"]) == (1, 1, 0)
 
 
 # --------------------------------------------------------------------------- a pair's record
