@@ -422,6 +422,23 @@ def bid_lines(
     return out
 
 
+def ahead_lines(arms: Mapping[str, rn.Arm], rivals: bool) -> list[str]:
+    """What a run says of each arm that plans ahead (PR plan-ahead), before any path: its seat
+    plans from the next week when its week's adds are spent and holds the moves to that day, as
+    live's private league plans (#526); its rivals never do."""
+    out = []
+    for key, arm in arms.items():
+        if not arm.plan_ahead:
+            continue
+        whose = f"arm {key.upper()} ({arm.name})" if rivals else f"arm {key}"
+        out.append(
+            f"plan ahead, {whose}: when its week's adds are spent the seat plans from the day the "
+            "next week's adds count from and holds its moves to that day, when it decides again "
+            "(live's private league, #526); its rivals never plan ahead"
+        )
+    return out
+
+
 def base_payload(
     kind: str,
     name: str,
@@ -629,6 +646,21 @@ SEASON_NOTE = {
         "(standing line), every day before a week is finished among them",
         "days_behind": "simulated regular days the seat trailed the cut line by one swing or "
         "more (standing behind)",
+    },
+    # PR plan-ahead: a run's in which an arm plans ahead, on its arms' seats on the exact or the
+    # surrogate tier, the arm without the flag too.
+    rn.PLAN_AHEAD: {
+        "ahead_spent_days": "days the seat decided with its week's adds spent and a next week in "
+        "its spans: the days plan_ahead fires on, flag or not",
+        "ahead_days": "days the seat planned from the next week (every move effective from the "
+        "day the next week's adds count from, no week plan or streaming plan) and held its "
+        "decision to that day, when it decides again: 0 for an arm without plan_ahead, by "
+        "construction",
+        "ahead_claims_placed": "claims the seat placed on such days: 0 for an arm with "
+        "plan_ahead, which holds them",
+        "ahead_claims_held": "claims the executor held on the days the seat planned ahead that it "
+        "would have placed (by the same claim rules): 0 for an arm without plan_ahead; with "
+        "ahead_claims_placed it says how much of a difference is claims placed later",
     },
 }
 
@@ -1653,7 +1685,11 @@ def task_scale(
     return rn.scale_on(sa, worlds[id(sa)], arms[pair[0]], me)
 
 
-#: The replay's version in its payload: 24 since the arm's seat's draft handicap (#172, PR
+#: The replay's version in its payload: 26 since the plan ahead (#172, PR plan-ahead: an arm may
+#: name plan_ahead, live's private league's rule since #526: on a day its week's adds are spent
+#: its seat plans from the next week and holds its moves to that day; an arm that names none
+#: plays version 25's season, outcome for outcome), 25 since the rivals' held slots (PR
+#: rivals), 24 since the arm's seat's draft handicap (#172, PR
 #: handicap: a pair under a table may name the rounds its seat forfeits and makes up after the
 #: last; with none named, version 23's figures), 23 since dynamic knobs (#172, PR dynamic knobs: an arm
 #: may name overrides, a knob's value in a situation of the season's phase or the seat's
@@ -1683,8 +1719,18 @@ def task_scale(
 #: keyed by the forecaster's label (``prior``, ``oracle:0.1``), where version 2 keyed them by kind
 #: and spread (``prior:0``); 2 since its seats believe only the games played (PR B1), a version 1
 #: replay's seats having seen each season's rates.
-REPLAY_VERSION = 25
+REPLAY_VERSION = 26
 REPLAY_VERSION_WHY = (
+    "26: the plan ahead: an arm may name plan_ahead (false by default), the live engine's rule "
+    "for the private league since #526; on a day its seat's week has no add left and a next "
+    "week is in its spans, the seat plans from the day the next week's adds count from (every "
+    "candidate effective then or later, this week's limit at zero and the next week's in full, "
+    "no week plan and no streaming plan, so the queue's rule takes the three weeks' set) and "
+    "the executor holds the whole decision to that day, when the seat decides again, a claim "
+    "that would clear in the next week included; its rivals never plan ahead; a run in which "
+    "an arm names it counts, on the arms' seats, the days the flag fires on, the days planned "
+    "ahead and the claims placed and held on them; with nothing new named the figures are "
+    "version 25's. "
     "25: rivals that use held slots: a market rival's opponents block may name held (false by "
     "default); with it, on a day it draws a move a rival with an active player heard out whom an "
     "open held slot takes, told back a week or more later or not told back, moves him there and "
@@ -2763,6 +2809,8 @@ def replay_plan(
         print(f"refused: {same}")
         return 2
     for line_ in bid_lines(arms, shapes_read, paired):
+        print(line_)
+    for line_ in ahead_lines(arms, paired):
         print(line_)
     for r in reads:
         for line_ in weights_lines(r.fits):

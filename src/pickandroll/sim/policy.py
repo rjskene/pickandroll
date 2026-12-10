@@ -253,6 +253,9 @@ DROP_CLAIMED = "DROP_CLAIMED"
 READD = "READD"
 ALREADY_CLAIMED = "ALREADY_CLAIMED"
 NO_ADDS = "NO_ADDS"
+#: A move of a seat that plans from the next matchup (PR plan-ahead, :func:`reset_of`): held to
+#: the day the adds reset, as live's list is for that day (#526), and decided again then.
+FOR_RESET = "for the reset day"
 UNQUEUED = (
     DAILY_CAP,
     WEEK_ADDS,
@@ -262,6 +265,7 @@ UNQUEUED = (
     READD,
     ALREADY_CLAIMED,
     NO_ADDS,
+    FOR_RESET,
 )
 #: A decided move lands this long after it is made: it takes effect then, and is charged to the
 #: week of the day it is made, as Yahoo charges a free-agent add (never the week it lands in).
@@ -795,6 +799,13 @@ class Built:
     #: day, or none in a same-day league. The surrogate and the ranking tier count a
     #: candidate's games from then.
     lands: timedelta = LANDS_AFTER
+    #: The day the next matchup's adds count from when this week's are spent (PR plan-ahead,
+    #: :func:`reset_of`), whatever the seat; None on any other day. ``ahead``: the seat plans
+    #: from it (an arm's ``plan_ahead``, live's private league since #526), so every candidate
+    #: is effective on it or later, no week plan or streaming plan is drawn, and the executor
+    #: holds the decision to it (:func:`queue`).
+    reset: date | None = None
+    ahead: bool = False
 
 
 #: How a decision's claims bid in a FAAB league (#172, PR Fb): by the live rule
@@ -897,6 +908,12 @@ class Decision:
     #: The day's union pool (PR pool): only on the exact tier at a ``guard_pool`` above 0, None
     #: everywhere else. A count, read by no decision.
     union: PoolUnion | None = None
+    #: The problem's ``reset`` (PR plan-ahead, :class:`Built`): the day the next matchup's adds
+    #: count from when this week's are spent, None on any other day; a count's, whatever the
+    #: seat. ``ahead``: the seat planned from it, and the executor queues none of the decision
+    #: (:func:`gathered`), holding it to that day, when the seat decides again.
+    reset: date | None = None
+    ahead: bool = False
 
 
 NONE = Decision()
@@ -960,7 +977,13 @@ def gathered(
     against the week's set, so a step due can take the add or the drop of a move of the three
     weeks' set. The executor queues one move an add and skips the step, and a second move of
     one drop finds its drop gone at the landing; the names are made with the part that can
-    land together (:func:`distinct`)."""
+    land together (:func:`distinct`).
+
+    A decision planned from the next matchup (``Decision.ahead``, PR plan-ahead) gathers
+    nothing: its moves are for the day the adds reset, as live's list is (#526), and the seat
+    decides again on that day."""
+    if decision.ahead:
+        return [], []
     moves = [] if decision.plan_leads else list(decision.moves)
     steps: list[tuple[mv.Move, int]] = []
     if execute_plan or decision.plan_leads:
@@ -1419,6 +1442,24 @@ def reads_week(
     return searches or bids
 
 
+def reset_of(weeks: Sequence[Week], limits: Sequence[mv.AddLimit]) -> date | None:
+    """The day the next matchup's adds count from when the moves must wait for it (PR
+    plan-ahead, live's ``api.season_moves.plan_ahead_of``, #526): this week's adds are read and
+    none is left, and a next week is in the spans; None otherwise. Live's day is the next
+    matchup's first day, the day a move is made on; a move's day here is the day it lands, one
+    after it is made unless a free agent's add plays the day it is made (PR today), so the day
+    is the next week's add window's first (``limits[1].start``): its Monday in a same-day
+    league, its Tuesday otherwise, a move made on its Monday. This week always has a day left
+    here (:func:`problem_of` builds no problem otherwise): a day is simulated whole, so no
+    Sunday is read once its games began (live's #209)."""
+    if len(weeks) < 2 or len(limits) < 2:
+        return None
+    left = limits[0].adds
+    if left is None or left > 0:
+        return None
+    return limits[1].start
+
+
 def problem_of(
     setup: Setup,
     state: SimState,
@@ -1429,6 +1470,7 @@ def problem_of(
     returns: Mapping[int, date],
     weeks_ahead: int = WEEKS_AHEAD,
     blended: Mapping[int, Mapping[str, float]] | None = None,
+    plan_ahead: bool = False,
 ) -> Built | None:
     """The move problem for ``me`` on ``state.day``; None with no week left. Mirrors
     ``api.season_moves.build`` from in-memory inputs. This week is read through
@@ -1452,7 +1494,14 @@ def problem_of(
       projects the active players alone, with no cap and no return date: the rule before.
     - The week's spread (#487, ``spread.noise_of`` on the arm's ``rate_cv`` and ``miss_rate``):
       every team's projected week takes it, counted in days ahead from ``state.day``, and the
-      problem carries it for the seat's own weeks in the search."""
+      problem carries it for the seat's own weeks in the search.
+
+    ``plan_ahead`` (PR plan-ahead, an arm's, as live's private league plans since #526): when
+    this week's adds are spent (:func:`reset_of`), every candidate's effective day is the later
+    of his own and the day the next week's adds count from; this week's limit stays at zero and
+    the next week's counts in full, as before. The problem's ``reset`` is that day whatever the
+    flag (a count's), and ``ahead`` says the seat plans from it. Without the flag, or on any
+    other day, the problem is as before."""
     knobs = check_knobs(knobs)
     day = state.day
     weeks = setup.calendar.ahead(day, weeks_ahead)
@@ -1565,6 +1614,14 @@ def problem_of(
         )
         for i, w in enumerate(weeks)
     )
+    # This week's adds spent with a next week to plan from (PR plan-ahead, live's #526): a seat
+    # that plans ahead dates every move from the day the next week's adds count from, so none
+    # can be charged to this week's zero; the next week's adds count in full, as before.
+    reset = reset_of(weeks, limits)
+    ahead = plan_ahead and reset is not None
+    if ahead:
+        assert reset is not None
+        effective = {k: max(d, reset) for k, d in effective.items()}
     pool_n = max(1, len(setup.teams) * spots)
     # One of ``build``'s fields stays at its default here, on purpose: ``cantcut`` (#222) is
     # Yahoo's can't-cut list as read off an add page, and a simulated world has none.
@@ -1640,6 +1697,8 @@ def problem_of(
         bracket_days(setup),
         setup.bidding,
         lands=setup.lands_after,
+        reset=reset,
+        ahead=ahead,
     )
 
 
@@ -2060,7 +2119,9 @@ def exact(
         solves += 1
     plan: tuple[mv.Move, ...] = ()
     taken = None
-    if with_plan:
+    # A seat that plans from the next matchup (PR plan-ahead) draws no streaming plan: no move
+    # can land in this week, as live's route draws none then (#526).
+    if with_plan and not built.ahead:
         week_set = mv.search(
             ev,
             "week",
@@ -2191,7 +2252,13 @@ def queue_rule(built: Built, fields: Fields = DEFAULT_FIELDS) -> Decision:
     step bids on its score (:func:`step_bids`). Three solves: the three weeks' set, the week's
     set with its streaming plan, and the plans' search. The decision's union (PR pool) is the
     day's (:func:`_day_union`): the two sets' unions together, and the adds taken from a list
-    the three weeks' set's while the set stands, none on a day a plan leads."""
+    the three weeks' set's while the set stands, none on a day a plan leads.
+
+    A seat that plans from the next matchup (``Built.ahead``, PR plan-ahead) draws no week plan
+    and no streaming plan, as live's route draws neither then (#526): its decision is the three
+    weeks' set, one solve, with that set's union."""
+    if built.ahead:
+        return exact(built, QUEUE_SET, False, fields)
     drawn = draw_queue(built, fields)
     three = drawn.three
     solves = three.solves + 2
@@ -2323,10 +2390,17 @@ def decide(
 ) -> Decision:
     """The tier's decision on the day (:func:`_decide`), with the players of the seat the engine
     reads as returning that day (:func:`returning_of`, PR G: what a run that names a stash
-    threshold counts the seat's drops against)."""
+    threshold counts the seat's drops against). On a day this week's adds are spent the decision
+    carries the problem's ``reset`` (PR plan-ahead); a seat that plans from it is ``ahead``,
+    and its names of who leaves when a held player comes back are made with nothing queued
+    (:func:`named`), since the executor holds the whole decision to that day."""
     out = _decide(built, tier, executes, with_plan, fields)
     reading = returning_of(built.problem)
-    return replace(out, returning=reading) if reading else out
+    out = replace(out, returning=reading) if reading else out
+    if built.reset is None:
+        return out
+    out = replace(out, reset=built.reset, ahead=built.ahead)
+    return named(built.problem, out) if built.ahead else out
 
 
 def _decide(
@@ -3046,7 +3120,12 @@ def queue(
 
     ``why`` (PR trace): a list that is handed each gathered move left out, with its rule
     (:data:`UNQUEUED`), in the order gathered; at the day's cap every move after it. It only
-    watches: the state returned is the same with it or without it."""
+    watches: the state returned is the same with it or without it.
+
+    A decision planned from the next matchup (``Decision.ahead``, PR plan-ahead) is held whole to
+    the day the adds reset (:func:`held_ahead`)."""
+    if decision.ahead:
+        return held_ahead(state, team, decision, daily_cap, limit, execute_plan, spots, setup, why)
     tomorrow = state.day + timedelta(1)
     lands = state.day + setup.lands_after if setup is not None else tomorrow
     # What the seat means to queue (:func:`gathered`): under the queue's rule a leading plan's
@@ -3246,6 +3325,68 @@ def queue(
         recent_by=recent_by,
         sends=sends,
     )
+
+
+#: The claim count a held decision keeps (PR plan-ahead), beside :data:`state.CLAIM_COUNTS`:
+#: the claims the executor would have placed on a day the seat planned from the next matchup.
+HELD_AHEAD = "held_ahead"
+
+
+def held_ahead(
+    state: SimState,
+    team: int,
+    decision: Decision,
+    daily_cap: int,
+    limit: int | None,
+    execute_plan: bool = False,
+    spots: int | None = None,
+    setup: Setup | None = None,
+    why: list[tuple[mv.Move, str]] | None = None,
+) -> SimState:
+    """A decision planned from the next matchup (PR plan-ahead, ``Decision.ahead``) held whole to
+    the day the adds reset: live's list is for that day (#526, "for <date>, when the adds
+    reset"), and on it live's route plans from that day's adds and lists again, as the seat
+    decides again here. Nothing is queued: no free agent's add, no held-slot move and no claim,
+    a claim that would clear in the next week included. Every move of the set goes to ``why``
+    as :data:`FOR_RESET`.
+
+    What the day keeps: the fortnight's records of the recommended moves' gains, as :func:`queue`
+    keeps them on any day (live's typical gain reads the day's recommended set, planned ahead
+    or not); the names of who leaves when a held player comes back, made with nothing queued
+    (:func:`decide`); and in a waiver league the count of the claims :func:`queue` would have
+    placed today (:data:`HELD_AHEAD`), so a reader tells how much of a difference is claims
+    placed later."""
+    tried = queue(
+        state, team, replace(decision, ahead=False), daily_cap, limit, execute_plan, spots, setup
+    )
+    if why is not None:
+        why.extend((m, FOR_RESET) for m in decision.moves)
+    pending = dict(state.pending)
+    pending[team] = ()
+    pending_held = dict(state.pending_held)
+    pending_held[team] = ()
+    sends = {t: x for t, x in state.sends.items() if t != team}
+    if decision.sends:
+        sends[team] = decision.sends
+    out = replace(
+        state,
+        pending=pending,
+        pending_held=pending_held,
+        sends=sends,
+        recent=tried.recent,
+        market_recent=tried.market_recent,
+        recent_by=tried.recent_by,
+    )
+    if setup is None or not setup.waiting:
+        return out
+    drops = dict(state.pending_drops)
+    drops[team] = ()
+    would = len(tried.claims.get(team, ())) - len(state.claims.get(team, ()))
+    counts = {t: dict(c) for t, c in state.claim_counts.items()}
+    if would:
+        own = counts.setdefault(team, {})
+        own[HELD_AHEAD] = own.get(HELD_AHEAD, 0) + would
+    return replace(out, pending_drops=drops, claim_counts=counts)
 
 
 def _active_count(roster: Sequence[tuple[int, str]]) -> int:

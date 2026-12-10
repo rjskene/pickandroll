@@ -90,7 +90,7 @@ def replayed(data: Path) -> dict:
 
 def test_a_replay_keeps_each_arm_s_knobs_as_played_beside_the_specs(replayed):
     p = replayed
-    assert p["replay_version"] == ss.REPLAY_VERSION == 25
+    assert p["replay_version"] == ss.REPLAY_VERSION == 26
     assert p["specs"] == {"a": BASE, "b": DYN}
     a, b = p["resolved"]["a"]["knobs"], p["resolved"]["b"]["knobs"]
     # Every knob, the take-in's five at live's default where the spec leaves them out, and the

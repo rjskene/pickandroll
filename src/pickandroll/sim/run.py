@@ -120,6 +120,10 @@ class Arm:
     #: The arm's bid policy (PR F2, ``bid_policy.of`` its spec's ``bid`` block); None when the
     #: spec names none, and the seat bids by the live rule itself.
     bid: bp.BidPolicy | None = None
+    #: Whether the arm's seat plans from the next matchup when this week's adds are spent (PR
+    #: plan-ahead, live's private league since #526, ``policy.problem_of``): its spec's
+    #: ``plan_ahead``, false when it names none. The seat's own: a mirror rival never does.
+    plan_ahead: bool = False
 
     def seat(self) -> op.Seat:
         return op.Seat(
@@ -133,12 +137,15 @@ class Arm:
             guard=self.guard,
             stake=self.stake,
             bid=self.bid,
+            plan_ahead=self.plan_ahead,
         )
 
     def season_payload(self) -> dict[str, Any]:
         """The season fields the arm's spec names, each with its value: what its payload carries
-        of them (nothing when it names neither)."""
-        return {k: getattr(self, k) for k in policy.SEASON_FIELDS if k in self.named}
+        of them (nothing when it names neither); and ``plan_ahead`` when the arm plans ahead (PR
+        plan-ahead), so an arm that names it false records what one that names nothing does."""
+        out = {k: getattr(self, k) for k in policy.SEASON_FIELDS if k in self.named}
+        return out | ({PLAN_AHEAD: True} if self.plan_ahead else {})
 
 
 #: The keys of an arm's spec file the simulator reads (:func:`arm_of`, :func:`check_fit`); any
@@ -154,8 +161,11 @@ SPEC_KEYS = (
     *policy.FIELDS,
     *policy.SEASON_FIELDS,
     "bid",
+    "plan_ahead",
     "fit_sha",
 )
+#: The spec key of an arm whose seat plans from the next matchup (PR plan-ahead).
+PLAN_AHEAD = "plan_ahead"
 
 
 #: The two plan switches of an arm's spec: the streaming plan beside the set. A spec that
@@ -174,7 +184,9 @@ def arm_of(spec: Mapping[str, Any]) -> Arm:
     on a tier that has none, a stake with no season weight to scale or a ``bid`` key unknown or
     out of its own is refused by name. So is ``executes: queue`` on a tier other than the exact
     one (``policy.queue_refused``), and ``with_plan`` or ``execute_plan`` named beside it,
-    whatever its value: the queue's rule draws and executes its own plan (#172, PR E)."""
+    whatever its value: the queue's rule draws and executes its own plan (#172, PR E). So is a
+    ``plan_ahead`` (PR plan-ahead) that is not true or false, and one that is true on the
+    ranking tier or a static seat (:func:`plan_ahead_of`)."""
     unknown = [k for k in spec if k not in SPEC_KEYS]
     if unknown:
         raise ValueError(
@@ -213,7 +225,26 @@ def arm_of(spec: Mapping[str, Any]) -> Arm:
         stake=stake,
         named=named,
         bid=bp.of(spec["bid"]) if "bid" in spec else None,
+        plan_ahead=plan_ahead_of(spec, tier),
     )
+
+
+def plan_ahead_of(spec: Mapping[str, Any], tier: str) -> bool:
+    """An arm's ``plan_ahead`` from its spec (PR plan-ahead), false when it names none. Refused
+    by name (ValueError): a value that is not true or false; and true on the ranking tier or a
+    static seat, which plan nothing ahead: the ranking tier decides nothing on a day its week's
+    adds are spent (``policy.ranking``), flag or not, and a static seat never moves. The exact
+    and the surrogate tiers read it (``policy.GUARDED_TIERS``)."""
+    value = spec.get(PLAN_AHEAD, False)
+    if value is not True and value is not False:
+        raise ValueError(f"{PLAN_AHEAD} {value!r}: true or false")
+    if value and tier not in policy.GUARDED_TIERS:
+        where = "the ranking tier decides" if tier == "ranking" else "a static seat makes"
+        raise ValueError(
+            f"{PLAN_AHEAD} named true on tier {tier!r}: {where} nothing on a day its week's "
+            "adds are spent; the exact and the surrogate tiers plan from the next matchup"
+        )
+    return bool(value)
 
 
 def stash_named(arms: Iterable[Arm]) -> bool:
@@ -262,6 +293,7 @@ def same_seat(
             arm.execute_plan,
             sorted(arm.opponents.items()) if rivals else None,
             arm.forecaster,
+            arm.plan_ahead,
         )
 
     if identity(a) != identity(b):
@@ -340,15 +372,18 @@ def counted_of(arms: Sequence[Arm]) -> tuple[str, ...]:
     of them on a tier that builds a union pool (``policy.UNION_TIERS``) sets it above 0 (#172,
     PR pool): an arm of another tier that sets it reads nothing of it, and a run of such arms
     alone counts none; then ``situations`` when any of them names an override (PR dynamic
-    knobs, :func:`overrides_named`). None named or set, nothing counted, and the run's counts
-    are as before the fields."""
+    knobs, :func:`overrides_named`); then ``plan_ahead`` when any of them plans ahead (PR
+    plan-ahead). None named or set, nothing counted, and the run's counts are as before the
+    fields."""
     names = tuple(f for f in policy.SEASON_FIELDS if any(f in arm.named for arm in arms))
     sets = any(arm.tier in policy.UNION_TIERS and arm.fields.guard_pool > 0 for arm in arms)
     over = overrides_named(arms)
+    ahead = any(arm.plan_ahead for arm in arms)
     return (
         *names,
         *(("guard_pool",) if sets else ()),
         *((ct.SITUATIONS_COUNTED,) if over else ()),
+        *((PLAN_AHEAD,) if ahead else ()),
     )
 
 
@@ -1308,6 +1343,9 @@ def simulate(
                 )
                 if why:
                     unqueued[team] = tuple(why)
+                # A day this week's adds are spent (PR plan-ahead): planned ahead and held, or
+                # the claims placed on it, on a seat that counts it.
+                tallies[vi].planned(team, decision, state)
                 if decision.plan_leads:
                     # The queue took a plan (PR E): the steps of it queued today, as a free
                     # agent's add for the morning or as a claim placed.
@@ -1455,7 +1493,10 @@ def _counted(arms: Sequence[Arm], seated: Mapping[int, Arm]) -> dict[int, tuple[
     (PR pool), on each seat whose arm is on a tier that builds a union pool
     (``policy.UNION_TIERS``), so the arm at 0 shows its zeros beside the other's; and its days
     in each situation when any arm names an override (PR dynamic knobs), on every arm's seat,
-    whatever its tier. Empty when none is named or set. A rival's seat counts none."""
+    whatever its tier; and ``plan_ahead`` when any arm plans ahead (PR plan-ahead), on each seat
+    whose arm's tier reads it (``policy.GUARDED_TIERS``), so the arm without it shows the days
+    it would have and the claims it placed on them. Empty when none is named or set. A rival's
+    seat counts none."""
     names = counted_of(arms)
     out: dict[int, tuple[str, ...]] = {}
     for t, arm in seated.items():

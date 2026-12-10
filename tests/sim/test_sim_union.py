@@ -847,8 +847,10 @@ def test_the_season_scale_is_the_same_figure_with_the_field_on(executes, h2h, mo
 def test_the_counts_carry_the_union_s_keys_only_on_the_seats_a_run_counts():
     setup = make_setup()
     state = initial(setup)
-    # The union's entry is its own, after the guard's and the stake's (the guard PR).
-    assert ct.SEASON["guard_pool"] == UNION_KEYS and list(ct.SEASON)[-1] == "guard_pool"
+    # The union's entry is its own, after the guard's and the stake's (the guard PR), and the
+    # plan ahead's after it (PR plan-ahead).
+    assert ct.SEASON["guard_pool"] == UNION_KEYS
+    assert list(ct.SEASON) == ["guard", "stake", "guard_pool", "plan_ahead"]
     assert not set(UNION_KEYS) & set(ct.Tally(setup).rows(state)[1])
     tally = ct.Tally(setup, counted={1: ("guard_pool",), 2: ("guard_pool",), 3: ()})
     # A day: the union the seat's search took, and the adds of its set's moves the seat sent.
