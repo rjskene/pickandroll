@@ -82,7 +82,7 @@ def test_the_capability_a_run_was_played_on():
     # #526, taken in as an arm's key, off by default; it steps the replay's version alone
     ahead = cap.latest().payload()
     assert (
-        ahead["id"] == "replay-26" and ahead["kind"] == "engine" and ahead["date"] == "2026-12-09"
+        ahead["id"] == "replay-26" and ahead["kind"] == "engine" and ahead["date"] == "2026-12-10"
     )
     assert ahead["pr"] == cap.PLAN_AHEAD_PR == 531 and ahead["replay_version"] == 26
     assert all(ahead[k] is None for k in cap.VERSIONS if k != "replay_version")

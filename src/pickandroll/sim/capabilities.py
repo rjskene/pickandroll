@@ -310,7 +310,7 @@ LOG: tuple[Mark, ...] = (
         "seat's, and each path of a pair keeps its finish measures; no figure moves.",
     ),
     Mark(
-        "replay-26", "2026-12-09", PLAN_AHEAD_PR, "engine", "Planning ahead when the adds are spent",
+        "replay-26", "2026-12-10", PLAN_AHEAD_PR, "engine", "Planning ahead when the adds are spent",
         "An arm's seat may plan from the next week once its week's adds are spent and hold its "
         "moves to that day, as live's private league plans; off by default, so with it off the "
         "figures are the previous version's.",
