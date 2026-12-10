@@ -1202,7 +1202,10 @@ Tuesday otherwise, a move made on its Monday. A day is simulated whole, so live'
 Sunday read once its games began, a week with no days left) has no twin: a Sunday still has its
 games, and with its adds spent the seat plans from the next week as on any other day. With one
 add left, in the season's last week, with one week in the spans (`weeks_ahead` 1) or in a league
-with no limit, the problem is as before.
+with no limit, the problem is as before. The flag acts only for a seat that can spend its week's
+adds: a surrogate that decides on its days alone (`surrogate_days`) under a daily cap whose
+product with those days falls short of the league's adds never reaches the limit, so the flag
+never fires for it, and its season is the one without the flag. Live decides every day.
 
 **The problem** (`policy.problem_of`, `plan_ahead`): every candidate's effective day is the
 later of his own and that day (a player on waivers who clears after it keeps his clear date);
