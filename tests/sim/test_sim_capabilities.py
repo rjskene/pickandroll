@@ -82,7 +82,7 @@ def test_the_capability_a_run_was_played_on():
     # (#494) and fills first (#515), each an arm's key, off by default; the version alone steps
     gates = cap.latest().payload()
     assert gates["id"] == "replay-27" and gates["kind"] == "engine"
-    assert gates["pr"] == cap.GATES1_PR and gates["replay_version"] == 27
+    assert gates["pr"] == cap.GATES1_PR == 532 and gates["replay_version"] == 27
     assert all(gates[k] is None for k in cap.VERSIONS if k != "replay_version")
     assert gates["takes_in"] == ["#171", "#494", "#515"]
     assert all(cap.taken_in(n).id == "replay-27" for n in ("#171", "#494", "#515"))

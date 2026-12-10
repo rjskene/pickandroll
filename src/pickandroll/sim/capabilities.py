@@ -95,7 +95,7 @@ RECORDS_PR = 525
 #: The plan ahead's pull request (#172, PR plan-ahead), set when it is opened.
 PLAN_AHEAD_PR = 531
 #: The first gates' pull request (#172, PR gates 1), set when it is opened.
-GATES1_PR = 0
+GATES1_PR = 532
 #: The log, oldest first (by the day it landed, then by pull request).
 LOG: tuple[Mark, ...] = (
     Mark(
