@@ -1776,6 +1776,37 @@ def test_a_claim_whose_answer_was_not_read_keeps_its_reason_on_the_screen_and_th
     ]
 
 
+def test_a_claim_refused_for_a_blocked_roster_waits_due_and_the_digest_names_it(client):
+    """#533: Yahoo's Error 845 refused the claim (Keegan Murray flipped O to Q after the fresh
+    read); the extension logs it skipped, so the entry stays due for the late pass's comeback."""
+    q = queued(client)
+    on = [e for e in q["entries"] if e["queued"]]
+    live_league(client)
+    client.app.state.seasons.clock = lambda: NOW + timedelta(hours=1)
+    due_url = f"/seasons/{LEAGUE}/autopilot/moves/due"
+    assert on[0]["id"] in [e["id"] for e in client.get(due_url).json()["entries"]]
+    why = (
+        "blocked roster: Keegan Murray sits on IL and no longer qualifies for it (Error 845); "
+        "Yahoo answered the drop's tick: \"Player Keegan Murray is in a IL position on your "
+        'roster, but no longer qualifies for that position."; waits for the comeback'
+    )
+    assert why.endswith(ap.BLOCKED_WAITS)
+    body = pass_body(
+        [check(on[0], outcome="skipped", reason=why)],
+        mode="live",
+        outcome="skipped",
+        extension="0.11.19",
+    )
+    assert client.post(f"/seasons/{LEAGUE}/autopilot/moves", json=body).status_code == 200
+    # A live skip never sticks: the entry is still due, so the late pass retries it.
+    assert on[0]["id"] in [e["id"] for e in client.get(due_url).json()["entries"]]
+    by = {e["id"]: e for e in client.get("/autopilot/queue").json()["entries"]}
+    assert by[on[0]["id"]]["outcome"] is None
+    lines = client.get("/flags/digest").json()["moves_executor"]
+    assert lines[0].endswith("0 claimed, 1 skipped (1 waits on a blocked roster), 0 failed.")
+    assert lines[1] == f"- League {LEAGUE}: moves Wed skipped ({why})"
+
+
 def armed_of(client, league: str) -> dict:
     return json.loads((client.data_dir / "leagues" / league / "armed.json").read_text())
 

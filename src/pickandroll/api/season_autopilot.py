@@ -773,6 +773,10 @@ MOVE_OUTCOMES = ("would_claim", "claimed", "added", "skipped", "failed", "gone")
 #: A live pass's outcomes that go on the queue's entry and take it out of the day's due ones: a
 #: live skip stays due, so the late pass reads the page again (#171 PR 3).
 STICKS = ("claimed", "added", "failed", "gone")
+#: The words the extension ends a claim's skip with when Yahoo refused it for a blocked roster
+#: (#533, ``lib/moves.js`` ``WAITS``): the entry stays due and the late pass retries it after its
+#: comeback.
+BLOCKED_WAITS = "waits for the comeback"
 MOVES_RUN_OUTCOMES = ("would_claim", "nothing_due", "skipped", "claimed", "failed", "stopped")
 
 
@@ -1807,6 +1811,16 @@ def moves_digest_lines(
         verb = "would be claimed" if not by_mode["live"] else "claimed or would be claimed"
     day = (queue or {}).get("date")
     gone = f", {count['gone']} gone" if count["gone"] else ""
+    # A claim refused for a blocked roster waits for the comeback (#533): its league's line names
+    # the held player in its reason.
+    waiting = sum(
+        1
+        for e in checks
+        if e.get("outcome") == "skipped" and str(e.get("reason") or "").endswith(BLOCKED_WAITS)
+    )
+    waits_text = (
+        f" ({waiting} {'waits' if waiting == 1 else 'wait'} on a blocked roster)" if waiting else ""
+    )
     # The IL moves made for open-spot claims (#214): counted when there are any, and each skip or
     # failure on its league's line.
     il_recent = {
@@ -1841,7 +1855,7 @@ def moves_digest_lines(
         f"- Moves executor ({modes_text}): "
         + (f"{_weekday(day)}'s queue " if day else "no queue; ")
         + (f"{queued} queued, {struck} struck; " if day else "")
-        + f"{executed} {verb}, {count['skipped']} skipped, {count['failed']} failed{gone}"
+        + f"{executed} {verb}, {count['skipped']} skipped{waits_text}, {count['failed']} failed{gone}"
         + f"{il_text}."
     ]
     for lg in sorted(recent):
