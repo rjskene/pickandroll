@@ -311,6 +311,18 @@
     return null;
   }
 
+  /** What a blocked roster's claim does instead of failing (#533): Yahoo placed nothing, so it
+   * is logged ``skipped`` and stays due, and the late pass retries it after its comeback. */
+  const WAITS = "waits for the comeback";
+
+  /** A blocked roster's answer as the log keeps it (#533): ``skipped``, its reason ending in
+   * :data:`WAITS`; any other answer as it is. */
+  function blockedWaits(answer) {
+    if (!answer || !answer.blocked) return answer;
+    const reason = answer.reason || answer.message || BLOCKED;
+    return { ...answer, outcome: "skipped", reason: String(reason).endsWith(WAITS) ? reason : `${reason}; ${WAITS}` };
+  }
+
   /** ``reason`` as a blocked roster's, the held player named when ``by`` names them. */
   function blockedReason(reason, by) {
     const who = by ? `${by.player} sits on ${by.slot} and no longer qualifies for it (Error 845); ` : "";
@@ -532,7 +544,8 @@
     if (yahoo().length) {
       const said = `Yahoo answered the drop's tick: "${yahoo()[0]}"`;
       const by = blockedBy([yahoo()[0]]);
-      return by ? { outcome: "failed", reason: blockedReason(said, by), blocked: true, named: true } : { outcome: "failed", reason: said };
+      // A blocked roster waits for the comeback (#533): nothing was submitted.
+      return by ? blockedWaits({ outcome: "failed", reason: blockedReason(said, by), blocked: true, named: true }) : { outcome: "failed", reason: said };
     }
     const missing = [!s.final && "the final button is not there", !s.shown && "the submit is still hidden", !s.picked && "the form does not carry the drop alone"].filter(Boolean);
     if (missing.length) return skip(`Yahoo's claim step did not come back within ${Math.round(cap / 1000)} s: ${missing.join("; ")}`);
@@ -687,13 +700,15 @@
   /** The live pass for a submitted claim (``record``, kept by the worker from the add page's
    * read) once its answer is known: ``landed`` is ``readLanded``'s answer, null when it was not
    * recognised or never read; ``seen`` the landed page's path, heading and the claim's bid. */
-  function landedPass(record, landed, seen = null, extension = null) {
+  function landedPass(record, answer, seen = null, extension = null) {
+    // A blocked roster's claim was not placed: it waits for the comeback, due again (#533).
+    const landed = blockedWaits(answer);
     const outcome = landed ? landed.outcome : "claimed";
     // The bid Yahoo's pending claim shows (``seen.bid``: "Bid $N", none when $0; null when the
     // claim's line was not found). A placed claim at another bid than the queue's still counts:
     // it is never submitted again, and the reason says to edit it in Yahoo (step 0b, #214).
     const off = landed && outcome === "claimed" && seen && seen.bid != null && record.line.bid != null && seen.bid !== record.line.bid;
-    const reason = !landed ? unreadReason(record.at) : outcome === "failed" ? landed.reason || landed.message : off ? `placed at $${seen.bid}, the queue's $${record.line.bid}: edit the bid in Yahoo's pending claims` : null;
+    const reason = !landed ? unreadReason(record.at) : outcome === "failed" || outcome === "skipped" ? landed.reason || landed.message : off ? `placed at $${seen.bid}, the queue's $${record.line.bid}: edit the bid in Yahoo's pending claims` : null;
     const line = {
       ...record.line,
       outcome,
@@ -701,7 +716,7 @@
       message: landed ? landed.message : null,
       controls: { ...record.line.controls, landed: seen },
     };
-    return { day: record.day, mode: "live", trigger: record.trigger, outcome, reason: outcome === "failed" ? reason : null, entries: [line], extension };
+    return { day: record.day, mode: "live", trigger: record.trigger, outcome, reason: outcome === "failed" || outcome === "skipped" ? reason : null, entries: [line], extension };
   }
 
   /** "05:02", a time on this machine's clock. */
@@ -829,6 +844,8 @@
     BLOCKED,
     blockedBy,
     blockedReason,
+    blockedWaits,
+    WAITS,
     namedBlock,
     wouldFill,
     moveCheck,

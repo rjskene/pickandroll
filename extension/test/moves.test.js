@@ -769,14 +769,17 @@ test("in a live league Yahoo's alert on the drop's tick is the entry's failure, 
   assert.match(v.strip.textContent, /^pickandroll moves: live · failed: Yahoo answered the drop's tick: "This player cannot be dropped\." \(\d\d:\d\d\)$/);
 });
 
-test("Error #845 on the drop's tick is a blocked roster naming the held player (#403): no bid, no final click", async () => {
+test("Error #845 on the drop's tick is a blocked roster naming the held player (#403): no bid, no final click, and it waits (#533)", async () => {
   // 2026-11-16, 251146: the player went to IL the night before and cleared by the morning.
   const said = "Player De'Aaron Fox is in a IL position on your roster, but no longer qualifies for that position. Please edit your lineup to resolve this issue.";
   const v = await visitAdd({ answer: worker(LIVE), dom: addDom({ step: { reply: said } }) });
   assert.deepEqual(v.touched, ["click drop button 2005"]);
-  const line = sentOf(v, "moves_log")[0].run.entries[0];
-  assert.equal(line.outcome, "failed");
-  assert.equal(line.reason, `blocked roster: De'Aaron Fox sits on IL and no longer qualifies for it (Error 845); Yahoo answered the drop's tick: "${said}"`);
+  const run = sentOf(v, "moves_log")[0].run;
+  const line = run.entries[0];
+  // Nothing was submitted: a live skip, due again for the late pass after its comeback (#533).
+  assert.deepEqual([run.mode, run.outcome, line.outcome], ["live", "skipped", "skipped"]);
+  assert.equal(line.reason, `blocked roster: De'Aaron Fox sits on IL and no longer qualifies for it (Error 845); Yahoo answered the drop's tick: "${said}"; waits for the comeback`);
+  assert.equal(run.reason, line.reason);
 });
 
 test("a live league with the guard refusing, a failed check, a free-agent add or no record: nothing is touched", async () => {
@@ -1380,27 +1383,27 @@ test("the claim form's landing goes to my team page to settle, and the pending b
   const second = async (add, box, d = LIVE) => {
     const w = await visitAdd({ answer: worker(d, {}, { landing: landing(add, settle) }), dom: landedDom({ box }), url: `${SITE}/nba/${LEAGUE}/${TEAM}` });
     const run = sentOf(w, "moves_log")[0].run;
-    const before = run.outcome === "failed" ? ["moves_landed", "season_page", "moves_due", "moves_log"] : ["moves_landed", "moves_log"];
+    const before = run.outcome !== "claimed" ? ["moves_landed", "season_page", "moves_due", "moves_log"] : ["moves_landed", "moves_log"];
     assert.deepEqual([ops(w).slice(0, before.length), w.assigned], [before, []]);
     return run;
   };
   let run = await second(10279, F.parse(BOX));
   assert.deepEqual([run.outcome, run.entries[0].message, run.entries[0].controls.landed.bid, run.entries[0].controls.landed.first], ["claimed", "the claim shows among the pending transactions", 1, settle.seen]);
-  // The box shown without it: failed, the blocked roster first, the box's word beside.
+  // The box shown without it: the blocked roster first, the box's word beside; it waits (#533).
   run = await second(5471, F.parse(BOX));
-  assert.deepEqual([run.outcome, run.reason], ["failed", `${settle.answer.reason}; not among Yahoo's pending transactions`]);
-  // No box: the first read's answer stands (failed, ruling (3)).
+  assert.deepEqual([run.outcome, run.reason], ["skipped", `${settle.answer.reason}; not among Yahoo's pending transactions; waits for the comeback`]);
+  // No box: the first read's answer stands, and waits (ruling (3), #533).
   run = await second(5471, null);
-  assert.deepEqual([run.outcome, run.reason], ["failed", settle.answer.reason]);
+  assert.deepEqual([run.outcome, run.reason], ["skipped", `${settle.answer.reason}; waits for the comeback`]);
   // The due route read after the post names the held player (2026-11-16: 6606 on IL, now Q).
   const held = { player: 6606, slot: "IL", status: "Q", read_at: "2026-11-16T15:15:30Z", league: LEAGUE };
   run = await second(5471, null, { ...LIVE, held_cleared: [held] });
-  assert.equal(run.reason, `blocked roster: 6606 sits on IL with status Q (Error 845); Yahoo stayed on the claim form (${action}, "Subscribe in the app"): not placed`);
+  assert.equal(run.reason, `blocked roster: 6606 sits on IL with status Q (Error 845); Yahoo stayed on the claim form (${action}, "Subscribe in the app"): not placed; waits for the comeback`);
   // A worker that cannot keep the read: the form's answer is logged where it stands.
   const refusing = (msg, sent) => (msg.op === "moves_settling" ? { ok: false, error: "no submit of this claim on record" } : worker(LIVE, {}, { landing: landing(10279) })(msg, sent));
   v = await visitAdd({ answer: refusing, dom: landedDom({ heading: "Subscribe in the app" }), url: `${SITE}${action}` });
   assert.deepEqual([ops(v).slice(0, 4), v.assigned], [["moves_landed", "moves_settling", "moves_due", "moves_log"], []]);
-  assert.equal(sentOf(v, "moves_log")[0].run.outcome, "failed");
+  assert.equal(sentOf(v, "moves_log")[0].run.outcome, "skipped");
 });
 
 test("an answer not recognised on another page is settled on my team page too; a stale settle logs its first read (#341)", async () => {
@@ -1415,7 +1418,7 @@ test("an answer not recognised on another page is settled on my team page too; a
   const stale = { ...landing, at: Date.now() - X.LANDING_MS - 1000, settle: first };
   v = await visitAdd({ answer: worker(LIVE, {}, { records: [stale] }) });
   let run = sentOf(v, "moves_log")[0].run;
-  assert.deepEqual([run.outcome, run.reason, run.entries[0].controls.landed], ["failed", first.answer.reason, first.seen]);
+  assert.deepEqual([run.outcome, run.reason, run.entries[0].controls.landed], ["skipped", `${first.answer.reason}; waits for the comeback`, first.seen]);
   // One never recognised: claimed, its answer not read, as before.
   v = await visitAdd({ answer: worker(LIVE, {}, { records: [{ ...stale, settle: { answer: null, seen: first.seen } }] }) });
   run = sentOf(v, "moves_log")[0].run;
@@ -1468,4 +1471,29 @@ test("a player cleared to play sitting on IL or IL+ in any league's newest read 
   assert.deepEqual(checkOn(rawPage(), due({ held_cleared: [held()] })), { outcome: "skipped", reason: "10460 sits on IL with status Q: Yahoo refuses every claim until they leave it (Error 845)" });
   assert.equal(X.clearedWords([held({ slot: "IL+", status: null }), held({ player: 5765 })]), "10460 sits on IL+ with no status (and 1 more): Yahoo refuses every claim until they leave it (Error 845)");
   assert.equal(X.clearedWords(undefined), null);
+});
+
+test("only a blocked roster's answer waits for the comeback; every other refusal still fails (#533)", () => {
+  const line = X.moveCheck(entry(), { outcome: "would_claim", reason: null }, X.readAddPage(rawPage(), CLEARS), due(LIVE), READ_AT);
+  const record = { day: DAY, trigger: "routine", line, league: LEAGUE, tab: 9, at: Date.now() };
+  const action = `/nba/${LEAGUE}/${TEAM}/addplayer`;
+  // Error #845 on the landing, and the claim form's "Subscribe in the app" landing: skipped, due again.
+  const said = "Player Keegan Murray is in a IL position on your roster, but no longer qualifies for that position.";
+  const e845 = X.landedPass(record, X.readLanded({ path: `/nba/${LEAGUE}/${TEAM}`, heading: "", notes: [], errors: [said], action }));
+  assert.deepEqual([e845.outcome, e845.entries[0].outcome], ["skipped", "skipped"]);
+  assert.equal(e845.reason, `blocked roster: Keegan Murray sits on IL and no longer qualifies for it (Error 845); Yahoo answered: "${said}"; waits for the comeback`);
+  const app = X.landedPass(record, X.readLanded({ path: action, heading: "Subscribe in the app", notes: [], errors: [], action }));
+  assert.equal(app.outcome, "skipped");
+  assert.match(app.reason, /^blocked roster: Yahoo stayed on the claim form .*: not placed; waits for the comeback$/);
+  // Any other refusal on the landing or the form stays failed.
+  const other = X.landedPass(record, X.readLanded({ path: `/nba/${LEAGUE}/${TEAM}`, heading: "", notes: [], errors: ["You have reached the maximum number of adds."], action }));
+  assert.deepEqual([other.outcome, other.reason], ["failed", "You have reached the maximum number of adds."]);
+  const form = X.landedPass(record, X.readLanded({ path: action, heading: "Add Player", notes: ["Your bid is too high."], errors: [], action }));
+  assert.equal(form.outcome, "failed");
+  assert.doesNotMatch(form.reason, /waits for the comeback/);
+  // A blocked first read the settle finds among the pending claims is claimed.
+  const first = X.readLanded({ path: action, heading: "Subscribe in the app", notes: [], errors: [], action });
+  assert.equal(X.landedPass(record, X.settleLanded(first, { claim: true }, [])).outcome, "claimed");
+  // Not twice: an answer already waiting keeps one suffix.
+  assert.equal(X.blockedWaits(X.blockedWaits(first)).reason.match(/waits for the comeback/g).length, 1);
 });

@@ -1183,6 +1183,34 @@ def test_skipped_claims_alone_leave_the_moves_step_ok(tmp_path):
     assert moves.status == "ok" and moves.detail.endswith(": 2 skipped")
 
 
+def test_a_claim_waiting_on_a_blocked_roster_is_counted_apart_and_leaves_the_step_ok(tmp_path):
+    """#533: Yahoo's Error 845 after the fresh read; the extension logs the claim skipped with
+    its wait, so the step names it apart and does not fail."""
+    clock = Clock("2026-12-14 09:15")
+    later = "2026-12-14T15:20:00+00:00"
+    why = "blocked roster: Keegan Murray sits on IL and no longer qualifies for it (Error 845); x"
+    waiting = {"outcome": "skipped", "reason": f"{why}; waits for the comeback"}
+    today = [
+        {"trigger": "routine", "outcome": "claimed", "at": later},
+        {"trigger": "routine", "outcome": "claimed", "at": later},
+        {"trigger": "routine", "outcome": "skipped", "at": later, "entries": [waiting]},
+        {
+            "trigger": "routine",
+            "outcome": "skipped",
+            "at": later,
+            "entries": [{"outcome": "skipped", "reason": "the drop is protected"}],
+        },
+    ]
+    answers, _ = fresh_answers(clock, today=today)
+    ctx = make_ctx(
+        FakeAPI(answers), clock, tmp_path, routine="morning", browser=FakeBrowser(clock=clock)
+    )
+    moves = run("morning", ctx, "http://api").find("moves")
+    assert moves.status == "ok"
+    assert moves.detail.endswith(": 2 claimed, 1 skipped, 1 waits on a blocked roster")
+    assert moves.data["outcomes"] == {"claimed": 2, "skipped": 1, "waits": 1}
+
+
 # --------------------------------------------------------------------------- #403: the comebacks
 STEPS_LIVE = {
     "mode": "live",

@@ -229,6 +229,7 @@ CLAIM_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("claimed", ("claimed", "added")),
     ("failed", ("failed",)),
     ("skipped", ("skipped",)),
+    ("waits on a blocked roster", ("waits",)),
     ("gone", ("gone",)),
     ("would claim", ("would_claim",)),
 )
@@ -274,8 +275,26 @@ def claim_counts(
             continue
         for r in body.get("today") or []:
             if isinstance(r, dict) and r.get("trigger") == trigger and _from(r.get("at"), since):
-                outcomes[str(r.get("outcome"))] += 1
+                # A claim refused for a blocked roster is a skip that waits for the comeback
+                # (#533): counted apart, and like any skip it never fails the step.
+                outcome = str(r.get("outcome"))
+                outcomes["waits" if outcome == "skipped" and waits(r) else outcome] += 1
     return ClaimCounts(outcomes, unread)
+
+
+#: The words the extension ends a blocked roster's skip with (#533, ``lib/moves.js`` ``WAITS``).
+WAITS = "waits for the comeback"
+
+
+def waits(run: Mapping[str, Any]) -> bool:
+    """Whether a moves pass's run is a claim waiting on a blocked roster (#533): an entry
+    skipped with the extension's :data:`WAITS`."""
+    return any(
+        isinstance(e, dict)
+        and e.get("outcome") == "skipped"
+        and str(e.get("reason") or "").endswith(WAITS)
+        for e in run.get("entries") or []
+    )
 
 
 #: How long the fresh read waits on my team page (#403): the extension posts it within seconds.

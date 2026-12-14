@@ -663,14 +663,24 @@ page, from PR 2:
     - **A blocked roster is read as such.** Yahoo's Error #845 ("Player … is in a IL position on
       your roster, but no longer qualifies for that position") on the drop's tick or the landing,
       or a landing on the claim form's own path headed "Subscribe in the app", logs the claim
-      `failed` with "blocked roster: <player> sits on IL …". The held player is named from #845's
+      `skipped` with "blocked roster: <player> sits on IL …; waits for the comeback" (#533,
+      extension 0.11.19; `failed` before). Yahoo placed nothing, the live log drops the submit's
+      record, and a live skip does not stick, so the entry stays due and the late pass, comeback
+      first, places it once the player leaves the IL. The evening pass runs no comeback: a claim
+      still blocked there skips under the `held_cleared` rule. Every other refusal stays
+      `failed`, and a first read the settle finds among the pending claims is `claimed`. The case:
+      at the 09:15 pass on 2026-12-14 Keegan Murray (225248, 258901) and Dylan Harper (252098)
+      went from O to Q at about 09:17, after the fresh read and before the claims; their four
+      claims were logged `failed` and never retried. The held player is named from #845's
       words, else from the due route's `held_cleared` read after the landing (on my team page the
       page is posted first). The form's `disabled_add` marker is no sign of it: it is on every
       claim form read since 2026-10-24, the claims that went in included.
-    - **The moves step counts its claims.** "4 pages opened in 4 leagues: 2 claimed, 2 failed":
-      the pass's own runs (its trigger, from its start) by outcome. A failed claim fails the step,
-      so the watchdog and the slate reports see it; skips alone never do, and the steps after it
-      run either way.
+    - **The moves step counts its claims.** "4 pages opened in 4 leagues: 2 claimed, 1 failed, 1
+      waits on a blocked roster": the pass's own runs (its trigger, from its start) by outcome, a
+      skip that waits for the comeback counted apart (#533). A failed claim fails the step, so the
+      watchdog and the slate reports see it; skips and waits never do, and the steps after it run
+      either way. The digest's moves line adds "(n wait on a blocked roster)" after its skips, and
+      the league's line gives the reason, held player named.
     - **The comeback before the claims (#403 PR 2, extension 0.11.15).** A fresh read that still
       names a cleared player blocks every claim in that league until the player leaves the IL. So
       the morning and late passes run that league's comeback first (step `comebacks`). The step
