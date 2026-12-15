@@ -164,17 +164,18 @@ def _counter(v: Mapping[str, Any], names: Mapping[int, str]) -> str:
     c = v.get("counter")
     if v["verdict"] != of.COUNTER or not c:
         return str(v["verdict"])
-    return f"counter, {_named(c['give'], names)} for {_named(c['get'], names)}"
+    return f"counter with {_named(c['give'], names)} for {_named(c['get'], names)}"
 
 
 def line(offer: Mapping[str, Any], names: Mapping[int, str]) -> str:
-    """An offer to me and its verdict in one line, players by name and no team."""
+    """An offer to me and its verdict in one line, players by name and no team. Each deal names
+    what I give first."""
     v = offer.get("verdict") or {}
     terms = terms_of(offer)
     said = (
         "an offer whose players are not read"
         if terms is None
-        else f"{_named(terms[1], names)} offered for {_named(terms[0], names)}"
+        else f"they want {_named(terms[0], names)} for {_named(terms[1], names)}"
     )
     out = f"{said}: {_counter(v, names)}"
     if v.get("reason") and terms is not None:

@@ -351,7 +351,7 @@ def test_a_changed_verdict_keeps_the_one_before_it_and_a_read_keeps_both(client)
     assert o["verdict"]["verdict"] == "reject" and o["was"]["verdict"] == "accept"
     assert o["give"] == [ids["Paul Reed"]]
     names = {ids["Paul Reed"]: "Paul Reed", ids["Cooper Flagg"]: "Cooper Flagg"}
-    assert sv.line(o, names) == "Cooper Flagg offered for Paul Reed: reject (x); earlier: accept"
+    assert sv.line(o, names) == "they want Paul Reed for Cooper Flagg: reject (x); earlier: accept"
     # The same verdict again is no change.
     assert (
         "was"
@@ -380,7 +380,7 @@ def test_an_offer_is_alerted_once(client):  # noqa: F811
     offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
     [a] = judge(client)["alerts"]
     assert a["trid"] == 3 and a["title"] == f"pickandroll {LEAGUE}: trade offer, accept"
-    assert a["text"].startswith("Cooper Flagg offered for Paul Reed: accept (the season goes up")
+    assert a["text"].startswith("They want Paul Reed for Cooper Flagg: accept (the season goes up")
     assert "Team" not in a["text"]
     # Not marked sent: it is offered again. Marked: never again, whatever the verdict becomes.
     assert len(judge(client)["alerts"]) == 1
@@ -395,7 +395,7 @@ def test_the_digest_names_the_offer_and_the_private_leagues_only_by_count(client
     judge(client)
     md = client.get("/flags/digest").json()["markdown"]
     assert "### Trade offers" in md
-    assert f"- {LEAGUE}: Cooper Flagg offered for Paul Reed: accept" in md
+    assert f"- {LEAGUE}: they want Paul Reed for Cooper Flagg: accept" in md
     o = {"trid": 1, "direction": "to_me", "give": [1], "get": [2]}
     private = sv.digest_lines("100002", [o, {**o, "direction": "from_me"}], {1: "A", 2: "B"}, True)
     assert private == ["- 100002: 1 trade offer open, judged in the app"]
