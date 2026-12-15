@@ -11,10 +11,11 @@ The season comes first: this week alone decides nothing, and is shown beside the
 A counter takes my season up and my three weeks up by more than :data:`MARGIN` times the standard
 error of the deal itself (``trades.errors``: every traded player's line off by the week's spread,
 #487). The other side may lose up to :data:`THEIR_LOSS` times their own error, so in the model
-they lose nothing that can be told from noise. The search takes the deals that give the whole set
-of players they asked for first, and my other players only when none of those passes. Within a
-group the deal that gains me most over the three weeks is the counter: a margin of one error
-filters noise, and the best of hundreds of deals is still partly the luckiest.
+they lose nothing that can be told from noise. The search gives the whole set of players they
+asked for first, and my other players only when none of those deals passes; in each, an even swap
+before an uneven one (:func:`stages`). Within a stage the deal that gains me most over the three
+weeks is the counter: a margin of one error filters noise, and the best of many deals is still
+partly the luckiest.
 
 A deal that leaves the other side an open spot is priced with the best free agent in it, or their
 loss is overstated. My own open spot is never counted, so my gain stands without it.
@@ -204,52 +205,60 @@ def passes(table: Table, w: Weighed) -> bool:
 Deal = tuple[tuple[int, ...], tuple[int, ...]]
 
 
-def deals_for_asked(
+def stages(
     asked: Sequence[int], mine: Sequence[int], theirs: Sequence[int]
-) -> Iterator[Deal]:
-    """The deals that give the whole set they asked for: for one of their players, for two, and
-    for as many as they asked for (up to three); one player asked for goes with each other one of
-    mine too, for one of theirs."""
+) -> Iterator[Iterator[Deal]]:
+    """The deals to try, in the order they are tried: a later stage runs only when no deal of an
+    earlier one passes. First those that give the whole set they asked for, then those that give
+    none of it; and in each, as many players back as go before any other count, since a side that
+    sends two for one gives up more than an open spot's best add shows.
+
+    1. The asked-for players for as many of theirs (up to three).
+    2. The asked-for players for one or two of theirs; a single one with each other player of
+       mine, for one of theirs.
+    3. Another player of mine for one of theirs.
+    4. Two others for one, and one other for two."""
     give = tuple(asked)
-    for n in sorted({1, 2, min(len(give), 3)}):
-        for get in combinations(theirs, n):
-            yield give, get
-    if len(give) == 1:
-        for x in mine:
-            if x not in give:
+    even = min(len(give), 3)
+    others = [k for k in mine if k not in set(give)]
+    yield ((give, get) for get in combinations(theirs, even))
+
+    def uneven() -> Iterator[Deal]:
+        for n in (1, 2):
+            if n != even:
+                for get in combinations(theirs, n):
+                    yield give, get
+        if len(give) == 1:
+            for x in others:
                 for y in theirs:
                     yield (*give, x), (y,)
 
+    yield uneven()
+    yield (((x,), (y,)) for x in others for y in theirs)
 
-def deals_for_others(
-    asked: Sequence[int], mine: Sequence[int], theirs: Sequence[int]
-) -> Iterator[Deal]:
-    """The deals that give none of the players they asked for: one for one, two for one and one
-    for two."""
-    others = [k for k in mine if k not in set(asked)]
-    for x in others:
-        for y in theirs:
-            yield (x,), (y,)
-    for pair in combinations(others, 2):
-        for y in theirs:
-            yield pair, (y,)
-    for x in others:
-        for get in combinations(theirs, 2):
-            yield (x,), get
+    def others_uneven() -> Iterator[Deal]:
+        for pair in combinations(others, 2):
+            for y in theirs:
+                yield pair, (y,)
+        for x in others:
+            for get in combinations(theirs, 2):
+                yield (x,), get
+
+    yield others_uneven()
 
 
 def search(
     table: Table, offer: tr.Trade, stop: Callable[[], bool] | None = None
 ) -> tuple[Weighed | None, int]:
-    """The counter to ``offer`` (:func:`passes`) that gains me most over the three weeks, None
-    when no deal passes, and how many deals were tried. The second group runs only when the first
-    has none. Raises :class:`Unfinished` when ``stop`` says so before the end."""
+    """The counter to ``offer`` (:func:`passes`): of the first of the :func:`stages` with a deal
+    that passes, the one that gains me most over the three weeks. None when no deal passes. With
+    how many deals were tried. Raises :class:`Unfinished` when ``stop`` says so before the end."""
     mine, theirs = table.players(table.me), table.players(offer.theirs)
     as_offered = (frozenset(offer.give), frozenset(offer.get))
     tried = 0
-    for group in (deals_for_asked, deals_for_others):
+    for stage in stages(offer.give, mine, theirs):
         best: Weighed | None = None
-        for give, get in group(offer.give, mine, theirs):
+        for give, get in stage:
             if (frozenset(give), frozenset(get)) == as_offered:
                 continue
             if stop is not None and stop():

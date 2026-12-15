@@ -119,13 +119,25 @@ def test_my_other_players_are_tried_only_when_no_deal_with_the_asked_one_passes(
     assert v.kind == of.COUNTER and 11 not in v.counter.trade.give
 
 
-def test_every_player_they_asked_for_is_in_the_first_groups_deals():
-    deals = list(of.deals_for_asked([11, 12], [11, 12, 13], [21, 22, 23]))
-    assert {g for g, _ in deals} == {(11, 12)}
-    assert {len(get) for _, get in deals} == {1, 2}
-    one = list(of.deals_for_asked([11], [11, 12, 13], [21, 22]))
-    assert ((11,), (21,)) in one and ((11,), (21, 22)) in one and ((11, 13), (22,)) in one
-    assert all(11 not in g for g, _ in of.deals_for_others([11], [11, 12, 13], [21, 22]))
+def test_the_stages_give_the_asked_for_set_first_and_an_even_swap_before_an_uneven_one():
+    theirs = [21, 22, 23]
+    even, uneven, other, other_uneven = map(list, of.stages([11], [11, 12, 13], theirs))
+    assert even == [((11,), (y,)) for y in theirs]
+    assert ((11,), (21, 22)) in uneven and ((11, 13), (22,)) in uneven
+    assert all(11 in g and len(g) != len(get) for g, get in uneven)
+    assert other == [((x,), (y,)) for x in (12, 13) for y in theirs]
+    assert ((12, 13), (21,)) in other_uneven and ((12,), (21, 22)) in other_uneven
+    # Two asked for: the whole set goes in every deal of the first two stages.
+    both, back, *_ = map(list, of.stages([11, 12], [11, 12, 13], theirs))
+    assert {g for g, _ in [*both, *back]} == {(11, 12)}
+    assert {len(x) for _, x in both} == {2} and {len(x) for _, x in back} == {1}
+
+
+def test_an_even_swap_that_passes_stops_the_search_before_the_uneven_deals():
+    levels = {**LEVELS, 1: {11: 1.0, 12: 0.8, 13: 0.6}, 2: {21: 1.1, 22: 1.0, 23: 0.5}}
+    t = table(levels, their_loss=5.0, margin=0.0)
+    best, tried = of.search(t, trade([12], [23]))
+    assert len(best.trade.give) == len(best.trade.get) == 1 and tried == 2
 
 
 def test_an_unfinished_search_judges_nothing():
