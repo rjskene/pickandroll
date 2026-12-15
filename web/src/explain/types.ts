@@ -30,7 +30,8 @@ export type FigureId =
   | "keep-rule"
   | "queue-choice"
   | "fills-first"
-  | "bids-trades"
+  | "bids-claims"
+  | "trade-verdict"
   | "day-line"
   | "signin-check"
   | "daily-flow"
@@ -140,6 +141,7 @@ export type FormulaId =
   | "category-odds"
   | "bid"
   | "claim-odds"
+  | "trade-error"
   | "executes-at";
 
 /** How a sample's number is printed: decimals, a time of day from minutes, or dollars. */

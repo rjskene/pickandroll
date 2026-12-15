@@ -106,7 +106,7 @@ export function dayLanes(day: Day, room: boolean): Lane[] {
   return [
     { name: "nightly copy", sub: "03:30 · after the cut-over", segs: point(M(3, 30), "the VM's data folder copied to the Mac: adds and updates, never deletes", "copied at 03:30; the watchdog checks the stamp at 06:45", "waits for its 03:30 timer") },
     { name: "sign-in check", sub: "04:50 · both sites", segs: point(M(4, 50), "one page a site: the private league's My Team link, the projection source's Logout link; a page that did not load tried three times", "both signed in; a site out would post an alert naming the one command the user runs on the Mac", "waits for its 04:50 timer") },
-    { name: "daily chain", sub: "window 05:00 to 06:20", segs: routine(WIN.daily, M(5, 30), "exports → the private league's pages → every public league refreshed, paced → the solves → Start Active → lineups today and tomorrow, comebacks drop first → a changed roster solved again → the queue → the digest", "window open to 06:20: a retry pass before 05:45 for a league the refresh missed") },
+    { name: "daily chain", sub: "window 05:00 to 06:20", segs: routine(WIN.daily, M(5, 30), "exports → the private league's pages → every public league refreshed, paced → the solves → Start Active → lineups today and tomorrow, comebacks drop first → a changed roster solved again → the queue → my trade offers read and judged → the digest", "window open to 06:20: a retry pass before 05:45 for a league the refresh missed") },
     { name: "watchdog", sub: "06:45", segs: point(M(6, 45), "today's daily marker with no failed step, the API answering, the Mac's copy stamp under 72 hours old", "checked at 06:45; anything else posts an alert and a line on the ops issue", "waits for 06:45") },
     { name: "Monday recorder", sub: "window 06:00 to 12:00, Mondays", segs: mon ? routine(WIN.monday, M(6, 20), "last week recorded; the scorecard, projected against actual; the hill-climb's verdict and at most one change; the week's first queue under the new setting", "window open to 12:00") : [{ a: 0, b: DAY_END, k: "block", l: "not a Monday: the recorder runs once a week" }] },
     {
@@ -122,7 +122,7 @@ export function dayLanes(day: Day, room: boolean): Lane[] {
       ],
     },
     { name: "morning pass", sub: "window 07:45 to 14:30 · timer 09:15", segs: routine(WIN.morning, M(9, 25), sun ? "nothing due: Sunday's entries wait for the 22:30 execute time; Start Active Players where due" : "my team pages read fresh, comebacks where a cleared IL player blocks claims, then each due entry's page checked and the claim placed (live) or logged (dry run); Start Active Players where opened", "window open to 14:30: a pass run by hand still may") },
-    { name: "late pass", sub: "window 15:00 to 20:30", segs: routine(WIN.late, M(15, 10), "the moves still due after fresh reads and comebacks, IL moves, Start Active Players after a roster change, the opened leagues solved again; today's lineups left to the pre-tip pass, which is on", "window open to 20:30") },
+    { name: "late pass", sub: "window 15:00 to 20:30", segs: routine(WIN.late, M(15, 10), "the moves still due after fresh reads and comebacks, IL moves, Start Active Players after a roster change, the opened leagues solved again, my trade offers read and judged; today's lineups left to the pre-tip pass, which is on", "window open to 20:30") },
     {
       name: "pre-tip pass · when on",
       sub: "checks every 5 min from 09:00 · off by default",
@@ -136,7 +136,7 @@ export function dayLanes(day: Day, room: boolean): Lane[] {
       ],
     },
     { name: "evening build", sub: "window 21:00 to 21:30", segs: routine(WIN.build, M(21, 15), "exports again, every public league re-read and re-solved, the queue rebuilt on the day's information (struck and executed entries kept by id), each placed claim judged again", "window open to 21:30") },
-    { name: "evening pass", sub: "22:40 · hard stop 22:58", marks: [{ at: M(22, 58), k: "stop" }], segs: routine(WIN.evening, M(22, 50), sun ? "the IL moves and cancels placed claims need, then Sunday's claims, due since 22:30; then the adds-left report for the new week" : "the IL moves placed claims need, the cancels the build judged, fresh reads, the remaining due claims, Start Active, one read of a pending claim's page", "open to the hard stop", "from 22:58 it opens nothing: the queue's day ends at 23:00") },
+    { name: "evening pass", sub: "22:40 · hard stop 22:58", marks: [{ at: M(22, 58), k: "stop" }], segs: routine(WIN.evening, M(22, 50), sun ? "the IL moves and cancels placed claims need, then Sunday's claims, due since 22:30; my trade offers read and judged; then the adds-left report for the new week" : "the IL moves placed claims need, the cancels the build judged, fresh reads, the remaining due claims, Start Active, one read of a pending claim's page, my trade offers read and judged", "open to the hard stop", "from 22:58 it opens nothing: the queue's day ends at 23:00") },
     {
       name: "lineup move · tip-off 18:00",
       sub: "no veto window: reversible until their tip-off",

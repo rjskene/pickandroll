@@ -120,3 +120,18 @@ test("the weekly example agrees with the category odds", () => {
   }
   assert.equal(fmt(sum, 2), "2.04", "the reading's sum");
 });
+
+test("the trade example follows the rule, and its counter is the formula's sample (#536)", () => {
+  const [offered, ...tried] = exampleRows("moves", "trade-offers");
+  const weeks = (cell: string) => {
+    const m = /^([+−][\d.]+)(?:, error ([\d.]+))?$/.exec(cell);
+    assert.ok(m, cell);
+    return { change: num(m[1]), error: m[2] === undefined ? NaN : Number(m[2]) };
+  };
+  assert.ok(offered[1] !== "up" || weeks(offered[2]).change < 0, "as offered, it is not one to accept");
+  const passing = tried.filter((r) => r[1] === "up" && weeks(r[2]).change > weeks(r[2]).error && weeks(r[3]).change >= -weeks(r[3]).error);
+  assert.deepEqual(passing.map((r) => r[0]), ["A for Player D"]);
+  for (const r of tried) assert.equal(r[4].startsWith("passes"), passing.includes(r), r[0]);
+  const f = FORMULAS["trade-error"];
+  assert.equal(passing[0][2], `+${f.given[0].value}, error ${shown(f.check()[3], f.steps[3].shown)}`);
+});
