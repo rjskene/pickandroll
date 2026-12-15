@@ -115,7 +115,7 @@ export const daily: Track = {
             "every public league refreshed from Yahoo, paced, with a retry pass before 05:45",
             "the moves solve per league, 90 seconds each, with its decision-log entry; Start Active where due",
             "lineups for today and tomorrow, a cleared IL player's comeback with its drop first",
-            "a league whose roster changed is solved again; then the [queue] and the digest",
+            "a league whose roster changed is solved again; then the [queue], my trade offers and the digest",
           ],
         },
         {
@@ -141,7 +141,8 @@ export const daily: Track = {
             ["lineups", "05:43", "today and tomorrow set; one comeback, its drop first"],
             ["re-solve", "05:46", "the comeback's league, on its new roster"],
             ["queue", "05:48", "four entries"],
-            ["digest", "05:50", "posted"],
+            ["trade offers", "05:49", "every categories league read; one offer to me, judged"],
+            ["digest", "05:52", "posted"],
           ],
         },
         read: [{ text: "A failed line posts an alert; the watchdog reads the marker's eight steps at 06:45" }],
@@ -305,7 +306,7 @@ export const daily: Track = {
             "today's lineups, unless the pre-tip pass is on",
             "fresh team-page reads, comebacks, the claims due",
             "IL moves: an eligible player out to an open IL slot; a cleared one back, their drop first if full",
-            "Start Active Players after any roster change; every league opened is solved again",
+            "Start Active after any roster change; leagues opened solved again; last, my trade offers",
           ],
         },
         {
@@ -338,6 +339,7 @@ export const daily: Track = {
             ["IL", "Player D, out and listed eligible, to the open IL slot"],
             ["Start Active Players", "pressed after the roster change"],
             ["solve", "the league solved again on its new roster"],
+            ["trade offers", "a new offer to me read and judged; the verdict sent to the user's phone"],
           ],
         },
         read: [
@@ -443,7 +445,10 @@ export const daily: Track = {
         },
         {
           text: "Then my team pages read fresh, the remaining claims, Start Active, one read of a pending claim's page",
-          sub: ["no comeback this late: the drop's or the player's game has begun"],
+          sub: [
+            "no comeback this late: the drop's or the player's game has begun",
+            "last, my trade offers: read in every categories league, and each one to me judged",
+          ],
         },
         {
           text: "A hard stop at 22:58: from then it opens nothing; the queue's day ends at 23:00",

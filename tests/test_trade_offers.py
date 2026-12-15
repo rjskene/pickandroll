@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import stat
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 
@@ -152,6 +152,22 @@ def test_several_players_a_side_and_a_block_of_drops_beside_the_terms():
 )
 def test_terms_that_are_not_certain_are_not_read(change):
     assert pages.parse_trade_page(change(*blocks()), "100001") is None
+
+
+def test_the_offers_page_gives_the_day_the_trade_counts_from():
+    html = fixture("viewtrade.html")  # "... the lineup for Friday, Dec 18."
+    assert pages.parse_trade_day(html, date(2026, 12, 15)) == date(2026, 12, 18)
+    assert pages.parse_trade_day(html, date(2026, 12, 18)) == date(2026, 12, 18)
+    # Past, too far ahead, another year's weekday, no note, no such month or day: not known.
+    for read in (date(2026, 12, 19), date(2026, 10, 21), date(2025, 12, 15)):
+        assert pages.parse_trade_day(html, read) is None
+    for words in ("Friday, Foo 18", "Friday, Dec 41", "soon"):
+        assert (
+            pages.parse_trade_day(html.replace("Friday, Dec 18", words), date(2026, 12, 15)) is None
+        )
+    # The page gives no year: a day in January is next year's.
+    new_year = html.replace("Friday, Dec 18", "Saturday, Jan 2")
+    assert pages.parse_trade_day(new_year, date(2026, 12, 30)) == date(2027, 1, 2)
 
 
 def test_the_players_are_kept_with_the_offer_and_named_in_the_view(client):  # noqa: F811

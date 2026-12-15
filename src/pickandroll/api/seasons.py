@@ -3800,8 +3800,10 @@ class SeasonService:
         if kind == "trade":
             with self.lock(league):
                 sides = pages.parse_trade_page(page.html, league)
+                counts = pages.parse_trade_day(page.html, nba_today(at))
+                days_out = None if counts is None else (counts - nba_today(at)).days
                 doc, which = season_offers.read_page(
-                    season_offers.load(folder), info["trid"], at, sides, s.my_team_id
+                    season_offers.load(folder), info["trid"], at, sides, s.my_team_id, days_out
                 )
                 if which is None:
                     raise pages.PageError(f"offer {info['trid']} was not seen on my team page")

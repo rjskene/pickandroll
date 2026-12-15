@@ -53,6 +53,7 @@ class TradeLeague:
     #: Every team's unchanged weeks, projected once per snapshot.
     seed: tr.Evaluator
     me: int
+    today: date
     first_day: date
     review_days: int
     trade_end: date | None
@@ -66,6 +67,12 @@ class TradeLeague:
     so_far_read: frozenset[int]
     names: dict[int, str]
     players: dict[int, Player]
+
+    @property
+    def counts_from(self) -> date:
+        """The day a trade agreed today counts from: the morning after the league's review days,
+        as Yahoo's own page has it (2 review days: agreed Tuesday, on Friday's lineup)."""
+        return max(self.today + timedelta(days=self.review_days + 1), self.first_day)
 
 
 def review_days(s: SeasonSettings) -> int:
@@ -179,6 +186,7 @@ def build(
         league=league,
         seed=seed,
         me=mine,
+        today=today,
         first_day=since,
         review_days=review_days(s),
         trade_end=s.trade_end_date,
@@ -227,7 +235,7 @@ def proposal(
     if effective is not None:
         day, rule = max(effective, built.first_day), "requested"
     else:
-        day, rule = built.first_day + timedelta(days=built.review_days), "review"
+        day, rule = built.counts_from, "review"
     return tr.Trade(built.me, team, tuple(give), tuple(get), day), rule
 
 

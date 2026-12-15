@@ -1881,9 +1881,9 @@ def test_a_trade_with_this_weeks_opponent_scores_both_sides(client):
         assert mine["horizons"][key]["before"] == pytest.approx(
             moves["horizons"][key]["base"], abs=2e-3
         )
-    # Accepted today, processed after the league's two-day review.
+    # Accepted today, on the lineup the morning after the league's two review days.
     assert (t["first_day"], t["review_days"]) == ("2026-10-21", 2)
-    assert (t["effective"], t["effective_rule"]) == ("2026-10-23", "review")
+    assert (t["effective"], t["effective_rule"]) == ("2026-10-24", "review")
     assert mine["roster"]["valid"] and theirs["roster"]["valid"]
     flagg = next(p for p in t["players"] if p["name"] == "Cooper Flagg")
     assert (flagg["from"], flagg["to"]) == (10, 4)

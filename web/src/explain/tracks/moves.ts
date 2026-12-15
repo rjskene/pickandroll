@@ -1,8 +1,9 @@
-// The moves and trades track (#285): the overview (#282), then six steps, from the weekly odds
-// to the queue's choice, fills first and to bids, claims and trades. Every card is bullets: key
-// ideas with their sub-ideas, two levels, no paragraphs (the user's rule, #282). Sources are
-// docs/ADD_DROP.md, docs/AUTOPILOT.md, season/weekly.py, season/plans.py, season/picks.py,
-// season/reserve.py, season/fills.py, api/season_queue.py and the keep rule in season/moves.py;
+// The moves and trades track (#285): the overview (#282), then seven steps, from the weekly odds
+// to the queue's choice, fills first, bids and claims, and the verdict on a trade offer (#536).
+// Every card is bullets: key ideas with their sub-ideas, two levels, no paragraphs (the user's
+// rule, #282). Sources are docs/ADD_DROP.md, docs/AUTOPILOT.md, season/weekly.py, season/plans.py,
+// season/picks.py, season/reserve.py, season/fills.py, season/offers.py, season/trades.py,
+// api/season_queue.py and the keep rule in season/moves.py;
 // the overview's times are the routines' (the daily track's day line).
 import type { Track } from "../types";
 
@@ -11,7 +12,7 @@ export const moves: Track = {
   title: "Moves & trades",
   short: "Moves",
   lede: "Which add and drop raises my expected categories, this week and over three, without costing the season.",
-  labels: ["Overview", "Weekly odds", "Horizons", "Keep rule", "The queue", "Fills first", "Bids & trades"],
+  labels: ["Overview", "Weekly odds", "Horizons", "Keep rule", "The queue", "Fills first", "Bids & claims", "Trade offers"],
   steps: [
     {
       id: "overview",
@@ -28,7 +29,7 @@ export const moves: Track = {
         },
         {
           text: "Claims: a sized [faab|FAAB] bid in the public leagues; claim odds in the private league",
-          sub: ["a trade is scored the same way; nothing ever sends one"],
+          sub: ["a trade offer to me is judged on the season and the three weeks: accept, counter or reject"],
         },
         {
           text: "Automated on the VM: the day's [queue] is built at 05:00 and again at 21:00",
@@ -345,10 +346,10 @@ export const moves: Track = {
       },
     },
     {
-      id: "bids-trades",
-      title: "Size the bid, show the odds, score the trade",
-      kicker: "bids, claims, trades",
-      figure: "bids-trades",
+      id: "bids-claims",
+      title: "Size the bid, show the odds",
+      kicker: "bids and claims",
+      figure: "bids-claims",
       bullets: [
         {
           text: "Public leagues: [faab|FAAB], continuous waivers of two days, four adds a week",
@@ -370,13 +371,9 @@ export const moves: Track = {
             "adds spent: the list is for the next matchup's first day",
           ],
         },
-        {
-          text: "A proposed trade is scored on both horizons with the season beside",
-          sub: ["the least costly drop and the best fill named; the margin that makes it neutral reported"],
-        },
         { text: "Bid sizing is a knob at 1.0; the hill-climb never steps it" },
       ],
-      source: ["docs/ADD_DROP.md · the two kinds of league, trades", "docs/AUTOPILOT.md · the bid rule, planning ahead", "season/autopilot.py · bid_of", "api/season_queue.py"],
+      source: ["docs/ADD_DROP.md · the two kinds of league", "docs/AUTOPILOT.md · the bid rule, planning ahead", "season/autopilot.py · bid_of", "api/season_queue.py"],
       example: {
         title: "A claim in a public league, and one in the private league",
         lead: [
@@ -399,7 +396,68 @@ export const moves: Track = {
           { text: "Had the flag lifted the move's line, the bid would stay $3: the gain already counts it" },
           { text: "With no add or must-add flag the swap would bid $0; a fill of the same worth would bid $3" },
           { text: "A struck bid stands as a $0 claim; a cleared free agent is added at once for $0" },
-          { text: "A trade is scored the same way, both horizons and the season beside; nothing sends it" },
+        ],
+      },
+    },
+    {
+      id: "trade-offers",
+      title: "Judge each trade offer: accept, counter or reject",
+      kicker: "trade offers",
+      figure: "trade-verdict",
+      bullets: [
+        {
+          text: "An offer to me is judged on my rest of season and my three weeks",
+          sub: ["this week's change is shown and decides nothing"],
+        },
+        { text: "Accept: my season goes up, my three weeks no worse" },
+        {
+          text: "Counter: they ask for a player of mine, and a search finds a deal that clears two margins",
+          formula: "trade-error",
+          sub: [
+            "my season up, my three weeks up by over my [trade-error|margin of error]",
+            "their three weeks down by no more than theirs",
+            "both margins are the user's knobs, one standard error each",
+          ],
+        },
+        {
+          text: "The search: the players they asked for, then my others; in each, even swaps before uneven deals",
+          sub: ["a later group only when no deal of an earlier one passes"],
+        },
+        {
+          text: "Reject: everything else",
+          sub: ["an offer not judged says why; the next pass tries again"],
+        },
+        {
+          text: "A trade the user enters is scored too, for both sides",
+          sub: ["both horizons, the season beside; the least costly drop, the best fill and the neutral margin named"],
+        },
+        {
+          text: "Verdicts only: the user answers on Yahoo, and nothing here accepts, rejects or sends a trade",
+          sub: ["the user's phone gets an offer's first verdict, once"],
+        },
+      ],
+      source: ["docs/ADD_DROP.md · the trade evaluator, the verdict on an offer", "season/offers.py · judge, stages", "season/trades.py · error_of"],
+      example: {
+        title: "One offer to me, judged: their Player B for my Player A",
+        lead: [
+          {
+            text: "As offered it is not one to accept, so the search tries other players of theirs for Player A",
+            sub: ["three-week changes in expected categories, each with its error; players and figures made up"],
+          },
+        ],
+        table: {
+          head: ["Deal", "my season", "my three weeks", "their three weeks", "result"],
+          rows: [
+            ["as offered: A for B", "down", "−0.10", "+0.21", "not accepted: the search starts"],
+            ["A for Player C", "up", "+0.12, error 0.15", "−0.02, error 0.14", "fails: my gain is inside my error"],
+            ["A for Player D", "up", "+0.42, error 0.18", "−0.11, error 0.16", "passes: the counter"],
+            ["A for Player E", "up", "+0.55, error 0.20", "−0.34, error 0.17", "fails: their loss is beyond their error"],
+          ],
+        },
+        read: [
+          { text: "The verdict: counter, asking for Player D in place of Player B" },
+          { text: "An even swap passed, so no uneven deal was tried, nor any other player of mine" },
+          { text: "Had my season gone up with my three weeks no worse, the verdict was accept, with no search" },
         ],
       },
     },

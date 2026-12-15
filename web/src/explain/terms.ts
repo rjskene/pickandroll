@@ -40,6 +40,7 @@ export const GLOSSARY: Term[] = [
   { id: "fill", term: "Fill", def: "An add with no drop, into an open spot or one an IL move frees. Public leagues: queued before swaps, any gain above zero, outside the day's cap." },
   { id: "swap", term: "Swap", def: "An add with a drop. Public leagues: it clears the noise floor, leaves the week's last two adds until Friday, bids $0 unless flagged add or must-add." },
   { id: "recut", term: "No quick re-cut", def: "A player added within three days is dropped only for a move worth more than the typical gain, or when they are out." },
+  { id: "trade-error", term: "Margin of error", def: "One standard error of what a deal changes for a side: each traded player's line off by the week's spread, one at a time, the parts taken as independent." },
   { id: "live-guard", term: "Live guard", def: "Enough dry-run days in the log (lineups: seven, two fully checked), no stop file, the user's click; read again on every live run." },
   // The floor (#462): the in-season page's second face, its cast and the ribbon's stages.
   { id: "the-floor", term: "The floor", def: "The in-season page's second face: the agents at work over the week, from the run logs, the live progress files and each day's queue." },

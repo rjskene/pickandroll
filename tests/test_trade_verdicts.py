@@ -7,16 +7,18 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from pickandroll.api import season_offers as so
+from pickandroll.api import season_trades as st
 from pickandroll.api import season_verdicts as sv
 from pickandroll.season import offers as of
 from pickandroll.season import progress as pg
 from pickandroll.season import trades as tr
-from tests.test_season import LEAGUE, NOW, client, trade_league  # noqa: F401
+from tests.test_season import LEAGUE, NOW, client, fixture, trade_league  # noqa: F401
 from tests.test_trade_offers import blocks, post, team_page, to_me
 from tests.test_trades import LEVELS, MON, WEEKS, league, player, trade
 
@@ -327,6 +329,42 @@ def test_an_offer_read_from_yahoos_own_pages_is_judged(client):  # noqa: F811
     assert judge(client)["judged"] == [3]
     o = the_offer(client)
     assert o["verdict"]["verdict"] == "accept" and o["verdict"]["offer"]["give"] == o["give"]
+
+
+def test_a_trade_counts_from_the_morning_after_the_review_whenever_the_rosters_were_read():
+    """Yahoo's pages of 2026-12-14 and 2026-12-15, in a league with two review days."""
+
+    def counts(today, review=2, read_late=False):
+        first = today + timedelta(days=int(read_late))
+        built = SimpleNamespace(today=today, first_day=first, review_days=review)
+        return st.TradeLeague.counts_from.fget(built)
+
+    assert counts(date(2026, 12, 14)) == date(2026, 12, 17)
+    assert counts(date(2026, 12, 15)) == date(2026, 12, 18)
+    # A week read once the day's games began projects from tomorrow: the trade's day stays.
+    assert counts(date(2026, 12, 15), read_late=True) == date(2026, 12, 18)
+    assert counts(date(2026, 12, 15), review=0) == date(2026, 12, 16)
+
+
+def test_an_offer_counts_from_the_day_on_its_own_page(client):  # noqa: F811
+    trade_league(client)
+    html = fixture("viewtrade.html")
+    path = "/4/viewtrade?trid=3"
+    post(client, team_page(to_me(3)), only="trades")
+    # A page whose day cannot be right gives its players and no day: the league's review, 10-24.
+    post(client, html, path=path)
+    judge(client)
+    o = the_offer(client)
+    assert "days_out" not in o and o["verdict"]["offer"]["effective"] == "2026-10-24"
+    # The page's own day, four days out here, is another input: judged again from that day.
+    post(client, html.replace("Friday, Dec 18", "Sunday, Oct 25"), path=path)
+    assert the_offer(client)["verdict"]["reason"] == sv.CHANGED
+    assert judge(client)["judged"] == [3]
+    o = the_offer(client)
+    assert o["days_out"] == 4 and o["verdict"]["offer"]["effective"] == "2026-10-25"
+    # It stays with the offer when my team page is read again.
+    post(client, team_page(to_me(3)), at=NOW + timedelta(hours=1), only="trades")
+    assert the_offer(client)["days_out"] == 4
 
 
 def test_a_verdict_is_judged_again_when_a_roster_changes(client):  # noqa: F811

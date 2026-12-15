@@ -333,11 +333,11 @@ export function FillsFirst() {
 const PUBLIC = ["continuous waivers, 2 days", "every available player is W", "claims land at the overnight run", "cleared free agent: $0, at once", "4 adds a week", "a swap: $0 unless flagged", "struck bid: a $0 claim", "an armed league claims it live"];
 const PRIVATE = ["free agents, not waivers", "an add plays the same night", "1-day waivers by priority", "no FAAB, so no bid", "odds at an assumed rival rate", "5 adds a week", "a week is one win: matchup odds", "suggestions only, by hand"];
 
-/** How a bid is sized, the two kinds of league apart, and what a trade score reports. */
-export function BidsTrades() {
+/** How a bid is sized, and the two kinds of league apart. */
+export function BidsClaims() {
   const col = (x: number, lines: string[]) => lines.map((l, i) => <text key={l} className="sm" x={x} y={126 + i * 14}>{l}</text>);
   return (
-    <svg viewBox="0 0 420 332" role="img" aria-label="How a bid is sized, the public FAAB leagues beside the pinned private league, and the trade score">
+    <svg viewBox="0 0 420 272" role="img" aria-label="How a bid is sized, and the public FAAB leagues beside the pinned private league">
       <Arrow id="ex-ah-bid" />
       <rect className="node" x="20" y="20" width="110" height="40" rx="7" />
       <text className="lbl" x="75" y="38" textAnchor="middle">
@@ -372,18 +372,95 @@ export function BidsTrades() {
         private league (31822)
       </text>
       {col(227, PRIVATE)}
-      <rect className="win" x="20" y="254" width="380" height="52" rx="6" />
-      <text className="lbl" x="32" y="272">
-        a proposed trade
-      </text>
-      <text className="sm" x="32" y="287">
-        scored on both horizons, the season beside · least costly drop and best fill named
-      </text>
-      <text className="sm" x="32" y="299">
-        the margin that makes it neutral reported · nothing sends or accepts a trade
-      </text>
-      <text className="sm" x="20" y="326">
+      <text className="sm" x="20" y="262">
         the sizing knob stays at 1.0: the hill-climb does not step it
+      </text>
+    </svg>
+  );
+}
+
+const VERDICTS: [string, string, string[]][] = [
+  ["accept", "win g", ["my season goes up", "my three weeks no worse"]],
+  ["counter", "win a", ["not one to accept, but a", "deal clears both margins"]],
+  ["reject", "node", ["no deal clears both, or", "they ask for none of mine"]],
+];
+const SEARCH: [string, string, string][] = [
+  ["1", "asked for", "even swaps"],
+  ["2", "asked for", "uneven deals"],
+  ["3", "my others", "even swaps"],
+  ["4", "my others", "uneven deals"],
+];
+
+/** The verdict on a trade offer (#536): what it is judged on, the three answers, a counter's two
+ * margins and the order the search tries its deals in. */
+export function TradeVerdict() {
+  return (
+    <svg viewBox="0 0 420 330" role="img" aria-label="A trade offer judged on my season and my three weeks: accept, counter or reject; a counter clears two margins of error, and the search tries the players asked for first, even swaps before uneven ones">
+      <Arrow id="ex-ah-trade" />
+      <rect className="node hot" x="20" y="14" width="380" height="38" rx="7" />
+      <text className="lbl ink" x="210" y="30" textAnchor="middle">
+        an offer to me: my rest of season, my three weeks
+      </text>
+      <text className="sm ink" x="210" y="45" textAnchor="middle">
+        this week is shown beside, and decides nothing
+      </text>
+      {VERDICTS.map(([name, cls, why], i) => {
+        const x = 20 + i * 130;
+        return (
+          <g key={name}>
+            <path className="arrow" d={`M${x + 60} 52v16`} markerEnd="url(#ex-ah-trade)" />
+            <rect className={cls} x={x} y="74" width="120" height="58" rx="7" />
+            <text className="lbl" x={x + 60} y="93" textAnchor="middle">
+              {name}
+            </text>
+            {why.map((l, k) => (
+              <text key={l} className="sm" x={x + 60} y={109 + k * 13} textAnchor="middle">
+                {l}
+              </text>
+            ))}
+          </g>
+        );
+      })}
+      <text className="lbl" x="20" y="160">
+        a counter clears two margins, over the three weeks
+      </text>
+      <rect className="win b" x="20" y="170" width="185" height="40" rx="7" />
+      <text className="lbl" x="112" y="187" textAnchor="middle">
+        my gain
+      </text>
+      <text className="sm" x="112" y="201" textAnchor="middle">
+        above my margin of error
+      </text>
+      <rect className="win b" x="215" y="170" width="185" height="40" rx="7" />
+      <text className="lbl" x="307" y="187" textAnchor="middle">
+        their loss
+      </text>
+      <text className="sm" x="307" y="201" textAnchor="middle">
+        no more than their margin of error
+      </text>
+      <text className="lbl" x="20" y="238">
+        the search, one group at a time
+      </text>
+      {SEARCH.map(([n, who, how], i) => {
+        const x = 20 + i * 98;
+        return (
+          <g key={n}>
+            <rect className="node" x={x} y="248" width="86" height="40" rx="7" />
+            <text className="lbl xs" x={x + 43} y="265" textAnchor="middle">
+              {n} · {who}
+            </text>
+            <text className="sm" x={x + 43} y="280" textAnchor="middle">
+              {how}
+            </text>
+            {i < 3 && <path className="arrow" d={`M${x + 86} 268h9`} markerEnd="url(#ex-ah-trade)" />}
+          </g>
+        );
+      })}
+      <text className="sm" x="20" y="307">
+        the next group only when no deal of this one passes
+      </text>
+      <text className="sm" x="20" y="321">
+        in a group, the deal that gains me most over the three weeks is the counter
       </text>
     </svg>
   );

@@ -37,8 +37,9 @@ def table(
     built: season_trades.TradeLeague, moves: season_moves.Built, knobs: Mapping[str, Any]
 ) -> of.Table:
     """What the league's offers are judged on. A player's season is his value from the day a
-    trade agreed today takes effect, as the trade report has it (#151)."""
-    effective = built.first_day + timedelta(days=built.review_days)
+    trade agreed today takes effect, as the trade report has it (#151): one day for the offer and
+    every counter, so they compare."""
+    effective = built.counts_from
     season = {}
     for key in built.league.rates:
         player = built.players.get(key)
@@ -79,12 +80,13 @@ def inputs_of(
     knobs: Mapping[str, Any],
 ) -> str:
     """A digest of what a verdict rests on: the day, the projection exports, the two rosters (each
-    player with his slot and status), the offer's terms and the two margins."""
+    player with his slot and status), the offer's terms, its day and the two margins."""
     body = [
         today.isoformat(),
         sorted([n, t] for n, t in exports),
         [sorted([k, slot, status or ""] for k, slot, status in r) for r in rosters],
         [sorted(side) for side in terms_of(offer) or ((), ())],
+        offer.get("days_out"),
         of.knobs_of(knobs),
     ]
     return hashlib.sha256(json.dumps(body).encode()).hexdigest()[:16]
@@ -99,6 +101,7 @@ def _weighed(w: of.Weighed) -> dict[str, Any]:
     return {
         "give": list(t.give),
         "get": list(t.get),
+        "effective": t.effective.isoformat(),
         "week": r(w.week),
         "three": r(w.three),
         "three_error": r(w.error),
@@ -132,13 +135,17 @@ def unjudged(reason: str, inputs: str, at: datetime) -> dict[str, Any]:
 def offer_trade(
     built: season_trades.TradeLeague, offer: Mapping[str, Any], today: date
 ) -> tr.Trade:
-    """The offer as a trade, checked against the rosters as read (``season_trades.proposal``)."""
+    """The offer as a trade, checked against the rosters as read (``season_trades.proposal``). It
+    counts from the day its own page gave, moved on when that was read on an earlier day, else
+    from the day the league's review gives."""
     terms = terms_of(offer)
     if terms is None or offer.get("team_id") is None:
         raise of.NotJudged(NO_TERMS)
+    out = offer.get("days_out")
+    day = None if out is None else today + timedelta(days=int(out))
     try:
         trade, _ = season_trades.proposal(
-            built, int(offer["team_id"]), list(terms[0]), list(terms[1]), None, today
+            built, int(offer["team_id"]), list(terms[0]), list(terms[1]), day, today
         )
     except season_trades.Refused as exc:
         for team, players, whose in (
