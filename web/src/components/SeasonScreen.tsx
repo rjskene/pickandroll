@@ -19,6 +19,7 @@ import {
   type SeasonMatchup,
   type SeasonPlayer,
   type SeasonView,
+  type TradeOffer,
   type WeekPlan,
   type WeekProjection,
 } from "../api";
@@ -105,6 +106,9 @@ import {
   stashText,
   tradeOfferLine,
   tradeOfferPlayers,
+  tradeCountsFrom,
+  tradeDeals,
+  tradeVerdictView,
   tradeOffersNote,
   statusTitle,
   statusTone,
@@ -139,6 +143,7 @@ import {
   planAheadNote,
   refusedOf,
 } from "../season";
+import { signed } from "../format";
 import { DRAWER_WIDTH, isShown, SEASON_CARDS, SEASON_SHEET, SEASON_VIEWS, seasonKeys, stepHighlight, type DrawerState, type Half, type SeasonCardId, type SeasonViewId } from "../keys";
 import { useDrawer, useHotkeys, useViews } from "../useKeys";
 import { FlagBreakdown, FlagInfo, FlagTag } from "./FlagExplain";
@@ -1132,8 +1137,57 @@ function PicksBlock({ m, s, name }: { m: MovesPayload; s: SeasonView; name: Name
   );
 }
 
-/** My pending trade offers as Yahoo lists them (#535), both directions, with when they were read.
- * Nothing here judges or answers one. */
+/** The verdict on an offer to me (#536): what to do, then the offer's and the counter's figures.
+ * Nothing here answers the offer. */
+function OfferVerdict({ o, players }: { o: TradeOffer; players?: Record<string, string> }) {
+  const v = tradeVerdictView(o, players);
+  if (!v) return null;
+  const deals = tradeDeals(o.verdict);
+  const from = tradeCountsFrom(o.verdict);
+  return (
+    <>
+      <p className="small" title={o.verdict?.at ? `judged ${centralDayClock(o.verdict.at)}` : undefined}>
+        <span className={`tag ${v.tone}`}>{v.word}</span> {v.text}
+      </p>
+      {deals.length > 0 && (
+        <table className="season-table tight">
+          <thead>
+            <tr>
+              <th />
+              <th className="num" title="my change in expected categories over the next three weeks, with the deal's standard error">
+                my 3 weeks
+              </th>
+              <th className="num" title="their change in expected categories over the next three weeks, with the deal's standard error">
+                their 3 weeks
+              </th>
+              <th className="num" title="my rest of the season from the trade's day, in the scorer's value units">
+                my season
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {deals.map(({ label, deal: d }) => (
+              <tr key={label}>
+                <td>{label}</td>
+                <td className={`num ${gainTone(d.three, 0)}`}>
+                  {signed(d.three)} <span className="dim">±{d.three_error.toFixed(2)}</span>
+                </td>
+                <td className="num">
+                  {signed(d.their_three)} <span className="dim">±{d.their_three_error.toFixed(2)}</span>
+                </td>
+                <td className={`num ${d.season_up ? "good" : "bad"}`}>{signed(d.season, 1)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {from && <p className="dim small">{cap(from)}.</p>}
+    </>
+  );
+}
+
+/** My pending trade offers as Yahoo lists them (#535), both directions, with when they were read
+ * and, for those to me, the verdict (#536). */
 function TradeOffers({ s }: { s: SeasonView }) {
   const t = s.trades;
   if (!t) return null;
@@ -1146,9 +1200,12 @@ function TradeOffers({ s }: { s: SeasonView }) {
       </span>
       {note && <p className="dim small">{cap(note)}.</p>}
       {t.offers.map((o) => (
-        <p key={`${o.trid}-${o.direction}`} className="small">
-          {cap(tradeOfferLine(o, team))}: {tradeOfferPlayers(o, t.players)} <span className="dim">· first seen {centralDayClock(o.first_seen)}</span>
-        </p>
+        <div key={`${o.trid}-${o.direction}`}>
+          <p className="small">
+            {cap(tradeOfferLine(o, team))}: {tradeOfferPlayers(o, t.players)} <span className="dim">· first seen {centralDayClock(o.first_seen)}</span>
+          </p>
+          <OfferVerdict o={o} players={t.players} />
+        </div>
       ))}
       {t.read_at && <p className="dim small">Read {centralWhen(t.read_at)}.</p>}
     </div>

@@ -306,6 +306,9 @@ import {
   YAHOO_SORT,
   tradeOfferLine,
   tradeOfferPlayers,
+  tradeCountsFrom,
+  tradeDeals,
+  tradeVerdictView,
   tradeOffersNote,
 } from "./season.ts";
 
@@ -2828,6 +2831,39 @@ test("a trade offer names its players both ways, or says they are not read (#535
   assert.equal(tradeOfferPlayers({ give: [6450], get: [10468, 77] }, names), "you give Paul Reed, you get Cooper Flagg + player 77");
   assert.equal(tradeOfferPlayers({}, names), "the players are not read yet");
   assert.equal(tradeOfferPlayers({ give: [6450], get: [] }, names), "the players are not read yet");
+});
+
+test("the verdict on an offer to me says what to do, and its figures (#536)", () => {
+  const names = { "1": "A", "2": "B", "3": "C", "4": "D" };
+  const deal = (give: number[], get: number[], my_drops: number[] = []) => ({
+    give, get, my_drops, three: 0.2, three_error: 0.1, season: 5, season_up: true, their_three: -0.1, their_three_error: 0.2,
+  });
+  const at = "2026-12-15T21:02:00Z";
+  const offer = { direction: "to_me" as const };
+  const said = (verdict: "accept" | "counter" | "reject" | null, more = {}) => ({ verdict, reason: "x", at, offer: deal([1], [2]), ...more });
+  const view = (o: Parameters<typeof tradeVerdictView>[0]) => {
+    const v = tradeVerdictView(o, names);
+    return v && `${v.word} [${v.tone}] ${v.text}`;
+  };
+  assert.equal(view({ ...offer, verdict: said("accept") }), "accept [good] ");
+  assert.equal(view({ ...offer, verdict: said("accept", { offer: deal([1], [2, 3], [4]) }) }), "accept [good] you drop D");
+  assert.equal(view({ ...offer, verdict: said("reject"), was: { verdict: "accept" } }), "reject [bad] no counter is good enough; earlier: accept");
+  const counter = said("counter", { counter: deal([1], [3, 4]) });
+  assert.equal(view({ ...offer, verdict: counter }), "counter [accent] offer A for C + D");
+  assert.equal(view({ ...offer, verdict: { verdict: null, reason: "no time left", at } }), "not judged [under] no time left");
+  assert.equal(view(offer), "not judged [under] the next pass judges it");
+  // My own offers are not judged.
+  assert.equal(view({ direction: "from_me", verdict: counter }), null);
+  assert.deepEqual(tradeDeals(counter).map((d) => d.label), ["as offered", "counter"]);
+  assert.deepEqual(tradeDeals(said("reject")).map((d) => d.label), ["as offered"]);
+  assert.deepEqual(tradeDeals({ verdict: null, reason: "x", at }), []);
+  const on = (effective: string) => ({ ...deal([1], [2]), effective });
+  assert.equal(tradeCountsFrom(said("reject", { offer: on("2026-12-18") })), "counts from Dec 18 if accepted today");
+  const both = (day: string) => said("counter", { offer: on("2026-12-18"), counter: on(day) });
+  assert.equal(tradeCountsFrom(both("2026-12-18")), "counts from Dec 18 if accepted today");
+  assert.equal(tradeCountsFrom(both("2026-12-19")), "counts from Dec 18, the counter from Dec 19, if accepted today");
+  assert.equal(tradeCountsFrom(said("accept")), "");
+  assert.equal(tradeCountsFrom(undefined), "");
 });
 
 test("an offer's times carry their Central day, the read's only when it is not today (#535)", () => {

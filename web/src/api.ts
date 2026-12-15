@@ -3229,6 +3229,33 @@ export interface TradeOffer {
   /** The players I would give and get, by Yahoo id; absent until that page was read for certain. */
   give?: number[];
   get?: number[];
+  /** Offers to me only (#536); absent until a pass judged it. */
+  verdict?: TradeVerdict;
+  /** The last verdict that said something else. */
+  was?: Pick<TradeVerdict, "verdict">;
+}
+/** A deal as the verdict weighs it (#536): changes in expected categories over the three weeks,
+ * each side's standard error, and my rest of season in the scorer's value units. */
+export interface WeighedDeal {
+  give: number[];
+  get: number[];
+  three: number;
+  three_error: number;
+  season: number;
+  season_up: boolean;
+  their_three: number;
+  their_three_error: number;
+  my_drops: number[];
+  /** The day the deal counts from; absent in a verdict from before it was kept. */
+  effective?: string;
+}
+/** The verdict on an offer to me; ``verdict`` null with the ``reason`` when it is not judged. */
+export interface TradeVerdict {
+  verdict: "accept" | "counter" | "reject" | null;
+  reason: string;
+  at: string;
+  offer?: WeighedDeal;
+  counter?: WeighedDeal | null;
 }
 /** An offer that left my team page: when, and how as far as Yahoo says. */
 export interface TradeOfferLeft extends TradeOffer {
