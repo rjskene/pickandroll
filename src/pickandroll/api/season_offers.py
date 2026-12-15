@@ -37,7 +37,7 @@ LOG_SHOWN = 10
 
 #: What an open offer keeps from one read to the next, when it has it: the players I would give
 #: and get, the verdict, the one before it when that said something else, and the phone alert.
-CARRIED = ("give", "get", "verdict", "was", "alerted_at", "verdict_alerted_at")
+CARRIED = ("give", "get", "days_out", "verdict", "was", "alerted_at", "verdict_alerted_at")
 
 #: One raw page of each kind, kept once under ``data/`` (never committed) for the parsers' test
 #: fixtures: my team page and the offer's page by direction, and the page of an offer that left.
@@ -134,9 +134,13 @@ def read_offers(
 
 
 def with_terms(
-    offer: Mapping[str, Any], sides: Mapping[int, Sequence[int]] | None, mine: int | None
+    offer: Mapping[str, Any],
+    sides: Mapping[int, Sequence[int]] | None,
+    mine: int | None,
+    days_out: int | None = None,
 ) -> dict[str, Any]:
-    """The offer with the players its page lists (``pages.parse_trade_page``). A page whose terms
+    """The offer with the players its page lists (``pages.parse_trade_page``) and, when the page
+    says it, how many days after an acceptance the trade counts (``pages.parse_trade_day``). A page whose terms
     are not certain, that is not my team's or that names another team than the offer's row
     changes nothing: an offer's terms never change under its ``trid``, so those read before
     stand."""
@@ -145,7 +149,8 @@ def with_terms(
     [other] = [t for t in sides if t != mine]
     if offer.get("team_id") not in (None, other):
         return dict(offer)
-    return {**offer, "team_id": other, "give": list(sides[mine]), "get": list(sides[other])}
+    out = {**offer, "team_id": other, "give": list(sides[mine]), "get": list(sides[other])}
+    return out if days_out is None else {**out, "days_out": days_out}
 
 
 def read_page(
@@ -154,6 +159,7 @@ def read_page(
     at: datetime,
     sides: Mapping[int, Sequence[int]] | None = None,
     mine: int | None = None,
+    days_out: int | None = None,
 ) -> tuple[dict[str, Any], str | None]:
     """The file after the offer's own page was read at ``at`` with the terms on it
     (:func:`with_terms`), and which offer it was: its direction while open, :data:`LEFT` for the
@@ -163,11 +169,11 @@ def read_page(
     out = {"read_at": doc.get("read_at"), "offers": offers, "log": log}
     for offer in offers:
         if offer["trid"] == trid:
-            offer |= {**with_terms(offer, sides, mine), "page_read_at": stamp}
+            offer |= {**with_terms(offer, sides, mine, days_out), "page_read_at": stamp}
             return out, offer["direction"] or "unknown"
     for row in reversed(log):
         if row["trid"] == trid:
-            row |= {**with_terms(row, sides, mine), "left_page_at": stamp}
+            row |= {**with_terms(row, sides, mine, days_out), "left_page_at": stamp}
             return out, LEFT
     return out, None
 
