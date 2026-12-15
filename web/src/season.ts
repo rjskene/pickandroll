@@ -1873,13 +1873,20 @@ export function openingDrop(c: MoveCandidate | undefined, h: MoveHorizon): numbe
   return (bestMove(c, h) ?? bestMove(c, other))?.drop ?? null;
 }
 
-/** A pending trade offer in a line (#535): "to you, from Team 6", "from you, to Team 6". Its
- * players come from its own page, which is not read into the offer yet. */
+/** A pending trade offer in a line (#535): "to you, from Team 6", "from you, to Team 6". */
 export function tradeOfferLine(o: Pick<TradeOffer, "direction" | "team_id">, teamName: (id: number) => string): string {
   const team = o.team_id == null ? "a team not read" : teamName(o.team_id);
   if (o.direction === "to_me") return `to you, from ${team}`;
   if (o.direction === "from_me") return `from you, to ${team}`;
   return `with ${team}`;
+}
+
+/** An offer's players (#535): "you give Paul Reed, you get Cooper Flagg", or that its own page
+ * has not given them. A player the league's state does not name goes by id. */
+export function tradeOfferPlayers(o: Pick<TradeOffer, "give" | "get">, players: Record<string, string> = {}): string {
+  if (!o.give?.length || !o.get?.length) return "the players are not read yet";
+  const names = (ids: number[]) => ids.map((id) => players[String(id)] ?? `player ${id}`).join(" + ");
+  return `you give ${names(o.give)}, you get ${names(o.get)}`;
 }
 
 /** The line under the trade offers (#535): why none was read, or that none is pending. Null when

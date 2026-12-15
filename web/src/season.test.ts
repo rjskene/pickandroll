@@ -303,6 +303,7 @@ import {
   weekLabel,
   YAHOO_SORT,
   tradeOfferLine,
+  tradeOfferPlayers,
   tradeOffersNote,
 } from "./season.ts";
 
@@ -2817,6 +2818,14 @@ test("a pending trade offer names its direction and the other team, or that the 
   assert.equal(tradeOfferLine({ direction: "from_me", team_id: 6 }, team), "from you, to Team 6");
   assert.equal(tradeOfferLine({ direction: "to_me", team_id: null }, team), "to you, from a team not read");
   assert.equal(tradeOfferLine({ direction: null, team_id: 6 }, team), "with Team 6");
+});
+
+test("a trade offer names its players both ways, or says they are not read (#535)", () => {
+  const names = { "6450": "Paul Reed", "10468": "Cooper Flagg" };
+  assert.equal(tradeOfferPlayers({ give: [6450], get: [10468] }, names), "you give Paul Reed, you get Cooper Flagg");
+  assert.equal(tradeOfferPlayers({ give: [6450], get: [10468, 77] }, names), "you give Paul Reed, you get Cooper Flagg + player 77");
+  assert.equal(tradeOfferPlayers({}, names), "the players are not read yet");
+  assert.equal(tradeOfferPlayers({ give: [6450], get: [] }, names), "the players are not read yet");
 });
 
 test("the trade offers say why none was read, or that none is pending (#535)", () => {

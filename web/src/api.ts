@@ -3226,6 +3226,9 @@ export interface TradeOffer {
   last_seen: string;
   /** The offer's own page, last read. */
   page_read_at?: string | null;
+  /** The players I would give and get, by Yahoo id; absent until that page was read for certain. */
+  give?: number[];
+  get?: number[];
 }
 /** An offer that left my team page: when, and how as far as Yahoo says. */
 export interface TradeOfferLeft extends TradeOffer {
@@ -3238,6 +3241,8 @@ export interface SeasonTrades {
   reason: string | null;
   offers: TradeOffer[];
   left: TradeOfferLeft[];
+  /** The names of the players in the offers, by Yahoo id. */
+  players?: Record<string, string>;
 }
 
 /** The season view: the summary plus the week, standings, rosters, matchup and the pool. */

@@ -104,6 +104,7 @@ import {
   sortAvailable,
   stashText,
   tradeOfferLine,
+  tradeOfferPlayers,
   tradeOffersNote,
   statusTitle,
   statusTone,
@@ -1144,7 +1145,7 @@ function TradeOffers({ s }: { s: SeasonView }) {
       {note && <p className="dim small">{cap(note)}.</p>}
       {t.offers.map((o) => (
         <p key={`${o.trid}-${o.direction}`} className="small">
-          {cap(tradeOfferLine(o, team))} <span className="dim">· the players are not read yet · first seen {centralClock(o.first_seen)}</span>
+          {cap(tradeOfferLine(o, team))}: {tradeOfferPlayers(o, t.players)} <span className="dim">· first seen {centralClock(o.first_seen)}</span>
         </p>
       ))}
       {t.read_at && <p className="dim small">Read {centralClock(t.read_at)}.</p>}
