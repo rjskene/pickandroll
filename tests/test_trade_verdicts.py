@@ -17,7 +17,7 @@ from pickandroll.season import offers as of
 from pickandroll.season import progress as pg
 from pickandroll.season import trades as tr
 from tests.test_season import LEAGUE, NOW, client, trade_league  # noqa: F401
-from tests.test_trade_offers import post, team_page, to_me
+from tests.test_trade_offers import blocks, post, team_page, to_me
 from tests.test_trades import LEVELS, MON, WEEKS, league, player, trade
 
 
@@ -308,6 +308,17 @@ def test_an_offer_is_judged_kept_and_not_judged_again_on_the_same_inputs(client)
     assert (folder / "state.json").read_bytes() == state
     names = client.get(f"/seasons/{LEAGUE}/trades").json()["players"]
     assert set(names.values()) == {"Paul Reed", "Cooper Flagg"}
+
+
+def test_an_offer_read_from_yahoos_own_pages_is_judged(client):  # noqa: F811
+    trade_league(client)
+    before, mine, theirs, after = blocks()
+    post(client, team_page(to_me(3)), only="trades")
+    assert judge(client)["unjudged"] == [{"trid": 3, "reason": sv.NO_TERMS}]
+    post(client, before + theirs + mine + after, path="/4/viewtrade?trid=3")
+    assert judge(client)["judged"] == [3]
+    o = the_offer(client)
+    assert o["verdict"]["verdict"] == "accept" and o["verdict"]["offer"]["give"] == o["give"]
 
 
 def test_a_verdict_is_judged_again_when_a_roster_changes(client):  # noqa: F811

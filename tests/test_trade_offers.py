@@ -308,9 +308,13 @@ def test_one_raw_page_of_each_kind_is_kept_with_its_crumbs_blanked(client):  # n
     assert not folder.exists()
     post(client, team_page(from_me(5)), at=NOW + timedelta(minutes=1), only="trades")
     post(client, "<p>first</p>", path="/4/viewtrade?trid=5&.crumb=SECRET2")
-    post(client, "<p>second</p>", path="/4/viewtrade?trid=5")
     assert sorted(p.name for p in folder.iterdir()) == ["from_me-team.html", "from_me-trade.html"]
+    # A later page the parser cannot read is kept once too, beside the first of its kind.
+    for words in ("second", "third"):
+        post(client, f"<p>{words}</p>", path="/4/viewtrade?trid=5")
+    assert len(list(folder.iterdir())) == 3
     assert (folder / "from_me-trade.html").read_text() == "<p>first</p>"
+    assert (folder / "unread-from_me-trade.html").read_text() == "<p>second</p>"
     kept = folder / "from_me-team.html"
     assert "SECRET1" not in kept.read_text() and "viewtrade?trid=5" in kept.read_text()
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600

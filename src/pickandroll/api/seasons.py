@@ -3978,14 +3978,6 @@ def _player_names(season: Season) -> dict[int, str]:
     return names
 
 
-def _player_names(season: Season) -> dict[int, str]:
-    """Every player the league's state names, by id."""
-    names = {a.player.yahoo_id: a.player.name for a in season.available}
-    for spots in season.rosters.values():
-        names |= {sp.player.yahoo_id: sp.player.name for sp in spots}
-    return names
-
-
 #: The skip reasons the public digest prints as they are; any other reads as a failure.
 NO_SEASON = "no season read yet"
 
