@@ -140,6 +140,12 @@ def build(
         value_of=wk.line_value(rated.bbm.rates, cats, points),
         noise=noise,
         first_day=since,
+        # A later week's rosters as the moves' field has them (#485): legal, with return dates.
+        returns=season_moves.espn_returns(
+            data_dir,
+            [(sp.player.yahoo_id, sp.player) for spots in season.rosters.values() for sp in spots],
+        ),
+        legal=True,
     )
     seed = tr.Evaluator(league)
     seed.project_all()

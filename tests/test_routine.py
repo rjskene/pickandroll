@@ -13,7 +13,7 @@ import pytest
 from pickandroll.routine import CENTRAL, Context, Report, Unreachable, run
 from pickandroll.routine.browser import NOT_LOADED, SIGNED_IN, SIGNED_OUT, SignCheck
 from pickandroll.routine.report import MARKER_STEPS, marker
-from pickandroll.routine.routines import WINDOWS
+from pickandroll.routine.routines import WINDOWS, trade_verdicts
 from pickandroll.routine.steps import (
     LINEUP_WAIT_S,
     Opening,
@@ -1334,17 +1334,20 @@ PRIVATE = "31822"
 class TradesAPI:
     """One league's trades route: ``reads`` the time of the last read, moved by the browser."""
 
-    def __init__(self, clock, league="252098", read_at=None, offers=(), lands=True):
+    def __init__(
+        self, clock, league="252098", read_at=None, offers=(), lands=True, direction="from_me"
+    ):
         self.clock, self.league, self.read_at = clock, league, read_at
         #: ``lands``: the opening of my team page whose post lands (the first; 0 for none).
         self.offers, self.lands, self.asked = list(offers), int(lands), 0
+        self.direction = direction
         self.page = f"{YAHOO}/nba/{league}/2"
 
     def __call__(self, _body):
         return 200, {
             "page": self.page,
             "read_at": self.read_at,
-            "offers": [{"trid": t} for t in self.offers],
+            "offers": [{"trid": t, "direction": self.direction} for t in self.offers],
             "pages": [f"{self.page}/viewtrade?trid={t}" for t in self.offers],
         }
 
@@ -1434,3 +1437,110 @@ def test_the_evening_pass_opens_no_trade_page_past_its_hard_stop(tmp_path):
     trades(ctx, ["252098"], EVENING_HARD_STOP)
     step = ctx.report.find("trades")
     assert browser.opened == [] and step.detail.endswith("not opened, past 22:58: 252098")
+
+
+# --------------------------------------------------------------------------- #536: the verdicts
+ALERT = {
+    "trid": 3,
+    "title": "Trade offer in league 252098: reject",
+    "text": "They offer A for your B. Reject: x.",
+    "judged": True,
+}
+
+
+def verdict_run(tmp_path, start="2026-12-15 15:00", routine="late", judged=None, push=None, **kw):
+    """A pass with an offer to me in 252098: the report, the calls it made and the pushes."""
+    clock = Clock(start)
+    route = TradesAPI(clock, offers=[3], direction="to_me")
+    body = {
+        "offers": [{"trid": 3, "verdict": {"verdict": "reject", "seconds": 2.7}}],
+        "alerts": [ALERT],
+    }
+    calls: list[str] = []
+    base = FakeAPI(
+        base_answers(
+            {
+                ("GET", "/seasons/252098/trades"): route,
+                ("POST", "/seasons/252098/trades/3/alerted?judged=true"): (200, {}),
+                ("POST", "/seasons/252098/trades/3/alerted?judged=false"): (200, {}),
+            }
+        )
+    )
+
+    def api(method, path, sent, timeout):
+        if path.startswith("/seasons/252098/trades/") and method == "POST":
+            calls.append(path)
+        if "/trades/judge" in path:
+            code, out = judged or (200, body)
+            return code, out, {}
+        return base(method, path, sent, timeout)
+
+    pushes: list[tuple[str, str]] = []
+
+    def pushed(title, text):
+        pushes.append((title, text))
+        return push or (True, "pushed (200)")
+
+    browser = FakeBrowser(clock=clock, land=route.land)
+    ctx = make_ctx(api, clock, tmp_path, routine=routine, browser=browser, push=pushed, **kw)
+    return run(routine, ctx, "http://api"), calls, pushes
+
+
+def test_an_offer_to_me_is_judged_and_alerted_once(tmp_path):
+    report, calls, pushes = verdict_run(tmp_path)
+    step = report.find("trade_verdicts")
+    assert step.status == "ok", step.detail
+    assert step.detail == "252098 offer 3 reject in 3 s; 1 alerts sent"
+    assert calls == [
+        "/seasons/252098/trades/judge?budget_s=360",
+        "/seasons/252098/trades/3/alerted?judged=true",
+    ]
+    assert pushes == [(ALERT["title"], ALERT["text"])]
+    # One that says "not judged" is marked as such, so the first verdict still goes out.
+    late = {"offers": [], "alerts": [{**ALERT, "judged": False}]}
+    _, calls, _ = verdict_run(tmp_path, judged=(200, late))
+    assert calls[-1] == "/seasons/252098/trades/3/alerted?judged=false"
+
+
+def test_an_alert_that_does_not_go_out_fails_the_step_and_is_not_marked(tmp_path):
+    report, calls, _ = verdict_run(tmp_path, push=(False, "the push answered 500"))
+    step = report.find("trade_verdicts")
+    assert step.status == "failed" and "alert: the push answered 500" in step.detail
+    assert calls == ["/seasons/252098/trades/judge?budget_s=360"]
+
+
+def test_an_offer_not_judged_says_why_and_a_failed_route_fails_the_step(tmp_path):
+    body = {"offers": [{"trid": 3, "verdict": {"verdict": None, "reason": "no time"}}]}
+    report, _, pushes = verdict_run(tmp_path, judged=(200, body))
+    step = report.find("trade_verdicts")
+    assert step.status == "ok" and "252098 offer 3 not judged: no time" in step.detail
+    assert pushes == []
+    report, _, _ = verdict_run(tmp_path, judged=(500, None))
+    assert report.find("trade_verdicts").status == "failed"
+
+
+def test_the_evening_pass_judges_inside_its_hard_stop(tmp_path):
+    _, calls, _ = verdict_run(tmp_path, start="2026-12-15 22:56", routine="evening-pass")
+    [judge, *_] = [c for c in calls if "judge" in c]
+    assert 0 < int(judge.split("=")[1]) <= 120
+
+
+def test_no_offer_to_me_is_no_verdict_step(tmp_path):
+    report, _ = trades_run(tmp_path, "late", "2026-12-15 15:00", offers=[3])
+    assert report.find("trades").status == "ok" and report.find("trade_verdicts") is None
+
+
+def test_the_leagues_share_one_budget(tmp_path):
+    clock = Clock("2026-12-15 15:00")
+    asked: list[float] = []
+
+    def api(method, path, sent, timeout):
+        asked.append(float(path.split("=")[1]))
+        clock.advance(200)
+        return 200, {"offers": [], "alerts": []}, {}
+
+    ctx = make_ctx(api, clock, tmp_path, routine="late")
+    trade_verdicts(ctx, ["1", "2", "3"], None)
+    step = ctx.report.find("trade_verdicts")
+    assert asked == [360, 160] and step.status == "ok"
+    assert "3 not judged: no time left in this pass" in step.detail

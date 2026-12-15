@@ -1657,6 +1657,46 @@ route answers 409 once the league's trade deadline has passed. The proposer (sea
 phase; the honest output of either is "no worse on our model", never "they will accept".
 Nothing sends a proposal or acts in Yahoo.
 
+Since #536 a trade's later weeks play every team on its legal roster with ESPN's return dates
+(#485), the moves' own field.
+
+### The verdict on an offer (#536)
+
+The user's rule of 2026-12-15, in `season/offers.py` (pure). Every offer to me is judged on the
+rest of the season and on the three weeks in total; this week's change is shown and decides
+nothing.
+
+- **Accept** only when my season goes up and my three weeks do not get worse.
+- **Counter** when they ask for one of my players and the search finds a deal that takes my season
+  up and gains me more over the three weeks than the margin of error.
+- **Reject** otherwise.
+
+**The two margins** (the user's ruling of 2026-12-15, both 1 standard error; knobs `trade_margin`
+and `trade_their_loss`, read and never stepped):
+
+- A deal's standard error is worked out for each side (`trades.errors`). Each traded player's line
+  is off by `rate_cv` of itself (#487), one at a time: the line goes up and down by it, half the
+  difference in the side's change is that player's part, and the parts add as independent errors.
+- My gain must be above mine. Their change may be down by no more than theirs.
+- The placed noise floor (#527) is not used: it is in the scorer's value units and comes from
+  single adds and drops.
+- One error filters noise and proves no gain: the counter is the best of many deals.
+
+**The search** tries these in order, and a later one only when no deal of an earlier one passes:
+
+1. the players they asked for, all of them, for as many of theirs;
+2. the players they asked for, for one or two of theirs, or a single one with another of mine, for
+   one of theirs;
+3. another player of mine for one of theirs;
+4. two others for one, and one other for two.
+
+Within a step the deal that gains me most over the three weeks is the counter. An even swap goes
+before an uneven one because a side that sends two for one gives up more than the model shows:
+its open spot is priced with the best free agent. My own open spot is never counted in my gain.
+
+A search its budget ends leaves the offer unjudged, with the reason. So does an offer with a player
+who has no projection, or no later week read.
+
 ## In the dashboard
 
 Everything here lives inside the pickandroll web app and API, not in scripts or a second app
