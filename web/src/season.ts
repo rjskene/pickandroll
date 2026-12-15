@@ -53,6 +53,7 @@ import type {
   PlacedRows,
   PlacedSummary,
   MovesView,
+  SeasonTrades,
   StartActiveRunLog,
   OutlookSummary,
   OutlookWeek,
@@ -103,6 +104,7 @@ import type {
   WeekStat,
   MovesReserve,
   ReserveHeld,
+  TradeOffer,
 } from "./api";
 
 /** "4 min ago": how old a snapshot is. */
@@ -967,13 +969,13 @@ export function queueMoveText(
   return `${name(e.add)} ${basisPhrase(addBasis({ drop: e.drop, held: e.held_move, held_drop: e.held_drop }, name))}${tail}`;
 }
 
-/** The floor and the typical gain the league's entries were judged with, in a line. */
 /** "placed " when the spread is measured on the moves the queue placed (#527); "" from a server
  * before it. */
 function placedOf(f: { from?: string }): string {
   return f.from === "placed" ? "placed " : "";
 }
 
+/** The floor and the typical gain the league's entries were judged with, in a line. */
 export function queueFloorLine(r: Pick<QueueLeague, "floor" | "typical" | "scoring">): string {
   const f = r.floor;
   if (!f || !r.typical) return "";
@@ -1355,6 +1357,25 @@ export function centralClock(iso: string | null | undefined): string {
   const t = iso ? Date.parse(iso) : NaN;
   if (Number.isNaN(t)) return "";
   return `${new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" })} CT`;
+}
+
+/** "Dec 15, 3:02 PM CT": an instant with its Central day, for what can stay up for days (#535);
+ * blank for none. */
+export function centralDayClock(iso: string | null | undefined): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? "" : `${centralDay(t)}, ${centralClock(iso)}`;
+}
+
+/** The clock alone for an instant of today's Central day, else with its day. */
+export function centralWhen(iso: string | null | undefined, now: number = Date.now()): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  return centralDay(t) === centralDay(now) ? centralClock(iso) : centralDayClock(iso);
+}
+
+/** "Dec 15", the Central day of an instant. */
+function centralDay(t: number): string {
+  if (Number.isNaN(t)) return "";
+  return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Chicago" });
 }
 
 /** The Moves card's inputs line (#355): "BBM: projections 4:58 PM CT · this week 5:03 AM CT ·
@@ -1869,6 +1890,29 @@ export function bestMove(c: MoveCandidate | undefined, h: MoveHorizon): MoveCand
 export function openingDrop(c: MoveCandidate | undefined, h: MoveHorizon): number | null {
   const other: MoveHorizon = h === "week" ? "three" : "week";
   return (bestMove(c, h) ?? bestMove(c, other))?.drop ?? null;
+}
+
+/** A pending trade offer in a line (#535): "to you, from Team 6", "from you, to Team 6". */
+export function tradeOfferLine(o: Pick<TradeOffer, "direction" | "team_id">, teamName: (id: number) => string): string {
+  const team = o.team_id == null ? "a team not read" : teamName(o.team_id);
+  if (o.direction === "to_me") return `to you, from ${team}`;
+  if (o.direction === "from_me") return `from you, to ${team}`;
+  return `with ${team}`;
+}
+
+/** An offer's players (#535): "you give Paul Reed, you get Cooper Flagg", or that its own page
+ * has not given them. A player the league's state does not name goes by id. */
+export function tradeOfferPlayers(o: Pick<TradeOffer, "give" | "get">, players: Record<string, string> = {}): string {
+  if (!o.give?.length || !o.get?.length) return "the players are not read yet";
+  const names = (ids: number[]) => ids.map((id) => players[String(id)] ?? `player ${id}`).join(" + ");
+  return `you give ${names(o.give)}, you get ${names(o.get)}`;
+}
+
+/** The line under the trade offers (#535): why none was read, or that none is pending. Null when
+ * there are offers to list. */
+export function tradeOffersNote(t: SeasonTrades): string | null {
+  if (t.reason) return t.reason;
+  return t.offers.length ? null : "none pending";
 }
 
 /** "4 adds a week · 1 used this week · 3 left"; a count from a transactions page that may not

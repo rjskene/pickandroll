@@ -95,7 +95,7 @@ test("every step the routines log has its agent; an unknown step goes to the orc
   assert.equal(castOf("queue_build").agent, "orchestrator");
   assert.deepEqual(castOf("a_step_added_later"), { agent: "orchestrator", from: "desk", to: "desk" });
   assert.deepEqual(castOf(null), { agent: "orchestrator", from: "desk", to: "desk" });
-  for (const name of ["bbm", "exports", "private_pages", "lineup_pages", "fresh_reads", "claim_page", "resolve", "resolve_comebacks", "comebacks", "placed_il", "cancel", "due"]) {
+  for (const name of ["bbm", "exports", "private_pages", "lineup_pages", "fresh_reads", "claim_page", "trades", "resolve", "resolve_comebacks", "comebacks", "placed_il", "cancel", "due"]) {
     assert.ok(CAST[name], name);
   }
 });

@@ -194,6 +194,8 @@ import {
   fundsLabel,
   fundsNote,
   centralClock,
+  centralDayClock,
+  centralWhen,
   exportsLine,
   notQueued,
   stripOrder,
@@ -302,6 +304,9 @@ import {
   weekDates,
   weekLabel,
   YAHOO_SORT,
+  tradeOfferLine,
+  tradeOfferPlayers,
+  tradeOffersNote,
 } from "./season.ts";
 
 const player = (name: string, positions: string[], extra: Partial<SeasonPlayer> = {}): SeasonPlayer => ({
@@ -2807,4 +2812,40 @@ test("the placed moves' lines, fills and swaps apart, and the claims that never 
   assert.equal(placedLine(m as never), "fill, placed $4 on an earlier solve");
   assert.equal(placedLine({ ...m, placed: { ...m.placed, decision: "b" } } as never), "fill, placed $4");
   assert.equal(placedLine({ ...m, placed: null } as never), "");
+});
+
+test("a pending trade offer names its direction and the other team, or that the team was not read (#535)", () => {
+  const team = (id: number) => `Team ${id}`;
+  assert.equal(tradeOfferLine({ direction: "to_me", team_id: 6 }, team), "to you, from Team 6");
+  assert.equal(tradeOfferLine({ direction: "from_me", team_id: 6 }, team), "from you, to Team 6");
+  assert.equal(tradeOfferLine({ direction: "to_me", team_id: null }, team), "to you, from a team not read");
+  assert.equal(tradeOfferLine({ direction: null, team_id: 6 }, team), "with Team 6");
+});
+
+test("a trade offer names its players both ways, or says they are not read (#535)", () => {
+  const names = { "6450": "Paul Reed", "10468": "Cooper Flagg" };
+  assert.equal(tradeOfferPlayers({ give: [6450], get: [10468] }, names), "you give Paul Reed, you get Cooper Flagg");
+  assert.equal(tradeOfferPlayers({ give: [6450], get: [10468, 77] }, names), "you give Paul Reed, you get Cooper Flagg + player 77");
+  assert.equal(tradeOfferPlayers({}, names), "the players are not read yet");
+  assert.equal(tradeOfferPlayers({ give: [6450], get: [] }, names), "the players are not read yet");
+});
+
+test("an offer's times carry their Central day, the read's only when it is not today (#535)", () => {
+  // 9:41 PM Central on the 15th is already the 16th in UTC.
+  const evening = "2026-12-16T03:41:00Z";
+  assert.equal(centralDayClock("2026-12-15T21:02:00Z"), "Dec 15, 3:02 PM CT");
+  assert.equal(centralDayClock(evening), "Dec 15, 9:41 PM CT");
+  assert.equal(centralDayClock(null), "");
+  assert.equal(centralWhen(evening, Date.parse("2026-12-15T22:00:00Z")), "9:41 PM CT");
+  assert.equal(centralWhen(evening, Date.parse("2026-12-16T12:00:00Z")), "Dec 15, 9:41 PM CT");
+  assert.equal(centralWhen(null, Date.parse(evening)), "");
+});
+
+test("the trade offers say why none was read, or that none is pending (#535)", () => {
+  const at = "2026-12-15T21:05:00Z";
+  const none = { read_at: at, reason: null, offers: [], left: [] };
+  assert.equal(tradeOffersNote(none), "none pending");
+  assert.equal(tradeOffersNote({ ...none, read_at: null, reason: "no trade read yet" }), "no trade read yet");
+  const offer = { trid: 1, direction: "from_me" as const, team_id: 6, first_seen: at, last_seen: at };
+  assert.equal(tradeOffersNote({ ...none, offers: [offer] }), null);
 });

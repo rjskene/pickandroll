@@ -103,6 +103,9 @@ import {
   weekPlansTitle,
   sortAvailable,
   stashText,
+  tradeOfferLine,
+  tradeOfferPlayers,
+  tradeOffersNote,
   statusTitle,
   statusTone,
   stepDay,
@@ -116,6 +119,8 @@ import {
   weekTone,
   writeWatch,
   centralClock,
+  centralDayClock,
+  centralWhen,
   exportsLine,
   movesOf,
   movesPending,
@@ -1056,6 +1061,7 @@ function Moves({
       <PlanBlock m={m} s={s} name={name} />
       <WeekPlansBlock m={m} s={s} name={name} />
       <KeepRuleBlock m={m} name={name} />
+      <TradeOffers s={s} />
       {(m.stash ?? []).length > 0 && (
         <div className="block">
           <span className="k" title="each of my players with an absence: the held slots his status allows, and what the keep rule says to do with him">
@@ -1122,6 +1128,29 @@ function PicksBlock({ m, s, name }: { m: MovesPayload; s: SeasonView; name: Name
         </p>
       ))}
       <p className="dim small">Neither the season guard nor the floor holds a pick back; the keep rule still protects its drop. The sets below are solved with the picks made.</p>
+    </div>
+  );
+}
+
+/** My pending trade offers as Yahoo lists them (#535), both directions, with when they were read.
+ * Nothing here judges or answers one. */
+function TradeOffers({ s }: { s: SeasonView }) {
+  const t = s.trades;
+  if (!t) return null;
+  const note = tradeOffersNote(t);
+  const team = (id: number) => s.teams.find((x) => x.team_id === id)?.name ?? `Team ${id}`;
+  return (
+    <div className="block">
+      <span className="k" title="the offers in your team page's Pending Transactions box, read by the daily, the late pass and the evening pass">
+        Trade offers
+      </span>
+      {note && <p className="dim small">{cap(note)}.</p>}
+      {t.offers.map((o) => (
+        <p key={`${o.trid}-${o.direction}`} className="small">
+          {cap(tradeOfferLine(o, team))}: {tradeOfferPlayers(o, t.players)} <span className="dim">· first seen {centralDayClock(o.first_seen)}</span>
+        </p>
+      ))}
+      {t.read_at && <p className="dim small">Read {centralWhen(t.read_at)}.</p>}
     </div>
   );
 }
