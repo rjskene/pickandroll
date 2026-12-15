@@ -13,7 +13,7 @@ import pytest
 from pickandroll.routine import CENTRAL, Context, Report, Unreachable, run
 from pickandroll.routine.browser import NOT_LOADED, SIGNED_IN, SIGNED_OUT, SignCheck
 from pickandroll.routine.report import MARKER_STEPS, marker
-from pickandroll.routine.routines import WINDOWS
+from pickandroll.routine.routines import WINDOWS, trade_verdicts
 from pickandroll.routine.steps import (
     LINEUP_WAIT_S,
     Opening,
@@ -1486,7 +1486,7 @@ def test_an_offer_to_me_is_judged_and_alerted_once(tmp_path):
     assert step.status == "ok", step.detail
     assert step.detail == "252098 offer 3 reject in 3 s; 1 alerts sent"
     assert calls == [
-        "/seasons/252098/trades/judge?budget_s=180",
+        "/seasons/252098/trades/judge?budget_s=360",
         "/seasons/252098/trades/3/alerted",
     ]
     assert pushes == [(ALERT["title"], ALERT["text"])]
@@ -1496,7 +1496,7 @@ def test_an_alert_that_does_not_go_out_fails_the_step_and_is_not_marked(tmp_path
     report, calls, _ = verdict_run(tmp_path, push=(False, "the push answered 500"))
     step = report.find("trade_verdicts")
     assert step.status == "failed" and "alert: the push answered 500" in step.detail
-    assert calls == ["/seasons/252098/trades/judge?budget_s=180"]
+    assert calls == ["/seasons/252098/trades/judge?budget_s=360"]
 
 
 def test_an_offer_not_judged_says_why_and_a_failed_route_fails_the_step(tmp_path):
@@ -1518,3 +1518,19 @@ def test_the_evening_pass_judges_inside_its_hard_stop(tmp_path):
 def test_no_offer_to_me_is_no_verdict_step(tmp_path):
     report, _ = trades_run(tmp_path, "late", "2026-12-15 15:00", offers=[3])
     assert report.find("trades").status == "ok" and report.find("trade_verdicts") is None
+
+
+def test_the_leagues_share_one_budget(tmp_path):
+    clock = Clock("2026-12-15 15:00")
+    asked: list[float] = []
+
+    def api(method, path, sent, timeout):
+        asked.append(float(path.split("=")[1]))
+        clock.advance(200)
+        return 200, {"offers": [], "alerts": []}, {}
+
+    ctx = make_ctx(api, clock, tmp_path, routine="late")
+    trade_verdicts(ctx, ["1", "2", "3"], None)
+    step = ctx.report.find("trade_verdicts")
+    assert asked == [360, 160] and step.status == "ok"
+    assert "3 not judged: no time left in this pass" in step.detail

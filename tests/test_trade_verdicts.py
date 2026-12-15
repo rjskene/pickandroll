@@ -5,6 +5,7 @@ spot, and a search cut by its budget. Every league here is made up."""
 from __future__ import annotations
 
 import json
+import random
 from dataclasses import replace
 from datetime import timedelta
 
@@ -20,8 +21,8 @@ from tests.test_trade_offers import post, team_page, to_me
 from tests.test_trades import LEVELS, MON, WEEKS, league, player, trade
 
 
-def table(levels=LEVELS, season=None, pool=(), extra=None, **knobs) -> of.Table:
-    lg = league(levels, extra_rates=extra)
+def table(levels=LEVELS, season=None, pool=(), extra=None, spots=3, **knobs) -> of.Table:
+    lg = league(levels, extra_rates=extra, spots=spots)
     seed = tr.Evaluator(lg)
     seed.project_all()
     lines = {k: r["pts"] * 10 for k, r in lg.rates.items()}
@@ -146,6 +147,56 @@ def test_an_even_swap_that_passes_stops_the_search_before_the_uneven_deals():
     assert len(best.trade.give) == len(best.trade.get) == 1 and tried == 2
 
 
+def test_an_even_swap_that_passes_beats_an_uneven_deal_that_scores_higher():
+    levels = {
+        1: {11: 1.0, 12: 0.8, 13: 0.2},
+        2: {21: 0.9, 22: 0.85, 23: 0.3},
+        **{k: LEVELS[k] for k in (3, 4)},
+    }
+    t = table(levels, their_loss=5.0, margin=0.0)
+    offer = trade([12], [23])
+    uneven = of.weigh(t, trade([12], [21, 22]))
+    found, _ = of.search(t, offer)
+    assert found.trade == trade([12], [21])
+    assert of.passes(t, uneven) and uneven.three > found.three + 1
+
+
+def full_search(t: of.Table, offer: tr.Trade) -> of.Weighed | None:
+    """The search as the rule reads: every deal of a stage weighed whole, the best that passes."""
+    for stage in of.stages(offer.give, t.players(t.me), t.players(offer.theirs)):
+        deals = [
+            d
+            for d in stage
+            if set(map(frozenset, d)) != {frozenset(offer.give), frozenset(offer.get)}
+        ]
+        ws = [of.weigh(t, trade(g, h)) for g, h in deals]
+        ok = [w for w in ws if of.passes(t, w)]
+        if ok:
+            return max(ok, key=lambda w: w.three)
+    return None
+
+
+def test_the_search_finds_what_weighing_every_deal_finds():
+    found = none = 0
+    for seed in range(16):
+        rng = random.Random(seed)
+        levels = {
+            n: {n * 10 + i: round(rng.uniform(0.3, 1.6), 2) for i in range(1, 5)}
+            for n in range(1, 5)
+        }
+        extra = {90 + i: round(rng.uniform(0.2, 1.2), 2) for i in range(4)}
+        pool = [(player(k), MON) for k in extra]
+        # The season is not the three weeks': some players are worth less than nothing over it.
+        season = {k: rng.uniform(-20, 100) for t in levels.values() for k in t}
+        for margin, their_loss in ((0.0, 5.0), (0.25, 1.0), (1.0, 1.0), (0.5, 0.0)):
+            t = table(levels, season, pool, extra, spots=4, margin=margin, their_loss=their_loss)
+            offer = trade([rng.choice([11, 12, 13, 14])], [rng.choice([21, 22, 23, 24])])
+            best = full_search(t, offer)
+            assert of.search(t, offer)[0] == best, (seed, margin, their_loss)
+            found, none = found + (best is not None), none + (best is None)
+    assert found > 10 and none > 10
+
+
 def test_an_unfinished_search_judges_nothing():
     calls = iter(range(100))
     with pytest.raises(of.Unfinished) as exc:
@@ -175,8 +226,8 @@ def test_no_later_week_leaves_the_offer_unjudged():
 def test_the_spot_a_one_for_two_opens_for_them_is_priced_with_its_best_add():
     extra = {91: 1.3, 92: 0.2}
     pool = [(player(91), MON), (player(92), MON)]
-    with_add = of.weigh(table(extra=extra, pool=pool), trade([11], [22, 23]), with_errors=False)
-    without = of.weigh(table(extra=extra), trade([11], [22, 23]), with_errors=False)
+    with_add = of.weigh(table(extra=extra, pool=pool), trade([11], [22, 23]))
+    without = of.weigh(table(extra=extra), trade([11], [22, 23]))
     assert with_add.their_fill == 91 and without.their_fill is None
     assert with_add.their_three > without.their_three
     assert with_add.three == without.three  # my gain is the trade's alone

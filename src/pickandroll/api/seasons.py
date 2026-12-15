@@ -3960,7 +3960,7 @@ class SeasonService:
 
 
 #: The budget of one call that judges a league's trade offers, seconds (#536).
-JUDGE_BUDGET_S = 180.0
+JUDGE_BUDGET_S = 360.0
 
 
 def _player_names(season: Season) -> dict[int, str]:

@@ -691,8 +691,12 @@ page, from PR 2:
         the day, the projection exports, both rosters (each player's slot and status), the terms
         and the two margins. When one of them changes the verdict is no longer served, and the next
         pass judges the offer again.
-      - The call has 180 s for its searches, less in the evening pass, where it ends by the hard
-        stop. An offer not judged says why and is judged by the next pass.
+      - The counter search tries the players they asked for in even swaps, then in uneven ones, then
+        my other players in even swaps, then in uneven ones. The first of these with a deal that
+        passes gives the counter, so an even swap wins over an uneven deal that scores higher.
+      - The pass has 360 s for its searches, all leagues together, and the evening pass only until
+        its hard stop. An offer not judged in time says so without failing the step, and the next
+        pass judges it.
       - One phone alert per new offer, with the verdict and any counter, players by name and no
         league or team name. It is marked only once sent, so one that failed goes out on the next
         pass. A verdict that changes later is on the digest's line ("earlier: ..."), never a

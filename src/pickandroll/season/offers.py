@@ -26,8 +26,9 @@ or not at all. Nothing here proposes or answers a trade in Yahoo. Pure: no I/O.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from itertools import combinations
 from typing import Any
@@ -130,9 +131,9 @@ class Weighed:
     drops: Mapping[int, tuple[int, ...]]
     #: The free agent counted in the other side's open spot.
     their_fill: int | None = None
-    #: The standard error of each side's three-week change; None when it was not needed.
-    error: float | None = None
-    their_error: float | None = None
+    #: The standard error of each side's three-week change.
+    error: float = 0.0
+    their_error: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -152,36 +153,97 @@ def season_change(table: Table, give: Sequence[int], get: Sequence[int]) -> floa
     return sum(s[k] for k in get) - sum(s[k] for k in give)
 
 
-def weigh(table: Table, trade: tr.Trade, with_errors: bool = True) -> Weighed:
-    """The deal's changes, and with ``with_errors`` each side's standard error."""
+def weigh(table: Table, trade: tr.Trade) -> Weighed:
+    """The deal's changes with each side's standard error."""
     ev = tr.Evaluator(table.league, table.seed)
     rep = tr.evaluate(table.league, trade, (), (), ev, with_margin=False)
     drops = tr.drops_of(rep)
-    theirs = rep.theirs.change(THREE)
-    fill = None
-    was_open = table.league.spots - len(table.league.teams[trade.theirs].active)
-    if rep.theirs.roster.open > max(0, was_open):  # a spot the trade opens, not one they had
-        best = sorted(table.pool, key=lambda m: -table.league.value.get(m[0][0], 0.0))[:FILL_POOL]
-        changes = tr.changes_of(trade, drops)
-        fill = tr.best_fill(ev, trade, changes, best, (), THREE, team=trade.theirs)
-        theirs += fill.gain[THREE] if fill is not None else 0.0
-    out = Weighed(
+    gain, fill = _their_fill(table, ev, trade, rep.theirs.roster, drops)
+    return Weighed(
         trade=trade,
         week=rep.mine.change(WEEK),
         three=rep.mine.change(THREE),
         season=season_change(table, trade.give, trade.get)
         - sum(table.season.get(k, 0.0) for k in drops[trade.mine]),
-        their_three=theirs,
+        their_three=rep.theirs.change(THREE) + gain,
         drops=drops,
-        their_fill=fill.add if fill is not None else None,
+        their_fill=fill,
+        error=_error(table, trade.mine, trade, drops),
+        their_error=_error(table, trade.theirs, trade, drops),
     )
-    return erred(table, out) if with_errors else out
 
 
-def erred(table: Table, w: Weighed) -> Weighed:
-    """``w`` with each side's standard error."""
-    err = tr.errors(w.trade, w.drops, THREE, table.cv, table.scaled)
-    return replace(w, error=err[w.trade.mine], their_error=err[w.trade.theirs])
+def _their_fill(
+    table: Table,
+    ev: tr.Evaluator,
+    trade: tr.Trade,
+    after: tr.RosterAfter,
+    drops: Mapping[int, tuple[int, ...]],
+) -> tuple[float, int | None]:
+    """The best free agent's gain in an active spot the trade opens for the other side (not one
+    they had open), and who he is."""
+    was_open = table.league.spots - len(table.league.teams[trade.theirs].active)
+    if after.open <= max(0, was_open):
+        return 0.0, None
+    best = sorted(table.pool, key=lambda m: -table.league.value.get(m[0][0], 0.0))[:FILL_POOL]
+    changes = tr.changes_of(trade, drops)
+    fill = tr.best_fill(ev, trade, changes, best, (), THREE, team=trade.theirs)
+    return (0.0, None) if fill is None else (fill.gain[THREE], fill.add)
+
+
+def _error(
+    table: Table,
+    team: int,
+    trade: tr.Trade,
+    drops: Mapping[int, tuple[int, ...]],
+    enough: float = math.inf,
+) -> float:
+    return tr.error_of(team, trade, drops, THREE, table.cv, table.scaled, enough)
+
+
+def _season_can_rise(table: Table, trade: tr.Trade) -> bool:
+    """Whether my season can still go up once I drop whom I must: the drops chosen are worth at
+    least the least valuable of my players who stay."""
+    moved = season_change(table, trade.give, trade.get)
+    after = tr.fit(
+        table.league, table.me, trade.give, [(k, table.seed.players[k]) for k in trade.get]
+    )
+    over = after.active - after.spots
+    if over <= 0:
+        return moved > EPS
+    gone = {*trade.give, *(k for k, _ in after.held_moves)}
+    stay = [k for k, _ in table.league.teams[table.me].active if k not in gone]
+    return moved - sum(sorted(table.season.get(k, 0.0) for k in stay)[:over]) > EPS
+
+
+def three_if_passes(table: Table, trade: tr.Trade, above: float = 0.0) -> float | None:
+    """My change over the three weeks when the deal passes (:func:`passes`) and gains me more
+    than ``above``; None when not. The answer is :func:`weigh`'s, its checks in the order of
+    what they cost, each made only when those before it pass: my season, my three weeks, my
+    error (left as soon as it is too large), their error, and the add for their open spot."""
+    if not _season_can_rise(table, trade):
+        return None
+    ev = tr.Evaluator(table.league, table.seed)
+    mine = tr.settled(ev, trade, trade.mine, THREE)
+    dropped = sum(table.season.get(k, 0.0) for k in mine.drops)
+    if season_change(table, trade.give, trade.get) - dropped <= EPS:
+        return None
+    theirs = tr.settled(ev, trade, trade.theirs, THREE)
+    drops = {trade.mine: mine.drops, trade.theirs: theirs.drops}
+    changes = tr.changes_of(trade, drops)
+    three = ev.total(THREE, trade.mine, changes) - table.seed.base(THREE, trade.mine)
+    if three <= max(EPS, above):
+        return None
+    most = (three - EPS) / table.margin if table.margin > 0 else math.inf
+    if three <= table.margin * _error(table, trade.mine, trade, drops, most) + EPS:
+        return None
+    their_three = ev.total(THREE, trade.theirs, changes) - table.seed.base(THREE, trade.theirs)
+    if their_three >= -EPS:
+        return three
+    least = -table.their_loss * _error(table, trade.theirs, trade, drops) - EPS
+    if their_three < least:
+        their_three += _their_fill(table, ev, trade, theirs, drops)[0]
+    return three if their_three >= least else None
 
 
 def acceptable(w: Weighed) -> bool:
@@ -191,9 +253,7 @@ def acceptable(w: Weighed) -> bool:
 
 def passes(table: Table, w: Weighed) -> bool:
     """A deal I may propose: my season up, my three weeks up by more than the margin, and the
-    other side's down by no more than theirs. ``w`` carries its errors."""
-    if w.error is None or w.their_error is None:
-        raise ValueError("a counter is checked with its errors")
+    other side's down by no more than theirs."""
     return (
         w.season > EPS
         and w.three > table.margin * w.error + EPS
@@ -257,25 +317,20 @@ def search(
     as_offered = (frozenset(offer.give), frozenset(offer.get))
     tried = 0
     for stage in stages(offer.give, mine, theirs):
-        best: Weighed | None = None
+        best: tr.Trade | None = None
+        most = 0.0
         for give, get in stage:
             if (frozenset(give), frozenset(get)) == as_offered:
                 continue
             if stop is not None and stop():
                 raise Unfinished(tried)
             tried += 1
-            # A drop only takes from my season: a deal that does not raise it is out already.
-            if season_change(table, give, get) <= EPS:
-                continue
             trade = tr.Trade(table.me, offer.theirs, give, get, table.effective)
-            w = weigh(table, trade, with_errors=False)
-            if w.season <= EPS or w.three <= EPS or (best is not None and w.three <= best.three):
-                continue
-            w = erred(table, w)
-            if passes(table, w):
-                best = w
+            three = three_if_passes(table, trade, most)
+            if three is not None:
+                best, most = trade, three
         if best is not None:
-            return best, tried
+            return weigh(table, best), tried
     return None, tried
 
 

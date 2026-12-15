@@ -137,6 +137,7 @@ class Evaluator:
         self._weeks: dict[
             tuple[str, int, int, object], tuple[wk.TeamWeek, dict[str, wk.Final]]
         ] = {}
+        self._base: dict[tuple[str, int], float] = {}
         if seed is not None:
             self._weeks |= {k: v for k, v in seed._weeks.items() if k[3] is None}
 
@@ -233,6 +234,12 @@ class Evaluator:
     def total(self, key: str, team: int, changes: Mapping[int, Change] | None = None) -> float:
         return sum(self.won(key, team, changes).values())
 
+    def base(self, key: str, team: int) -> float:
+        """:meth:`total` with no roster changed, kept."""
+        if (key, team) not in self._base:
+            self._base[(key, team)] = self.total(key, team)
+        return self._base[(key, team)]
+
     def games(
         self, key: str, team: int, player: int, change: Change | None = None
     ) -> wk.PlayerWeek:
@@ -303,6 +310,19 @@ def fit(league: League, team: int, out: Iterable[int], into: Sequence[Member]) -
         moves += own
         active -= len(own)
     return RosterAfter(lg.spots, active, tuple(moves), (), max(0, lg.spots - active))
+
+
+def settled(ev: Evaluator, trade: Trade, team: int, key: str) -> RosterAfter:
+    """Team ``team``'s roster with the trade made, its drops to fit chosen (:func:`best_drops`
+    over horizon ``key``). Neither side's drops depend on the other's."""
+    out, into = (trade.give, trade.get) if team == trade.mine else (trade.get, trade.give)
+    r = fit(ev.league, team, out, [(k, ev.players[k]) for k in into])
+    over = r.active - r.spots
+    if over <= 0:
+        return r
+    held = [k for k, _ in r.held_moves]
+    drops = best_drops(ev, trade, team, over, key, held)
+    return RosterAfter(r.spots, r.active, r.held_moves, drops, 0)
 
 
 def changes_of(trade: Trade, drops: Mapping[int, Sequence[int]] | None = None) -> dict[int, Change]:
@@ -418,20 +438,8 @@ def evaluate(
     many trades (#536)."""
     ev = ev or Evaluator(league)
     lead = lead_key(league)
-    give = [(k, ev.players[k]) for k in trade.give]
-    get = [(k, ev.players[k]) for k in trade.get]
-    rosters = {
-        trade.mine: fit(league, trade.mine, trade.give, get),
-        trade.theirs: fit(league, trade.theirs, trade.get, give),
-    }
-    drops: dict[int, tuple[int, ...]] = {}
-    for team, r in rosters.items():
-        over = r.active - r.spots
-        if over > 0:
-            held = [k for k, _ in r.held_moves]
-            drops[team] = best_drops(ev, trade, team, over, lead, held)
-            rosters[team] = RosterAfter(r.spots, r.active, r.held_moves, drops[team], 0)
-    changes = changes_of(trade, drops)
+    rosters = {team: settled(ev, trade, team, lead) for team in (trade.mine, trade.theirs)}
+    changes = changes_of(trade, {team: r.drops for team, r in rosters.items()})
     sides = {
         team: Side(
             team,
@@ -470,30 +478,33 @@ def drops_of(report: Report) -> dict[int, tuple[int, ...]]:
     return {s.team: s.roster.drops for s in (report.mine, report.theirs)}
 
 
-def errors(
+def error_of(
+    team: int,
     trade: Trade,
     drops: Mapping[int, Sequence[int]],
     key: str,
     cv: float,
     scaled: Callable[[int, float], Evaluator],
-) -> dict[int, float]:
-    """The standard error of each side's change over horizon ``key`` (#536), by team: every
-    traded player's line is off by a share ``cv`` of itself (#487's ``rate_cv``), each on his
-    own. His line goes up and down by it, half the difference in the change is his part, and the
-    parts combine as independent errors. ``scaled`` gives the league with one line scaled
-    (:meth:`Evaluator.scaled`, which a search keeps)."""
+    enough: float = math.inf,
+) -> float:
+    """The standard error of ``team``'s change over horizon ``key`` (#536): every traded player's
+    line is off by a share ``cv`` of itself (#487's ``rate_cv``), each on his own. His line goes
+    up and down by it, half the difference in the change is his part, and the parts combine as
+    independent errors. ``scaled`` gives the league with one line scaled (:meth:`Evaluator.scaled`,
+    which a search keeps). The parts only add, so once they reach ``enough`` the rest are left
+    out and the answer is a lower bound of the error."""
     changes = changes_of(trade, drops)
-    sums = {trade.mine: 0.0, trade.theirs: 0.0}
+    total = 0.0
     for player in (*trade.give, *trade.get):
-        swing = dict.fromkeys(sums, 0.0)
+        swing = 0.0
         for sign in (1.0, -1.0):
             seed = scaled(player, 1.0 + sign * cv)
-            ev = Evaluator(seed.league, seed)
-            for team in sums:
-                swing[team] += sign * (ev.total(key, team, changes) - ev.total(key, team))
-        for team, s in swing.items():
-            sums[team] += (s / 2) ** 2
-    return {team: math.sqrt(v) for team, v in sums.items()}
+            after = Evaluator(seed.league, seed).total(key, team, changes)
+            swing += sign * (after - seed.base(key, team))
+        total += (swing / 2) ** 2
+        if math.sqrt(total) >= enough:
+            break
+    return math.sqrt(total)
 
 
 def neutral_margin(
