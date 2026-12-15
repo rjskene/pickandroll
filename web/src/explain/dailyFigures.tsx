@@ -47,39 +47,39 @@ const CHAIN: [string, string][] = [
   ["Start Active", "where due"],
   ["lineups", "comebacks drop first"],
   ["queue", "after any re-solve"],
+  ["trade offers", "read, then judged"],
   ["digest", "to the tracker"],
 ];
 
-/** The daily chain's eight steps, two rows, the queue lit. */
+/** The daily chain's nine steps, three rows there and back, the queue lit. */
 export function DailyFlow() {
-  const w = 88;
-  const g = 10;
-  const h = 44;
-  const x4 = 10 + 3 * (w + g) + w / 2;
+  const w = 120;
+  const g = 20;
+  const h = 40;
+  const step = h + 16;
   return (
     <svg viewBox="0 0 420 230" role="img" aria-label="The daily routine's steps, in order">
       <Arrow id="ex-ah-daily" />
       {CHAIN.map((it, i) => {
-        const row = i < 4 ? 0 : 1;
-        const col = row === 0 ? i : 7 - i;
-        const x = 10 + col * (w + g);
-        const y = row === 0 ? 20 : 120;
+        const row = Math.floor(i / 3);
+        const back = row === 1;
+        const x = 10 + (back ? 2 - (i % 3) : i % 3) * (w + g);
+        const y = 10 + row * step;
         const hot = it[0] === "queue";
         return (
           <g key={it[0]}>
             <rect className={`node${hot ? " hot" : ""}`} x={x} y={y} width={w} height={h} rx="7" />
-            <text className={`lbl xs${hot ? " ink" : ""}`} x={x + w / 2} y={y + 20} textAnchor="middle">
+            <text className={`lbl xs${hot ? " ink" : ""}`} x={x + w / 2} y={y + 17} textAnchor="middle">
               {it[0]}
             </text>
-            <text className={`sm${hot ? " ink" : ""}`} x={x + w / 2} y={y + 36} textAnchor="middle">
+            <text className={`sm${hot ? " ink" : ""}`} x={x + w / 2} y={y + 32} textAnchor="middle">
               {it[1]}
             </text>
-            {row === 0 && i < 3 && <path className="arrow" d={`M${x + w} ${y + h / 2}h${g}`} markerEnd="url(#ex-ah-daily)" />}
-            {row === 1 && i < 7 && <path className="arrow" d={`M${x} ${y + h / 2}h-${g}`} markerEnd="url(#ex-ah-daily)" />}
+            {i % 3 < 2 && <path className="arrow" d={back ? `M${x} ${y + h / 2}h-${g - 3}` : `M${x + w} ${y + h / 2}h${g - 3}`} markerEnd="url(#ex-ah-daily)" />}
+            {i % 3 === 2 && row < 2 && <path className="arrow" d={`M${x + w / 2} ${y + h}v${step - h - 3}`} markerEnd="url(#ex-ah-daily)" />}
           </g>
         );
       })}
-      <path className="arrow" d={`M${x4} ${20 + h}v${120 - 20 - h}`} markerEnd="url(#ex-ah-daily)" />
       <text className="sm" x="10" y="186">
         each step a line in the run's log, eight in the marker; a failed step alerts
       </text>
@@ -384,7 +384,7 @@ export function LatePass() {
         window to 20:30; lineups before the first tip-off, on the baseline Start Active
       </text>
       <text className="sm" x="20" y="154">
-        Players set; every league opened is solved again
+        Players set; every league opened is solved again; last, my trade offers
       </text>
     </svg>
   );
@@ -461,7 +461,7 @@ export function EveningPass() {
         in order: IL moves placed claims need · cancels · fresh reads · claims ·
       </text>
       <text className="ac sm" x="30" y="172">
-        Start Active · one read of a pending claim's page
+        Start Active · one read of a pending claim's page · trade offers
       </text>
     </svg>
   );

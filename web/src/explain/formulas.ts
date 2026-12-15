@@ -583,6 +583,50 @@ const claimOdds: Formula = (() => {
 })();
 
 // ------------------------------------------------------------------ the day
+const tradeError: Formula = (() => {
+  // The Trade offers example's counter: Player D in, Player A out.
+  const I = { G: 0.42, dUp: 0.57, dDown: 0.25, aUp: 0.34, aDown: 0.5 };
+  const dPart = (I.dUp - I.dDown) / 2;
+  const aPart = (I.aUp - I.aDown) / 2;
+  const E = Math.sqrt(dPart ** 2 + aPart ** 2);
+  const D = v("Δ");
+  const ep = sub(v("e"), v("p"));
+  const up = [D, par([v("p"), " up"])];
+  const down = [D, par([v("p"), " down"])];
+  const sq = (x: number): MathNode => sup(fmt(Math.abs(x), 2), "2");
+  return {
+    id: "trade-error",
+    name: "A trade deal's margin of error",
+    what: "How far a side's three-week change may be off because the traded players' lines are; a counter must clear it",
+    lines: [
+      [ep, "=", frac([...up, "−", ...down], "2"), "    ", v("E"), "=", sqrt([big("Σ", v("p")), sup(ep, "2")])],
+      [v("G"), ">", v("k"), "·", v("E"), "    ", v("L"), "≤", v("k′"), "·", v("E′")],
+    ],
+    vars: [
+      { sym: D, meaning: "the deal's change for a side over the three weeks, in expected categories" },
+      { sym: [v("p"), " up, ", v("p"), " down"], meaning: "player p's line raised, then lowered, by the week's spread knob: a quarter by default" },
+      { sym: ep, meaning: "player p's part: each traded player, given or received, one at a time" },
+      { sym: v("E"), meaning: "one standard error of the side's change, the parts taken as independent; E′ is the other side's" },
+      { sym: [v("G"), ", ", v("L")], meaning: "my gain and the other side's loss, the best add for a spot the deal opens there counted" },
+      { sym: [v("k"), ", ", v("k′")], meaning: "the two margin knobs, 1 each by default: the user's alone to change" },
+    ],
+    given: [
+      { sym: v("G"), value: fmt(I.G, 2), say: "my gain from Player D for my Player A" },
+      { sym: up, value: `${fmt(I.dUp, 2)} and ${fmt(I.aUp, 2)}`, say: "my change with Player D's line up, then with Player A's" },
+      { sym: down, value: `${fmt(I.dDown, 2)} and ${fmt(I.aDown, 2)}`, say: "my change with each line down; a better Player A is a dearer one to give" },
+    ],
+    steps: [
+      step("Player D's part", frac([fmt(I.dUp, 2), "−", fmt(I.dDown, 2)], "2"), 0.16, dp(2)),
+      step("Player A's part", frac([fmt(I.aUp, 2), "−", fmt(I.aDown, 2)], "2"), -0.08, dp(2)),
+      step("the parts squared, summed", [sq(dPart), "+", sq(aPart)], 0.032, dp(3)),
+      step("my margin of error: the square root", sqrt(fmt(E ** 2, 3)), 0.18, dp(2)),
+      step("my gain in margins: above 1, so it clears mine", frac(fmt(I.G, 2), fmt(E, 2)), 2.3, dp(1)),
+    ],
+    check: () => [dPart, aPart, dPart ** 2 + aPart ** 2, E, I.G / E],
+    source: "season/trades.py · error_of; season/offers.py · passes",
+  };
+})();
+
 const executesAt: Formula = (() => {
   const I = { q1: 5 * 60 + 40, q2: 8 * 60 + 30, e: 9 * 60, w: 60 };
   const tx = sub(v("t"), "x");
@@ -629,5 +673,6 @@ export const FORMULAS: Record<FormulaId, Formula> = {
   "category-odds": categoryOdds,
   bid,
   "claim-odds": claimOdds,
+  "trade-error": tradeError,
   "executes-at": executesAt,
 };

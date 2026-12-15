@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { MathNode } from "./types";
 
-const OPS = new Set(["=", "+", "−", "·", "≤", "≥", "∈", "|", " | "]);
+const OPS = new Set(["=", "+", "−", "·", "≤", "≥", ">", "∈", "|", " | "]);
 
 function isObj(n: MathNode): n is Exclude<MathNode, string | MathNode[]> {
   return typeof n === "object" && !Array.isArray(n);
