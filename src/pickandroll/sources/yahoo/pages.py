@@ -4,7 +4,8 @@ own Chrome sees them for a private one (the extension posts the page, docs/ADD_D
 Each parser takes the page's HTML and returns a season part's data (``pickandroll.season``):
 
 * the league page ``/nba/<league>``: standings and this week's matchup pairs;
-* a team page ``/nba/<league>/<team>``: the roster by slot;
+* a team page ``/nba/<league>/<team>``: the roster by slot, and on my own signed-in page the
+  open trade offers of its Pending Transactions box (``parse_pending_trades``, #535);
 * the players page ``/nba/<league>/players?status=A...``: available players, free agents and
   waivers with their clear date, percent rostered and started (with the day's change in the
   ``R_O`` "Research" view), adds and drops; in the ``S_PS7`` view, Yahoo's projection for the
@@ -30,7 +31,7 @@ page shows (season totals, Yahoo's next-7-days projection, ...) does not matter 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import date
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -50,6 +51,11 @@ _PCT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
 _CHANGE = re.compile(r"\(\s*([+-]?)\s*(\d+(?:\.\d+)?)\s*\)")
 _NO_CHANGE = re.compile(r"\(\s*[–—-]\s*\)")
 _CLEARS = re.compile(r"^W\s*\(\s*([A-Z][a-z]{2})\s+(\d{1,2})\s*\)")
+#: The Pending Transactions box's link to a trade offer, and its words for each direction (#535).
+_TRADE_HREF = re.compile(r"/viewtrade\?(?:[^#]*&)?trid=(\d+)(?:[&#]|$)")
+_TRADE_TO_ME = re.compile(r"proposed a trade to you", re.IGNORECASE)
+_TRADE_FROM_ME = re.compile(r"\byou(?:'ve|\u2019ve| have)? proposed a trade\b", re.IGNORECASE)
+TO_ME, FROM_ME = "to_me", "from_me"
 _PLAYOFF_WEEKS = re.compile(r"Weeks?\s+([\d,\s]+(?:and\s+\d+)?)")
 _MONTHS = {
     m: i
@@ -70,8 +76,9 @@ def page_kind(url: str) -> tuple[str, dict[str, Any]]:
     """What a league page URL is: ``league`` (with ``matchup_week`` when it shows another
     week's pairs), ``team`` (with ``team_id``, and ``date`` when it shows that day's lineup),
     ``players`` (with its ``view`` and ``status`` filter), ``playersearch``, ``matchup``
-    (``week``, ``teams``), ``draftresults``, ``transactions`` or ``settings``; with the
-    ``league`` id."""
+    (``week``, ``teams``), ``draftresults``, ``transactions``, ``settings`` or ``trade`` (a
+    trade offer's ``viewtrade`` page, with ``team_id`` and ``trid``, #535); with the ``league``
+    id."""
     parsed = urlparse(url)
     parts = [p for p in parsed.path.split("/") if p]
     if len(parts) < 2 or parts[0] != "nba" or not parts[1].isdigit():
@@ -94,6 +101,11 @@ def page_kind(url: str) -> tuple[str, dict[str, Any]]:
             except ValueError as exc:
                 raise PageError(f"a team page on no date it names: {url}") from exc
         return "team", info
+    if rest[0].isdigit() and rest[1:] == ["viewtrade"]:
+        trid = (query.get("trid") or [""])[0]
+        if not trid.isdigit():
+            raise PageError(f"a trade page that names no offer: {url}")
+        return "trade", {"league": league, "team_id": int(rest[0]), "trid": int(trid)}
     if rest[0] == "players":
         return "players", {
             "league": league,
@@ -253,6 +265,69 @@ def parse_team_page(html: str, team_id: int) -> dict[str, Any]:
     title = _title(root).split(" | ")[0]
     name = title.split(" - ", 1)[1].strip() if " - " in title else None
     return {"team_id": team_id, "name": name, "spots": spots, "week": week_label(html)}
+
+
+def parse_pending_trades(html: str) -> list[dict[str, Any]] | None:
+    """The open trade offers in my team page's Pending Transactions box (#535): one row per
+    offer linked there (``viewtrade?trid=N``), with its ``trid``, its ``direction``
+    (:data:`TO_ME`, :data:`FROM_ME`, None for words not known) and the row's ``text``.
+
+    None, never an empty list, for a page that is not my own signed-in team page (neither the
+    roster's form nor the box is on it): no box there says nothing about the offers."""
+    root = parse(html)
+    if not _my_own_page(root):
+        return None
+    rows: dict[int, dict[str, Any]] = {}
+    for link, above in _links_within(root):
+        m = _TRADE_HREF.search(link.get("href") or "")
+        if m is None:
+            continue
+        trid = int(m.group(1))
+        if trid in rows and rows[trid]["direction"] is not None:
+            continue
+        # The words are the link's own, or those of the smallest element around it that holds
+        # no other offer's link.
+        text, direction = link.text(), _trade_direction(link.text())
+        for node in above:
+            if direction is not None or _trids_in(node) != {trid}:
+                break
+            if (found := _trade_direction(node.text())) is not None:
+                text, direction = node.text(), found
+        rows[trid] = {"trid": trid, "direction": direction, "text": text}
+    return list(rows.values())
+
+
+def _my_own_page(root: Node) -> bool:
+    """A team page as its signed-in owner sees it: the roster's edit form, its swap manager, or
+    the Pending Transactions box."""
+    return (
+        root.find("form", pred=lambda n: n.get("id") == "roster-edit-form") is not None
+        or root.find("section", cls="ysf-rosterswap-manager") is not None
+        or root.find(pred=lambda n: n.get("id") == "pending_transactions") is not None
+    )
+
+
+def _links_within(root: Node) -> Iterator[tuple[Node, tuple[Node, ...]]]:
+    """Every link with a target, with the elements around it, the nearest first."""
+    stack: list[tuple[Node, tuple[Node, ...]]] = [(root, ())]
+    while stack:
+        node, above = stack.pop()
+        if node.tag == "a" and node.get("href"):
+            yield node, above
+        inner = (node, *above)
+        stack.extend((c, inner) for c in reversed(node.children) if isinstance(c, Node))
+
+
+def _trids_in(node: Node) -> set[int]:
+    hrefs = (a.get("href") or "" for a in node.find_all("a", attr="href"))
+    return {int(m.group(1)) for h in hrefs if (m := _TRADE_HREF.search(h))}
+
+
+def _trade_direction(text: str) -> str | None:
+    """Mine first: my own offer to a team called "Young ..." also reads "a trade to you"."""
+    if _TRADE_FROM_ME.search(text):
+        return FROM_ME
+    return TO_ME if _TRADE_TO_ME.search(text) else None
 
 
 def lineup_rule(deadline: str | None) -> tuple[str | None, str | None]:

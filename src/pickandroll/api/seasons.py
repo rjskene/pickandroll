@@ -19,6 +19,12 @@ Routes:
 ``POST /seasons/{league}/snapshot``
     The extension's reads of a private league: whole pages (``{url, html}``, parsed here by
     the same parsers) or parts already parsed (``{key, data}``).
+    My own team page also gives my pending trade offers, kept apart in ``season/trades.json``
+    (#535, ``season_offers``); one posted with ``only: "trades"``, and an offer's own page, give
+    those alone.
+``GET /seasons/{league}/trades``
+    My pending trade offers, to me and from me, as last read, those that left, and the pages a
+    routine's pass opens to read them.
 ``GET /seasons/{league}/moves``
     Every available player's best move this week and over the next three, and the recommended
     moves under the weekly add limit (#94, ``season_moves``); ``?system=yahoo`` for Yahoo's
@@ -174,6 +180,7 @@ from . import (
     season_lineup,
     season_matchup,
     season_moves,
+    season_offers,
     season_outlook,
     season_passes,
     season_picks,
@@ -685,6 +692,7 @@ class SeasonService:
         return {
             **_summary(season, is_public, bool(parts), self.job(league)),
             **_view(season, today),
+            "trades": self.trades_view(league),
             "week_projection": week_projection(
                 season,
                 today,
@@ -3712,9 +3720,15 @@ class SeasonService:
         today = nba_today(self.clock())
         received: list[Part] = []
         skipped: list[dict[str, str]] = []
+        trades: list[str] = []
         for page in body.pages:
             at = page.fetched_at or self.clock()
             try:
+                key, alone = self._read_trades(league, page, at)
+                if key is not None:
+                    trades.append(key)
+                if alone:
+                    continue
                 received.extend(_page_parts(league, page.url, page.html, at, today))
             except pages.PageError as exc:
                 skipped.append({"url": page.url, "reason": str(exc)})
@@ -3740,7 +3754,69 @@ class SeasonService:
         summary = self.summary(league)
         if received and not is_public:
             self.start_extras(league)
-        return {"accepted": [p.key for p in received], "skipped": skipped, "season": summary}
+        accepted = [p.key for p in received] + trades
+        return {"accepted": accepted, "skipped": skipped, "season": summary}
+
+    # ------------------------------------------------------------------ trade offers (#535)
+    def _read_trades(
+        self, league: str, page: SnapshotPage, at: datetime
+    ) -> tuple[str | None, bool]:
+        """The trade offers a posted page shows (#535), kept in ``season/trades.json``: my own
+        team page of today, and an offer's own page. Answers the key accepted, None when the page
+        reads no offer, and whether the page is done with: an offer's page, or one posted for its
+        offers alone, gives no season part, so ``state.json`` is not written and no league is
+        solved again for it."""
+        alone = page.only == season_offers.KEY
+        kind, info = pages.page_kind(page.url)
+        mine = kind == "team" and "date" not in info
+        if kind != "trade" and not mine:
+            if alone:
+                raise pages.PageError(f"a {kind} page shows no trade offers")
+            return None, False
+        if info["league"] != str(league):
+            raise pages.PageError(f"the page is league {info['league']}'s, not {league}'s")
+        season = self.season(league)
+        s = season.settings
+        if s.scoring == "points" or s.my_team_id is None or info["team_id"] != s.my_team_id:
+            if kind == "trade" or alone:
+                why = season_offers.POINTS_REASON if s.scoring == "points" else "not my team's page"
+                raise pages.PageError(why)
+            return None, False
+        folder = season_dir(self.data_dir, league)
+        if kind == "trade":
+            with self.lock(league):
+                doc, which = season_offers.read_page(season_offers.load(folder), info["trid"], at)
+                if which is None:
+                    raise pages.PageError(f"offer {info['trid']} was not seen on my team page")
+                season_offers.save(folder, doc)
+            season_offers.keep_sample(self.data_dir, f"{which}-trade", page.html)
+            return f"trade/{info['trid']}", True
+        rows = pages.parse_pending_trades(page.html)
+        if rows is None:
+            if alone:
+                raise pages.PageError("not my own signed-in team page: no trade offers read")
+            return None, False
+        teams = [(t.team_id, t.name) for t in season.teams]
+        with self.lock(league):
+            doc = season_offers.load(folder)
+            season_offers.save(
+                folder, season_offers.read_offers(doc, rows, at, teams, s.my_team_id)
+            )
+        for name in season_offers.team_samples(rows):
+            season_offers.keep_sample(self.data_dir, name, page.html)
+        return season_offers.KEY, alone
+
+    def trades_view(self, league: str) -> dict[str, Any]:
+        """``GET /seasons/{league}/trades``: my open trade offers as last read, those that left,
+        and the pages a pass opens for them (my team page, then each offer's own)."""
+        s = self.season(league).settings
+        doc = season_offers.load(season_dir(self.data_dir, league))
+        view = season_offers.view(doc, s.scoring, self.clock())
+        page = None
+        if s.my_team_id is not None and s.scoring != "points":
+            page = public.team_url(league, s.my_team_id)
+        due = [public.trade_url(league, s.my_team_id, t) for t in view.pop("due")] if page else []
+        return {"league": league, "page": page, "pages": due, **view}
 
 
 #: The skip reasons the public digest prints as they are; any other reads as a failure.
@@ -4041,6 +4117,8 @@ class SnapshotPage(BaseModel):
     url: str = Field(description="the page's address, which says what page it is")
     html: str = Field(description="the page's HTML as the user's Chrome rendered it")
     fetched_at: datetime | None = None
+    #: ``trades``: my team page read for its trade offers alone (#535), its roster left as it was.
+    only: Literal["trades"] | None = None
 
 
 class SnapshotPart(BaseModel):
@@ -4642,6 +4720,11 @@ def register(
     async def get_flag_digest() -> dict[str, Any]:
         """The day's breakout flags across leagues, for the daily alert on #99."""
         return await asyncio.to_thread(service.digest)
+
+    @app.get("/seasons/{league}/trades")
+    def get_trades(league: str = league_id) -> dict[str, Any]:
+        """My pending trade offers, both directions, as the extension last read them (#535)."""
+        return service.trades_view(league)
 
     @app.post("/seasons/{league}/snapshot")
     def post_snapshot(body: SnapshotBody, league: str = league_id) -> dict[str, Any]:

@@ -352,6 +352,13 @@ def team_url(league: str, team_id: int, day: date | None = None) -> str:
     return f"{SITE}/{league}/{team_id}" + (f"?date={day.isoformat()}" if day else "")
 
 
+def trade_url(league: str, team_id: int, trid: int) -> str:
+    """A pending trade offer's own page (#535): the box's "View Proposed Trade" link, a GET that
+    only shows the offer. Served to the two teams in it alone, so only a signed-in browser reads
+    it."""
+    return f"{SITE}/{league}/{team_id}/viewtrade?trid={trid}"
+
+
 def drop_url(league: str, team_id: int) -> str:
     """My team's drop page (#221 part 3): Yahoo's own "Drop Player" link, a GET that drops nobody
     (step 0c's read, 2026-10-30)."""

@@ -33,6 +33,7 @@ from .steps import (
     comeback_plan,
     digest,
     export_all,
+    league_page_ok,
     lineup_pages,
     lineup_plan,
     monday_pages,
@@ -348,16 +349,98 @@ def fresh_reads(ctx: Context, plan: MovesPlan, hard_stop: str | None = None) -> 
     return bool(landed)
 
 
+#: The fragment my team page is opened with for its trade offers alone (#535): the extension posts
+#: it without its roster, so no league is solved again for the read, and clicks nothing.
+TRADES_FRAGMENT = "pickandroll-trades"
+
+
+def trades(ctx: Context, leagues: Sequence[str], hard_stop: str | None = None) -> None:
+    """My pending trade offers read in every categories league (#535): my team page where no read
+    landed since the run began (a page the pass opened for something else counts), then each open
+    offer's own page, and that of one that just left. Reads only, the private league's too. A
+    league whose read did not land is opened once more, then fails the step by its id."""
+    name = "trades"
+    ctx.report.begin(name)  # the floor names it (#459)
+    views: dict[str, dict[str, Any]] = {}
+    problems: list[str] = []
+    for league in leagues:
+        code, body, _ = ctx.get(f"/seasons/{league}/trades", 60)
+        if code != 200 or not isinstance(body, dict):
+            problems.append(f"{league} (route answered {code})")
+        elif league_page_ok(league, body.get("page")):
+            views[league] = body
+    to_read = [k for k, v in views.items() if not _read_from(v.get("read_at"), ctx.report.started)]
+    if not views:
+        status = ctx.report.failed if problems else ctx.report.skipped
+        status(name, "; ".join(problems) or "no categories league to read")
+        return
+    browser = ready_browser(ctx, name, "yahoo", f"{len(to_read)} team pages would be read")
+    if browser is None:
+        return
+    late: list[str] = []
+
+    def opened(league: str, url: str) -> bool:
+        if hard_stop and not before(ctx.now(), hard_stop):
+            late.append(league)
+            return False
+        if open_page(ctx, browser, url, FRESH_READ_WAIT_S) is None:
+            problems.append(f"{league} (page did not open)")
+            return False
+        return True
+
+    def team_read(league: str, page: str) -> dict[str, Any] | None:
+        """My team page opened and the route read back; once more when no read landed."""
+        why = ""
+        for _ in range(2):
+            if not opened(league, f"{page}#{TRADES_FRAGMENT}"):
+                return None
+            code, body, _ = ctx.get(f"/seasons/{league}/trades", 60)
+            if code != 200 or not isinstance(body, dict):
+                why = f"route answered {code}"
+            elif _read_from(body.get("read_at"), ctx.report.started):
+                return body
+            else:
+                why = "opened twice, no read landed"
+        problems.append(f"{league} ({why})")
+        return None
+
+    offers = pages = 0
+    for league, before_pass in views.items():
+        view = before_pass
+        if league in to_read:
+            fresh = team_read(league, view["page"])
+            if fresh is None:
+                continue
+            view = fresh
+        offers += len(view.get("offers") or [])
+        for url in view.get("pages") or []:
+            if league_page_ok(league, url) and opened(league, url):
+                pages += 1
+    late = list(dict.fromkeys(late))
+    detail = f"{len(views)} leagues, {offers} open offers, {pages} offer pages opened"
+    if late:
+        detail += f"; not opened, past {hard_stop}: {', '.join(late)}"
+    if problems:
+        detail += f"; not read: {', '.join(problems)}"
+    status = ctx.report.failed if problems else ctx.report.ok
+    status(name, detail, offers=offers, pages=pages, problems=problems, late=late)
+
+
+def _read_from(at: Any, since: datetime) -> bool:
+    """A read's ``at`` is ``since`` or later; none, or one that does not read, is not."""
+    try:
+        when = datetime.fromisoformat(str(at))
+    except ValueError:
+        return False
+    return (when if when.tzinfo else when.replace(tzinfo=UTC)) >= since
+
+
 def read_since(ctx: Context, league: str, team: int, since: datetime) -> bool:
     """Whether the league's stored read of my team page (``roster/<team>``) is from ``since`` on."""
     code, body, _ = ctx.get(f"/seasons/{league}", 60)
     fetched = body.get("fetched") if code == 200 and isinstance(body, dict) else None
     entry = fetched.get(f"roster/{team}") if isinstance(fetched, dict) else None
-    try:
-        at = datetime.fromisoformat(str((entry or {}).get("at")))
-    except ValueError:
-        return False
-    return (at if at.tzinfo else at.replace(tzinfo=UTC)) >= since
+    return _read_from((entry or {}).get("at"), since)
 
 
 def on_team_page(landed: str, url: str) -> bool:
@@ -458,6 +541,8 @@ def daily(ctx: Context, api: str) -> None:
     # is built from the solve.
     resolve_comebacks(ctx, touched, passes_from)
     queue_build(ctx)
+    # Last of the pages, so a Yahoo page that fails here holds back nothing (#535).
+    trades(ctx, all_leagues(rows))
     post_digest(ctx, digest(ctx))
 
 
@@ -497,7 +582,8 @@ def morning(ctx: Context, api: str) -> None:
 def late(ctx: Context, api: str) -> None:
     api_check(ctx)
     stop_check(ctx)
-    pub = public_leagues(seasons(ctx))
+    rows = seasons(ctx)
+    pub = public_leagues(rows)
     pretip_on = _pretip_sets_lineups(ctx)
     if pretip_on:
         ctx.report.skipped("lineup", pretip_on)
@@ -520,6 +606,7 @@ def late(ctx: Context, api: str) -> None:
     resolve(ctx, touched)
     pass_check(ctx, touched, ["lineup", "moves"], "routine_late")
     status_check(ctx, touched)
+    trades(ctx, all_leagues(rows))
 
 
 def evening_build(ctx: Context, api: str) -> None:
@@ -535,7 +622,8 @@ def evening_build(ctx: Context, api: str) -> None:
 def evening_pass(ctx: Context, api: str) -> None:
     api_check(ctx)
     stop_check(ctx)
-    pub = public_leagues(seasons(ctx))
+    rows = seasons(ctx)
+    pub = public_leagues(rows)
     # The IL moves my placed claims need before Yahoo's run (#364): before the cancels, so a move
     # that fails has its claim cancelled in this pass, not after the 4 am run.
     browser_pass(
@@ -566,6 +654,7 @@ def evening_pass(ctx: Context, api: str) -> None:
     # The one read of a pending claim's page (#345 step 0): after the claims, clicking nothing.
     browser_pass(ctx, "claim_page", claim_page_plan(ctx), hard_stop=EVENING_HARD_STOP)
     pass_check(ctx, opened, ["moves"], "routine_evening")
+    trades(ctx, all_leagues(rows), EVENING_HARD_STOP)
     if ctx.now().weekday() == 6:
         _sunday_adds(ctx)
 

@@ -22,7 +22,8 @@
    * with ``team`` for a team page (and ``date``, YYYY-MM-DD, for the team page shown for a day,
    * ``?date=``: that day's lineup, #107), ``offset`` (and ``view``, its ``stat1``, when the URL
    * names one) for the players page; the league page, a matchup, the transactions, the draft
-   * results and the settings page by kind alone; null for any other page (the draft client, a
+   * results and the settings page by kind alone; ``team`` and ``trid`` for a trade offer's page
+   * (``viewtrade``, #535); null for any other page (the draft client, a
    * player's page, another sport) and for a team page whose date is not a day. */
   function leaguePage(url) {
     let u;
@@ -53,6 +54,11 @@
     if (rest.length === 1 && rest[0] === "draftresults") return { league, kind: "draftresults" };
     // The held slots and the lineup rule (#107, #124): read once per league.
     if (rest.length === 1 && rest[0] === "settings") return { league, kind: "settings" };
+    // A pending trade offer's own page (#535): read, never acted on.
+    if (rest.length === 2 && /^\d+$/.test(rest[0]) && rest[1] === "viewtrade") {
+      const trid = u.searchParams.get("trid") || "";
+      return /^\d+$/.test(trid) ? { league, kind: "trade", team: Number(rest[0]), trid: Number(trid) } : null;
+    }
     return null;
   }
 
@@ -73,12 +79,23 @@
       const rows = `players ${page.offset + 1}-${page.offset + PAGE_ROWS}`;
       return page.view === PROJECTION_VIEW ? `${rows} (next 7 days)` : rows;
     }
+    if (page.kind === "trade") return `trade offer ${page.trid}`;
     return page.kind;
   }
 
-  /** The body of POST /seasons/{league}/snapshot for one page. */
-  function snapshotBody(url, html, fetchedAt) {
-    return { pages: [{ url, html, fetched_at: new Date(fetchedAt).toISOString() }] };
+  /** The body of POST /seasons/{league}/snapshot for one page; ``only`` (``trades``) when it is
+   * posted for its trade offers alone (#535). */
+  function snapshotBody(url, html, fetchedAt, only = null) {
+    return { pages: [{ url, html, fetched_at: new Date(fetchedAt).toISOString(), ...(only ? { only } : {}) }] };
+  }
+
+  /** The fragment a routine opens my team page with to read its trade offers alone (#535): the
+   * API then leaves the roster on file as it was, so no league is solved again for the read. */
+  const TRADES_FRAGMENT = "pickandroll-trades";
+
+  /** ``hash`` asks for the page's trade offers alone. */
+  function tradesOnly(hash) {
+    return String(hash || "").replace(/^#/, "") === TRADES_FRAGMENT;
   }
 
   /** A multi-page read of the players page, armed from the side panel: at most ``pages`` more
@@ -141,6 +158,8 @@
     leaguePage,
     postKey,
     snapshotBody,
+    TRADES_FRAGMENT,
+    tradesOnly,
     startRead,
     viewUrl,
     afterPost,

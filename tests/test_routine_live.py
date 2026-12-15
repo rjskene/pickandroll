@@ -33,6 +33,7 @@ HOOKED = {
     "moves",
     "comebacks",
     "il",
+    "trades",
 }
 
 
@@ -69,7 +70,7 @@ def test_the_file_mid_run_names_the_routine_its_start_and_the_steps_so_far(tmp_p
         assert seen["steps"] == [s.to_dict() for s in report.steps[:n]]
         last = report.steps[n - 1]
         assert seen["current"] == {"name": None, "after": last.name, "started": last.finished}
-    # A long step names itself while under way, and only the seven hooked ones do.
+    # A long step names itself while under way, and only the hooked ones do.
     named = [x["current"]["name"] for x in rest if x["current"]["name"] is not None]
     assert set(named) <= HOOKED
     assert {"exports", "refresh", "solve", "queue_build", "post"} <= set(named)
