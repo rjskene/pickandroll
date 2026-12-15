@@ -7,7 +7,8 @@ those that left. It is a file of its own, never a part of ``season/state.json``:
 solved again whenever that file changes, and an offer changes nothing they read.
 
 No name is kept but by the raw samples: an offer is its ``trid``, its direction, the other
-team's id and, once its own page was read, the ids of the players I would give and get. Nothing here judges an offer (#536) or acts on one (#537).
+team's id and, once its own page was read, the ids of the players I would give and get. Nothing
+here judges an offer (#536) or acts on one (#537).
 """
 
 from __future__ import annotations
