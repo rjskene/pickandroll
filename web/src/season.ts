@@ -105,6 +105,8 @@ import type {
   MovesReserve,
   ReserveHeld,
   TradeOffer,
+  TradeVerdict,
+  WeighedDeal,
 } from "./api";
 
 /** "4 min ago": how old a snapshot is. */
@@ -1904,8 +1906,37 @@ export function tradeOfferLine(o: Pick<TradeOffer, "direction" | "team_id">, tea
  * has not given them. A player the league's state does not name goes by id. */
 export function tradeOfferPlayers(o: Pick<TradeOffer, "give" | "get">, players: Record<string, string> = {}): string {
   if (!o.give?.length || !o.get?.length) return "the players are not read yet";
-  const names = (ids: number[]) => ids.map((id) => players[String(id)] ?? `player ${id}`).join(" + ");
-  return `you give ${names(o.give)}, you get ${names(o.get)}`;
+  return `you give ${offerNames(o.give, players)}, you get ${offerNames(o.get, players)}`;
+}
+
+function offerNames(ids: number[], players: Record<string, string>): string {
+  return ids.map((id) => players[String(id)] ?? `player ${id}`).join(" + ");
+}
+
+/** What the verdict on an offer to me says to do (#536): its word, its tone and the rest of the
+ * line. Null for my own offers, which are not judged. */
+export function tradeVerdictView(
+  o: Pick<TradeOffer, "direction" | "verdict" | "was">,
+  players: Record<string, string> = {},
+): { word: string; tone: "good" | "accent" | "bad" | "under"; text: string } | null {
+  if (o.direction !== "to_me") return null;
+  const v = o.verdict;
+  const was = o.was?.verdict ? `earlier: ${o.was.verdict}` : "";
+  const say = (...parts: string[]) => parts.filter(Boolean).join("; ");
+  const drop = (d: WeighedDeal | null | undefined) => (d?.my_drops.length ? `you drop ${offerNames(d.my_drops, players)}` : "");
+  if (!v?.verdict) return { word: "not judged", tone: "under", text: say(v?.reason ?? "the next pass judges it", was) };
+  if (v.verdict === "accept") return { word: "accept", tone: "good", text: say(drop(v.offer), was) };
+  if (v.verdict === "reject") return { word: "reject", tone: "bad", text: say("no counter is good enough", was) };
+  const c = v.counter;
+  return { word: "counter", tone: "accent", text: say(c ? `offer ${offerNames(c.give, players)} for ${offerNames(c.get, players)}` : "", drop(c), was) };
+}
+
+/** The deals a verdict weighed, for its figures: the offer, then the counter (#536). */
+export function tradeDeals(v: TradeVerdict | undefined): { label: string; deal: WeighedDeal }[] {
+  const rows: { label: string; deal: WeighedDeal }[] = [];
+  if (v?.verdict && v.offer) rows.push({ label: "as offered", deal: v.offer });
+  if (v?.verdict === "counter" && v.counter) rows.push({ label: "counter", deal: v.counter });
+  return rows;
 }
 
 /** The line under the trade offers (#535): why none was read, or that none is pending. Null when
