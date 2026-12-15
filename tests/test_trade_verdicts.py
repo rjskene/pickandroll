@@ -211,7 +211,7 @@ def test_an_unfinished_search_judges_nothing():
 def test_a_player_without_a_projection_leaves_the_offer_unjudged():
     t = table()
     season = {k: v for k, v in t.season.items() if k != 21}
-    with pytest.raises(of.NotJudged, match="player 21 has no projection"):
+    with pytest.raises(of.NotJudged, match="a player in it has no projection"):
         of.judge(replace(t, season=season), trade([11], [21]))
 
 
@@ -282,6 +282,14 @@ def judge(client, **params):  # noqa: F811
     r = client.post(f"/seasons/{LEAGUE}/trades/judge", params=params)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def told(client, alert):  # noqa: F811
+    """The alert went out, as the routine says so."""
+    r = client.post(
+        f"/seasons/{LEAGUE}/trades/{alert['trid']}/alerted", params={"judged": alert["judged"]}
+    )
+    assert r.status_code == 200, r.text
 
 
 def the_offer(client):  # noqa: F811
@@ -384,9 +392,47 @@ def test_an_offer_is_alerted_once(client):  # noqa: F811
     assert "Team" not in a["text"]
     # Not marked sent: it is offered again. Marked: never again, whatever the verdict becomes.
     assert len(judge(client)["alerts"]) == 1
-    assert client.post(f"/seasons/{LEAGUE}/trades/3/alerted").status_code == 200
+    assert a["judged"] is True
+    told(client, a)
     assert judge(client)["alerts"] == []
-    assert client.post(f"/seasons/{LEAGUE}/trades/9/alerted").status_code == 404
+    folder = client.data_dir / "leagues" / LEAGUE / "season"
+    worse = {"verdict": "reject", "reason": "x", "counter": None, "inputs": "y", "at": "z"}
+    so.save(folder, so.with_verdict(so.load(folder), 3, worse))
+    [o] = so.load(folder)["offers"]
+    assert o["was"]["verdict"] == "accept" and not so.alert_due(o)
+    assert judge(client)["judged"] == [3] and judge(client)["alerts"] == []
+    r = client.post(f"/seasons/{LEAGUE}/trades/9/alerted", params={"judged": True})
+    assert r.status_code == 404
+
+
+def test_the_first_verdict_after_not_judged_is_still_alerted(client):  # noqa: F811
+    ids = trade_league(client)
+    post(client, team_page(to_me(3)), only="trades")
+    [a] = judge(client)["alerts"]
+    assert a["judged"] is False and a["text"] == f"They made an offer. Not judged: {sv.NO_TERMS}."
+    # Not marked sent: still due. Marked: not judged again is not said twice.
+    assert len(judge(client)["alerts"]) == 1
+    told(client, a)
+    assert judge(client)["alerts"] == []
+    # Its players are read: the first verdict goes out, once, also after another read of the page.
+    offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
+    [a] = judge(client)["alerts"]
+    assert a["judged"] is True and a["title"].endswith(": accept")
+    post(client, team_page(to_me(3)), at=NOW + timedelta(hours=1), only="trades")
+    assert len(judge(client)["alerts"]) == 1
+    told(client, a)
+    post(client, team_page(to_me(3)), at=NOW + timedelta(hours=2), only="trades")
+    assert judge(client)["alerts"] == []
+
+
+def test_a_player_who_left_a_roster_is_said_in_words(client):  # noqa: F811
+    ids = trade_league(client)
+    offered(client, [999999], [ids["Cooper Flagg"]])
+    [a] = judge(client)["alerts"]
+    assert a["text"].endswith("Not judged: a player in it is no longer on your roster.")
+    offered(client, [ids["Paul Reed"]], [999999])
+    [left] = judge(client)["unjudged"]
+    assert left["reason"] == "a player in it is no longer on their roster"
 
 
 NAMES = {1: "A", 2: "B", 3: "C", 4: "D"}
@@ -433,6 +479,7 @@ def test_the_alert_says_each_verdict_in_plain_words():
     assert sv.alert("100001", late, NAMES) == {
         "title": "Trade offer in league 100001: not judged",
         "text": f"{offer}Not judged: out of time.",
+        "judged": False,
     }
     unread = {"verdict": {"verdict": None, "reason": sv.NO_TERMS}}
     assert sv.alert("100001", unread, NAMES)["text"].startswith("They made an offer. Not judged: ")

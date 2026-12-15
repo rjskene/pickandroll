@@ -29,7 +29,7 @@ Routes:
 ``POST /seasons/{league}/trades/judge``
     A verdict on every open offer to me that has none in force: accept, counter or reject
     (``season.offers``), kept beside it, with the phone alerts not sent yet;
-    ``POST /seasons/{league}/trades/{trid}/alerted`` marks one sent.
+    ``POST /seasons/{league}/trades/{trid}/alerted?judged=`` marks one sent.
 ``GET /seasons/{league}/moves``
     Every available player's best move this week and over the next three, and the recommended
     moves under the weekly add limit (#94, ``season_moves``); ``?system=yahoo`` for Yahoo's
@@ -3938,20 +3938,21 @@ class SeasonService:
             "alerts": [
                 {"trid": o["trid"], **season_verdicts.alert(league, o, names)}
                 for o in now_open
-                if not o.get("alerted_at")
+                if season_offers.alert_due(o)
             ],
         }
 
-    def trade_alerted(self, league: str, trid: int) -> dict[str, Any]:
-        """``POST /seasons/{league}/trades/{trid}/alerted``: the phone was told of the offer, so
-        it is never told again."""
+    def trade_alerted(self, league: str, trid: int, judged: bool) -> dict[str, Any]:
+        """``POST /seasons/{league}/trades/{trid}/alerted?judged=``: an alert of the offer went
+        out. One that gave a verdict (``judged``) is the last; after one that said "not judged",
+        the first verdict is still told."""
         folder = season_dir(self.data_dir, league)
         with self.lock(league):
             doc = season_offers.load(folder)
             offer = season_offers.open_offer(doc, trid)
             if offer is None:
                 raise HTTPException(404, f"no open offer {trid} to me in {league}")
-            offer["alerted_at"] = offer.get("alerted_at") or self.clock().isoformat()
+            season_offers.alerted(offer, judged, self.clock())
             season_offers.save(folder, doc)
         return {"league": league, "trid": trid, "alerted_at": offer["alerted_at"]}
 
@@ -4898,9 +4899,9 @@ def register(
         return await asyncio.to_thread(service.judge_trades, league, budget_s)
 
     @app.post("/seasons/{league}/trades/{trid}/alerted")
-    def trade_alerted(trid: int, league: str = league_id) -> dict[str, Any]:
-        """The phone was told of the offer."""
-        return service.trade_alerted(league, trid)
+    def trade_alerted(trid: int, judged: bool, league: str = league_id) -> dict[str, Any]:
+        """The phone was told of the offer, with a verdict (``judged``) or that it had none."""
+        return service.trade_alerted(league, trid, judged)
 
     @app.post("/seasons/{league}/snapshot")
     def post_snapshot(body: SnapshotBody, league: str = league_id) -> dict[str, Any]:

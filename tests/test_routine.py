@@ -1440,7 +1440,12 @@ def test_the_evening_pass_opens_no_trade_page_past_its_hard_stop(tmp_path):
 
 
 # --------------------------------------------------------------------------- #536: the verdicts
-ALERT = {"trid": 3, "title": "pickandroll 252098: trade offer, reject", "text": "A for B: reject"}
+ALERT = {
+    "trid": 3,
+    "title": "Trade offer in league 252098: reject",
+    "text": "They offer A for your B. Reject: x.",
+    "judged": True,
+}
 
 
 def verdict_run(tmp_path, start="2026-12-15 15:00", routine="late", judged=None, push=None, **kw):
@@ -1456,7 +1461,8 @@ def verdict_run(tmp_path, start="2026-12-15 15:00", routine="late", judged=None,
         base_answers(
             {
                 ("GET", "/seasons/252098/trades"): route,
-                ("POST", "/seasons/252098/trades/3/alerted"): (200, {}),
+                ("POST", "/seasons/252098/trades/3/alerted?judged=true"): (200, {}),
+                ("POST", "/seasons/252098/trades/3/alerted?judged=false"): (200, {}),
             }
         )
     )
@@ -1487,9 +1493,13 @@ def test_an_offer_to_me_is_judged_and_alerted_once(tmp_path):
     assert step.detail == "252098 offer 3 reject in 3 s; 1 alerts sent"
     assert calls == [
         "/seasons/252098/trades/judge?budget_s=360",
-        "/seasons/252098/trades/3/alerted",
+        "/seasons/252098/trades/3/alerted?judged=true",
     ]
     assert pushes == [(ALERT["title"], ALERT["text"])]
+    # One that says "not judged" is marked as such, so the first verdict still goes out.
+    late = {"offers": [], "alerts": [{**ALERT, "judged": False}]}
+    _, calls, _ = verdict_run(tmp_path, judged=(200, late))
+    assert calls[-1] == "/seasons/252098/trades/3/alerted?judged=false"
 
 
 def test_an_alert_that_does_not_go_out_fails_the_step_and_is_not_marked(tmp_path):

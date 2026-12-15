@@ -445,9 +445,9 @@ def _seconds_to(now: datetime, hhmm: str) -> float:
 
 def trade_verdicts(ctx: Context, leagues: Sequence[str], hard_stop: str | None) -> None:
     """Each league's open offers to me judged (#536: accept, counter or reject; nothing is sent to
-    Yahoo), and one phone alert for each offer the phone was not told of. An offer that could not
-    be judged says why and is judged again by the next pass. The searches share one budget, the
-    pass's hard stop inside it. A league whose route fails, or an
+    Yahoo), and the phone alerts still due: an offer not judged yet, once, and its first verdict,
+    once. An offer that could not be judged says why and is judged again by the next pass. The
+    searches share one budget, the pass's hard stop inside it. A league whose route fails, or an
     alert that does not go out, fails the step; that alert is tried again by the next pass."""
     name = "trade_verdicts"
     if ctx.dry_run:
@@ -488,7 +488,9 @@ def trade_verdicts(ctx: Context, leagues: Sequence[str], hard_stop: str | None) 
                 problems.append(f"{league} offer {alert['trid']} (alert: {why})")
                 continue
             pushed += 1
-            code, _, _ = ctx.post_json(f"/seasons/{league}/trades/{alert['trid']}/alerted", None)
+            judged = "true" if alert.get("judged") else "false"
+            path = f"/seasons/{league}/trades/{alert['trid']}/alerted?judged={judged}"
+            code, _, _ = ctx.post_json(path, None)
             if code != 200:
                 problems.append(f"{league} offer {alert['trid']} (alert not marked: {code})")
     detail = "; ".join(said) or "no offer judged"

@@ -24,6 +24,11 @@ from .season_offers import TO_ME
 
 NO_TERMS = "the players in the offer are not read yet"
 NO_SEASON = "the rest of the season cannot be valued"
+#: A player in the offer left their team since: said in words, for the phone.
+GONE = {
+    "yours": "a player in it is no longer on your roster",
+    "theirs": "a player in it is no longer on their roster",
+}
 #: The verdict's inputs changed since it was judged.
 CHANGED = "a roster, the projections or the day changed since: the next pass judges it again"
 
@@ -136,6 +141,14 @@ def offer_trade(
             built, int(offer["team_id"]), list(terms[0]), list(terms[1]), None, today
         )
     except season_trades.Refused as exc:
+        for team, players, whose in (
+            (built.me, terms[0], "yours"),
+            (int(offer["team_id"]), terms[1], "theirs"),
+        ):
+            if (r := built.league.teams.get(team)) is not None:
+                on = {k for k, _ in r.active} | {k for k, _, _ in r.held}
+                if not on.issuperset(players):
+                    raise of.NotJudged(GONE[whose]) from exc
         raise of.NotJudged(exc.detail) from exc
     return trade
 
@@ -211,8 +224,9 @@ def _answer(offer: Mapping[str, Any], names: Mapping[int, str]) -> str:
     return f"Reject: {_changes(w)}. No counter is good enough."
 
 
-def alert(league: str, offer: Mapping[str, Any], names: Mapping[int, str]) -> dict[str, str]:
-    """The one phone alert of a new offer, with no league or team name."""
+def alert(league: str, offer: Mapping[str, Any], names: Mapping[int, str]) -> dict[str, Any]:
+    """The phone alert of a new offer, with no league or team name, and whether it gives a verdict
+    (``judged``; ``season_offers.alert_due`` says when one is sent)."""
     terms = terms_of(offer)
     if terms is None:
         said = "They made an offer."
@@ -221,6 +235,7 @@ def alert(league: str, offer: Mapping[str, Any], names: Mapping[int, str]) -> di
     return {
         "title": f"Trade offer in league {league}: {_kind(offer.get('verdict') or {})}",
         "text": f"{said} {_answer(offer, names)}",
+        "judged": bool((offer.get("verdict") or {}).get("verdict")),
     }
 
 

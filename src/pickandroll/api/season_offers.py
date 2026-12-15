@@ -37,7 +37,7 @@ LOG_SHOWN = 10
 
 #: What an open offer keeps from one read to the next, when it has it: the players I would give
 #: and get, the verdict, the one before it when that said something else, and the phone alert.
-CARRIED = ("give", "get", "verdict", "was", "alerted_at")
+CARRIED = ("give", "get", "verdict", "was", "alerted_at", "verdict_alerted_at")
 
 #: One raw page of each kind, kept once under ``data/`` (never committed) for the parsers' test
 #: fixtures: my team page and the offer's page by direction, and the page of an offer that left.
@@ -199,6 +199,21 @@ def with_verdict(
         offer["was"] = {k: before.get(k) for k in ("verdict", "counter", "at")}
     offer["verdict"] = dict(verdict)
     return out
+
+
+def alert_due(offer: Mapping[str, Any]) -> bool:
+    """Whether the phone is still to be told of the offer (#536): once that it was not judged,
+    then once its first verdict. A verdict that changes later is not told again."""
+    if offer.get("verdict_alerted_at"):
+        return False
+    return bool((offer.get("verdict") or {}).get("verdict")) or not offer.get("alerted_at")
+
+
+def alerted(offer: dict[str, Any], judged: bool, at: datetime) -> None:
+    """Mark an alert sent on the offer, ``judged`` when it gave a verdict."""
+    offer["alerted_at"] = offer.get("alerted_at") or at.isoformat()
+    if judged:
+        offer["verdict_alerted_at"] = offer.get("verdict_alerted_at") or at.isoformat()
 
 
 def pages_due(doc: Mapping[str, Any], now: datetime) -> list[int]:

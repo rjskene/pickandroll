@@ -701,10 +701,11 @@ page, from PR 2:
       - The pass has 360 s for its searches, all leagues together, and the evening pass only until
         its hard stop. An offer not judged in time says so without failing the step, and the next
         pass judges it.
-      - One phone alert per new offer, with the verdict and any counter, players by name and no
-        league or team name. It is marked only once sent, so one that failed goes out on the next
-        pass. A verdict that changes later is on the digest's line ("earlier: ..."), never a
-        second alert.
+      - The phone is told of a new offer's first verdict once, with any counter, players by name and
+        no league or team name. An offer not judged yet says so once, and its first verdict still
+        follows, so an offer sends two alerts at most. An alert counts only once sent: one that
+        failed goes out on the next pass. A verdict that changes later is on the digest's line
+        ("earlier: ..."), never an alert.
       - The digest's Trade offers section has a line per offer: the players and the verdict, with no
         figure and no counter, since the digest is public and the figures come from the projections.
         The counter and the figures are in the alert and the app. The private league's line says

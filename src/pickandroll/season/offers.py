@@ -357,7 +357,7 @@ def judge(table: Table, offer: tr.Trade, stop: Callable[[], bool] | None = None)
         raise NotJudged("no later week is read")
     for k in (*offer.give, *offer.get):
         if k not in table.league.rates or k not in table.season:
-            raise NotJudged(f"player {k} has no projection")
+            raise NotJudged("a player in it has no projection")
     w = weigh(table, offer)
     if acceptable(w):
         three = f"the three weeks change by {_signed(w.three)} categories"
