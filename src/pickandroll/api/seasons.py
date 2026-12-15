@@ -24,7 +24,8 @@ Routes:
     those alone.
 ``GET /seasons/{league}/trades``
     My pending trade offers, to me and from me, as last read, those that left, and the pages a
-    routine's pass opens to read them.
+    routine's pass opens to read them; an offer whose page was read has the players I would
+    ``give`` and ``get``, named in ``players``.
 ``GET /seasons/{league}/moves``
     Every available player's best move this week and over the next three, and the recommended
     moves under the weekly add limit (#94, ``season_moves``); ``?system=yahoo`` for Yahoo's
@@ -3785,11 +3786,16 @@ class SeasonService:
         folder = season_dir(self.data_dir, league)
         if kind == "trade":
             with self.lock(league):
-                doc, which = season_offers.read_page(season_offers.load(folder), info["trid"], at)
+                sides = pages.parse_trade_page(page.html, league)
+                doc, which = season_offers.read_page(
+                    season_offers.load(folder), info["trid"], at, sides, s.my_team_id
+                )
                 if which is None:
                     raise pages.PageError(f"offer {info['trid']} was not seen on my team page")
                 season_offers.save(folder, doc)
-            season_offers.keep_sample(self.data_dir, f"{which}-trade", page.html)
+            first = season_offers.keep_sample(self.data_dir, f"{which}-trade", page.html)
+            if sides is None and not first:  # one page the parser could not read, to see why
+                season_offers.keep_sample(self.data_dir, f"unread-{which}-trade", page.html)
             return f"trade/{info['trid']}", True
         rows = pages.parse_pending_trades(page.html)
         if rows is None:
@@ -3809,14 +3815,27 @@ class SeasonService:
     def trades_view(self, league: str) -> dict[str, Any]:
         """``GET /seasons/{league}/trades``: my open trade offers as last read, those that left,
         and the pages a pass opens for them (my team page, then each offer's own)."""
-        s = self.season(league).settings
+        season = self.season(league)
+        s = season.settings
         doc = season_offers.load(season_dir(self.data_dir, league))
         view = season_offers.view(doc, s.scoring, self.clock())
+        rows = [*view["offers"], *view["left"]]
+        named = {k for o in rows for side in ("give", "get") for k in o.get(side) or ()}
+        names = _player_names(season)
+        view["players"] = {str(k): names[k] for k in sorted(named) if k in names}
         page = None
         if s.my_team_id is not None and s.scoring != "points":
             page = public.team_url(league, s.my_team_id)
         due = [public.trade_url(league, s.my_team_id, t) for t in view.pop("due")] if page else []
         return {"league": league, "page": page, "pages": due, **view}
+
+
+def _player_names(season: Season) -> dict[int, str]:
+    """Every player the league's state names, by id."""
+    names = {a.player.yahoo_id: a.player.name for a in season.available}
+    for spots in season.rosters.values():
+        names |= {sp.player.yahoo_id: sp.player.name for sp in spots}
+    return names
 
 
 #: The skip reasons the public digest prints as they are; any other reads as a failure.

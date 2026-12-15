@@ -6,6 +6,8 @@ Each parser takes the page's HTML and returns a season part's data (``pickandrol
 * the league page ``/nba/<league>``: standings and this week's matchup pairs;
 * a team page ``/nba/<league>/<team>``: the roster by slot, and on my own signed-in page the
   open trade offers of its Pending Transactions box (``parse_pending_trades``, #535);
+* an offer's own page ``/nba/<league>/<team>/viewtrade?trid=N``: the players each team sends
+  (``parse_trade_page``, #535);
 * the players page ``/nba/<league>/players?status=A...``: available players, free agents and
   waivers with their clear date, percent rostered and started (with the day's change in the
   ``R_O`` "Research" view), adds and drops; in the ``S_PS7`` view, Yahoo's projection for the
@@ -56,6 +58,9 @@ _TRADE_HREF = re.compile(r"/viewtrade\?(?:[^#]*&)?trid=(\d+)(?:[&#]|$)")
 _TRADE_TO_ME = re.compile(r"proposed a trade to you", re.IGNORECASE)
 _TRADE_FROM_ME = re.compile(r"\byou(?:'ve|\u2019ve| have)? proposed a trade\b", re.IGNORECASE)
 TO_ME, FROM_ME = "to_me", "from_me"
+#: The heading over each block of an offer's page ("Players to Trade from..."); another kind of
+#: block (players to drop) is not part of the terms.
+_TRADE_BLOCK = re.compile(r"^\s*Players to (\w+) from", re.IGNORECASE)
 _PLAYOFF_WEEKS = re.compile(r"Weeks?\s+([\d,\s]+(?:and\s+\d+)?)")
 _MONTHS = {
     m: i
@@ -295,6 +300,49 @@ def parse_pending_trades(html: str) -> list[dict[str, Any]] | None:
                 text, direction = node.text(), found
         rows[trid] = {"trid": trid, "direction": direction, "text": text}
     return list(rows.values())
+
+
+def parse_trade_page(html: str, league: str) -> dict[int, list[int]] | None:
+    """The terms on an offer's own page (#535): the players each of its two teams sends, by team
+    id. Each block is headed "Players to Trade from...", links its team and lists its players in
+    a table; a side is its block's link, never its place, since the page puts my team first on
+    my own offer and second on one made to me.
+
+    None when the terms are not certain: not two trade blocks, a block that links no team or
+    more than one, both the same team, a block with no player or with a row that names none, or
+    a player on both sides."""
+    team_href = re.compile(rf"/nba/{re.escape(str(league))}/(\d+)/?(?:[?#]|$)")
+    blocks: list[tuple[set[int], list[int | None]]] = []
+    #: Whether the walk is inside a trade block whose table is still to come.
+    reading = False
+    for node in parse(html).iter():
+        heading = _TRADE_BLOCK.match("".join(c for c in node.children if isinstance(c, str)))
+        if heading is not None:
+            reading = heading.group(1).lower() == "trade"
+            if reading:
+                blocks.append((set(), []))
+        elif reading and node.tag == "a" and (m := team_href.search(node.get("href") or "")):
+            blocks[-1][0].add(int(m.group(1)))
+        elif reading and node.tag == "table":
+            rows = [tr for tr in node.find_all("tr") if tr.children_of("td")]
+            blocks[-1][1].extend(_player_in(tr) for tr in rows)
+            reading = False
+    if len(blocks) != 2:
+        return None
+    sides: dict[int, list[int]] = {}
+    for teams, players in blocks:
+        if len(teams) != 1 or not players or None in players:
+            return None
+        sides[teams.pop()] = [p for p in players if p is not None]
+    sent = [p for players in sides.values() for p in players]
+    return sides if len(sides) == 2 and len(set(sent)) == len(sent) else None
+
+
+def _player_in(row: Node) -> int | None:
+    """The player a table row links; None when it links none or more than one."""
+    hrefs = (a.get("href") or "" for a in row.find_all("a", attr="href"))
+    found = {int(m.group(1)) for h in hrefs if (m := _PLAYER_HREF.search(h))}
+    return found.pop() if len(found) == 1 else None
 
 
 def _my_own_page(root: Node) -> bool:

@@ -6,8 +6,9 @@ the read in ``season/trades.json``: the open offers, replaced whole by each read
 those that left. It is a file of its own, never a part of ``season/state.json``: the moves are
 solved again whenever that file changes, and an offer changes nothing they read.
 
-No name is kept but by the raw samples: an offer is its ``trid``, its direction and the other
-team's id. Nothing here judges an offer (#536) or acts on one (#537).
+No name is kept but by the raw samples: an offer is its ``trid``, its direction, the other
+team's id and, once its own page was read, the ids of the players I would give and get. Nothing
+here judges an offer (#536) or acts on one (#537).
 """
 
 from __future__ import annotations
@@ -32,6 +33,10 @@ LEFT = "left"
 LEFT_PAGE_FOR = timedelta(days=2)
 #: The log rows the league's view carries, newest first.
 LOG_SHOWN = 10
+
+#: What an open offer keeps from one read to the next, when it has it: the players I would give
+#: and get.
+CARRIED = ("give", "get")
 
 #: One raw page of each kind, kept once under ``data/`` (never committed) for the parsers' test
 #: fixtures: my team page and the offer's page by direction, and the page of an offer that left.
@@ -120,26 +125,48 @@ def read_offers(
                 "first_seen": was.get("first_seen") or stamp,
                 "last_seen": stamp,
                 "page_read_at": was.get("page_read_at"),
+                **{k: was[k] for k in CARRIED if k in was},
             }
         )
     gone = [{**o, "left_at": stamp, "state": LEFT} for o in open_before.values()]
     return {"read_at": stamp, "offers": offers, "log": [*(doc.get("log") or []), *gone]}
 
 
-def read_page(doc: Mapping[str, Any], trid: int, at: datetime) -> tuple[dict[str, Any], str | None]:
-    """The file after the offer's own page was read at ``at``, and which offer it was: its
-    direction while open, :data:`LEFT` for the newest one of that ``trid`` that left, None for
-    one never seen on my team page."""
+def with_terms(
+    offer: Mapping[str, Any], sides: Mapping[int, Sequence[int]] | None, mine: int | None
+) -> dict[str, Any]:
+    """The offer with the players its page lists (``pages.parse_trade_page``). A page whose terms
+    are not certain, that is not my team's or that names another team than the offer's row
+    changes nothing: an offer's terms never change under its ``trid``, so those read before
+    stand."""
+    if sides is None or mine not in sides or len(sides) != 2:
+        return dict(offer)
+    [other] = [t for t in sides if t != mine]
+    if offer.get("team_id") not in (None, other):
+        return dict(offer)
+    return {**offer, "team_id": other, "give": list(sides[mine]), "get": list(sides[other])}
+
+
+def read_page(
+    doc: Mapping[str, Any],
+    trid: int,
+    at: datetime,
+    sides: Mapping[int, Sequence[int]] | None = None,
+    mine: int | None = None,
+) -> tuple[dict[str, Any], str | None]:
+    """The file after the offer's own page was read at ``at`` with the terms on it
+    (:func:`with_terms`), and which offer it was: its direction while open, :data:`LEFT` for the
+    newest one of that ``trid`` that left, None for one never seen on my team page."""
     stamp = at.isoformat()
     offers, log = [dict(o) for o in doc.get("offers") or []], [dict(r) for r in doc["log"]]
     out = {"read_at": doc.get("read_at"), "offers": offers, "log": log}
     for offer in offers:
         if offer["trid"] == trid:
-            offer["page_read_at"] = stamp
+            offer |= {**with_terms(offer, sides, mine), "page_read_at": stamp}
             return out, offer["direction"] or "unknown"
     for row in reversed(log):
         if row["trid"] == trid:
-            row["left_page_at"] = stamp
+            row |= {**with_terms(row, sides, mine), "left_page_at": stamp}
             return out, LEFT
     return out, None
 
