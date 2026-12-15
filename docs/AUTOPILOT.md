@@ -687,6 +687,30 @@ page, from PR 2:
       - `GET /seasons/<id>/trades` gives the offers and the pages to open, and `GET
         /seasons/<id>` carries the offers. Points leagues are not read. Nothing acts on an offer,
         and no executor's due list names one.
+    - **Each offer to me is judged once its players are read (#536, step 2 of #443).** After the
+      `trades` step, a `trade_verdicts` step calls `POST /seasons/<id>/trades/judge` in each league
+      with an offer to me: accept, counter or reject (`docs/ADD_DROP.md`, "The verdict on an
+      offer").
+      - The verdict is kept beside the offer in `season/trades.json` with what it was judged on:
+        the day, the projection exports, both rosters (each player's slot and status), the terms
+        and the two margins. When one of them changes the verdict is no longer served, and the next
+        pass judges the offer again.
+      - The counter search tries the players they asked for in even swaps, then in uneven ones, then
+        my other players in even swaps, then in uneven ones. The first of these with a deal that
+        passes gives the counter, so an even swap wins over an uneven deal that scores higher.
+      - The pass has 360 s for its searches, all leagues together, and the evening pass only until
+        its hard stop. An offer not judged in time says so without failing the step, and the next
+        pass judges it.
+      - The phone is told of a new offer's first verdict once, with any counter, players by name and
+        no league or team name. An offer not judged yet says so once, and its first verdict still
+        follows, so an offer sends two alerts at most. An alert counts only once sent: one that
+        failed goes out on the next pass. A verdict that changes later is on the digest's line
+        ("earlier: ..."), never an alert.
+      - The digest's Trade offers section has a line per offer: the players and the verdict, with no
+        figure and no counter, since the digest is public and the figures come from the projections.
+        The counter and the figures are in the alert and the app. The private league's line says
+        only how many are open.
+      - Offers from me keep their state only. Nothing is sent to Yahoo (#537).
     - **A blocked roster is read as such.** Yahoo's Error #845 ("Player … is in a IL position on
       your roster, but no longer qualifies for that position") on the drop's tick or the landing,
       or a landing on the claim form's own path headed "Subscribe in the app", logs the claim
@@ -1495,6 +1519,7 @@ The details (#144, plan ruled on the issue 2026-10-23; docs/ADD_DROP.md "Scoreca
 | the add reserve and the re-cut rule (#436, `reserve_adds`, `reserve_release`, `reserve_price`, `recut_days`), defaults 1, Friday, the typical gain and 3 | the moves solve and the queue (`docs/ADD_DROP.md`, "The add reserve and the re-cut rule"), logged with a decision only when a rule applies | adds 0 to 3, days 0 to 14 (whole numbers), the release a weekday, the price none or 0 and above; read, never stepped; outside `LIVE_KNOBS` |
 | fills first (#515, #516, `fills_first`), default on | the moves solve, the queue, the due route and the extension (`docs/ADD_DROP.md`, "Fills first"), logged with each decision; the private league never takes it | true or false; read, never stepped (`READ_UNSTEPPED`); outside `LIVE_KNOBS` |
 | the recent-form blend (#486, `rate_shrink`, `rate_shrink_games`), defaults 0.5 and 4 | the moves solve and the week projection (`docs/ADD_DROP.md`, "The recent-form blend"), logged with each decision in `system.recent` | the shrink 0 to 1, the games 1 to 30; read, never stepped; outside `LIVE_KNOBS` |
+| the trade verdict's margins (#536, `trade_margin`, `trade_their_loss`), both default 1 standard error | the verdict on a trade offer and its counter search (`docs/ADD_DROP.md`, "The verdict on an offer") | 0 to 5; read, never stepped, and the user's alone to change |
 | the week's spread and missed games (#487, `rate_cv`, `miss_rate`), defaults 0.25 and 0.07 | every team week: the moves, the week view, the outlook, the matchup view, trades, lineups and sits (`docs/ADD_DROP.md`, "The week's spread and missed games"), logged with each decision in `system.spread` | the cv 0 to 1, the miss rate 0 to 0.3; read, never stepped; outside `LIVE_KNOBS` |
 
 **The protocol.** One knob changes per week, pooled across the armed leagues; where the leagues

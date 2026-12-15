@@ -34,6 +34,7 @@ HOOKED = {
     "comebacks",
     "il",
     "trades",
+    "trade_verdicts",
 }
 
 
