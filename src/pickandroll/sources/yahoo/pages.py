@@ -7,7 +7,7 @@ Each parser takes the page's HTML and returns a season part's data (``pickandrol
 * a team page ``/nba/<league>/<team>``: the roster by slot, and on my own signed-in page the
   open trade offers of its Pending Transactions box (``parse_pending_trades``, #535);
 * an offer's own page ``/nba/<league>/<team>/viewtrade?trid=N``: the players each team sends
-  (``parse_trade_page``, #535);
+  (``parse_trade_page``, #535) and the day the trade would count from (``parse_trade_day``);
 * the players page ``/nba/<league>/players?status=A...``: available players, free agents and
   waivers with their clear date, percent rostered and started (with the day's change in the
   ``R_O`` "Research" view), adds and drops; in the ``S_PS7`` view, Yahoo's projection for the
@@ -61,6 +61,12 @@ TO_ME, FROM_ME = "to_me", "from_me"
 #: The heading over each block of an offer's page ("Players to Trade from..."); another kind of
 #: block (players to drop) is not part of the terms.
 _TRADE_BLOCK = re.compile(r"^\s*Players to (\w+) from", re.IGNORECASE)
+#: The note under an offer's terms: "This trade will be reflected on the lineup for Friday, Dec 18."
+_TRADE_DAY = re.compile(
+    r"reflected on the lineup for\s+([A-Z][a-z]+),\s+([A-Z][a-z]{2})[a-z]*\s+(\d+)"
+)
+#: The furthest ahead a trade's day may be: a longer wait is a page read wrong.
+TRADE_DAYS_AT_MOST = 14
 _PLAYOFF_WEEKS = re.compile(r"Weeks?\s+([\d,\s]+(?:and\s+\d+)?)")
 _MONTHS = {
     m: i
@@ -336,6 +342,23 @@ def parse_trade_page(html: str, league: str) -> dict[int, list[int]] | None:
         sides[teams.pop()] = [p for p in players if p is not None]
     sent = [p for players in sides.values() for p in players]
     return sides if len(sides) == 2 and len(set(sent)) == len(sent) else None
+
+
+def parse_trade_day(html: str, read: date) -> date | None:
+    """The day an offer's page says the trade counts from, if it were accepted on ``read``, the
+    day the page was read. The page gives no year. None when it names no day, a day that is not
+    that weekday, or one before the read or over :data:`TRADE_DAYS_AT_MOST` days after it."""
+    m = _TRADE_DAY.search(parse(html).text())
+    if m is None or m.group(2) not in _MONTHS:
+        return None
+    for year in (read.year, read.year + 1):
+        try:
+            day = date(year, _MONTHS[m.group(2)], int(m.group(3)))
+        except ValueError:
+            continue
+        if 0 <= (day - read).days <= TRADE_DAYS_AT_MOST:
+            return day if day.strftime("%A") == m.group(1) else None
+    return None
 
 
 def _player_in(row: Node) -> int | None:

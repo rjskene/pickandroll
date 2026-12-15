@@ -1650,9 +1650,11 @@ named; a freed spot on my side is shown with its best free-agent fill, apart fro
 change), the games and expected starts behind each traded player on both rosters, and the margin
 that would make the trade neutral: the scale on the received players' counting production that
 brings my three-week change to zero, read as "neutral if what I receive produces N percent of
-its projection". The trade takes effect after the league's reject window (Yahoo's
-`trade_reject_time`, two days when a league does not say; at once when nothing ratifies
-trades), assumed accepted today, so the given players play for their old side until then; the
+its projection". The trade takes effect the morning after the league's reject window (Yahoo's
+`trade_reject_time`, two days when a league does not say; the next day when nothing ratifies
+trades), assumed accepted today, so the given players play for their old side until then. Yahoo's
+own pages say so: in a league with two days, an offer read on 2026-12-14 was for the lineup of
+12-17, and one read on 12-15 for 12-18. Other windows have not been seen on a page yet. The
 route answers 409 once the league's trade deadline has passed. The proposer (search the league for trades worth offering) stays a later
 phase; the honest output of either is "no worse on our model", never "they will accept".
 Nothing sends a proposal or acts in Yahoo.
@@ -1693,6 +1695,11 @@ and `trade_their_loss`, read and never stepped):
 Within a step the deal that gains me most over the three weeks is the counter. An even swap goes
 before an uneven one because a side that sends two for one gives up more than the model shows:
 its open spot is priced with the best free agent. My own open spot is never counted in my gain.
+
+An offer counts from the day its own page gives ("reflected on the lineup for ..."), kept as the
+days from the read (`days_out`) so that it moves on with the day. Without one, and for every
+counter, the day is the league's review as above. Each player's rest of season is valued from that
+second day for the offer and the counters alike, so the two compare.
 
 A search its budget ends leaves the offer unjudged, with the reason. So does an offer with a player
 who has no projection, or no later week read.
