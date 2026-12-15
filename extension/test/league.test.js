@@ -245,3 +245,19 @@ test("the league reader runs on league pages only, never on the draft client", (
   const src = fs.readFileSync(path.join(DIR, "league.js"), "utf8");
   assert.ok(!/\.click\(|dispatchEvent|submit\(/.test(src));
 });
+
+test("a trade offer's page is one the reader posts, by its trid; my team page posts for its offers alone on the trades fragment (#535)", async () => {
+  const url = `${SITE}/nba/100001/4/viewtrade?trid=12`;
+  assert.deepEqual(L.leaguePage(url), { league: "100001", kind: "trade", team: 4, trid: 12 });
+  assert.equal(L.postKey(L.leaguePage(url)), "trade offer 12");
+  for (const bad of [`${SITE}/nba/100001/4/viewtrade`, `${SITE}/nba/100001/4/viewtrade?trid=x`, `${SITE}/nba/100001/viewtrade?trid=1`, `${SITE}/nba/100001/4/proposetrade?trid=1`]) assert.equal(L.leaguePage(bad), null, bad);
+  assert.equal(L.tradesOnly(`#${L.TRADES_FRAGMENT}`), true);
+  assert.equal(L.tradesOnly("#pickandroll-lineup"), false);
+  assert.equal(L.tradesOnly(""), false);
+  const w = loadWorker(accepted(["trades"]));
+  const team = `${SITE}/nba/31822/3`;
+  await w.send({ op: "season_page", url: team, html: "x", fetched_at: 0, only: "trades" });
+  await w.send({ op: "season_page", url: team, html: "x", fetched_at: 0 });
+  assert.equal(w.fetches[0].body.pages[0].only, "trades");
+  assert.ok(!("only" in w.fetches[1].body.pages[0]));
+});

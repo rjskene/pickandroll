@@ -102,8 +102,9 @@
     return a ? a.href : null;
   }
 
-  /** Post the page; answers the time it was posted as and whether the API took it. */
-  async function post() {
+  /** Post the page (``only``: for its trade offers alone, #535); answers the time it was posted as
+   * and whether the API took it. */
+  async function post(only = null) {
     const at = Date.now();
     const r = await send({
       op: "season_page",
@@ -111,6 +112,7 @@
       html: pageHtml(),
       fetched_at: at,
       next: page.kind === "players" ? nextLink() : null,
+      ...(only ? { only } : {}),
     });
     if (r && r.ok && r.data && r.data.follow) location.assign(r.data.follow);
     const accepted = Boolean(r && r.ok && r.data && r.data.post && !r.data.post.error && (r.data.post.accepted || []).length);
@@ -1437,12 +1439,21 @@
     return false;
   }
 
+  /** My team page opened by a routine for its trade offers alone (#535): posted once, nothing
+   * clicked and no lineup run. */
+  async function tradesRead() {
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    const posted = await post("trades");
+    strip(posted.accepted ? "read" : "not read: the API did not take the page", "trades");
+  }
+
   // A live pass submits only on a page opened with a moves fragment; any other page of the league
   // reads a claim this tab submitted, first.
   const trigger = addPage ? PR.movesTriggerOf(location.hash) : null;
   const lineupTrigger = page ? PR.triggerOf(location.hash) : null;
   const saTrigger = page && page.kind === "team" ? PR.startActiveTriggerOf(location.hash) : null;
   const ilTrigger = page && page.kind === "team" ? PR.ilTriggerOf(location.hash) : null;
+  const tradesTrigger = page && page.kind === "team" && PR.tradesOnly(location.hash);
   const dropTrigger = dropPage ? PR.dropTriggerOf(location.hash) : null;
   const claimFrom = page && page.kind === "team" ? PR.claimReadTriggerOf(location.hash) : null;
   const claimTrigger = claimPage ? PR.claimReadTriggerOf(location.hash) : null;
@@ -1468,6 +1479,7 @@
       if (to) goOn(to);
     }
     else if (ilTrigger) await ilMove(ilTrigger);
+    else if (tradesTrigger) await tradesRead();
     else if (page) await visit(lineupTrigger);
   }, SETTLE_MS);
 })();

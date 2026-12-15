@@ -249,7 +249,7 @@ const ops = {
   /** A league page as the user's Chrome rendered it, posted to the season's snapshot route.
    * Answers the post and ``follow``: the players page's Next 25 link, or the first page of the
    * read's next view, only while a multi-page read the user armed from the panel is running. */
-  async season_page({ url, html, fetched_at, next = null }, sender) {
+  async season_page({ url, html, fetched_at, next = null, only = null }, sender) {
     const L = self.PickAndRoll;
     const page = L.leaguePage(url);
     if (!page) throw new ApiError(400, `not a league page: ${url}`);
@@ -258,7 +258,7 @@ const ops = {
     let post;
     let season = null;
     try {
-      const body = L.snapshotBody(url, html, fetched_at || at);
+      const body = L.snapshotBody(url, html, fetched_at || at, only);
       const r = await api(`/seasons/${encodeURIComponent(page.league)}/snapshot`, { method: "POST", body, timeout: 30000 });
       post = { key, url, at, accepted: r.accepted || [], skipped: r.skipped || [] };
       season = r.season || null;

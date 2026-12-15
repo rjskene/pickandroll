@@ -660,6 +660,29 @@ page, from PR 2:
       two of four claims at the 09:15 pass went into Yahoo's refusal: Fox (251146) and Reaves
       (223259) had gone to IL the night before as O and cleared by the morning, after the 05:18
       read. A read that did not land fails the step, and the pass goes on with the read it had.
+    - **The trade offers are read through the day (#535, step 1 of #443; extension 0.11.20).** The
+      daily (after its queue build), the late pass (last) and the evening pass (after its claims,
+      under its hard stop) run a `trades` step over every categories league, the private one
+      included. Yahoo lists a pending offer only to its owner, so the public refresh never sees
+      one: the read is my own team page in the routine's signed-in browser.
+      - It opens my team page with `#pickandroll-trades` where no read landed since the run began
+        (a page the pass opened for something else counts). The extension posts that page for its
+        offers alone and clicks nothing. It then opens each open offer's own page (`viewtrade`),
+        and once more the page of an offer that left in the last two days.
+      - The offers are kept in `data/leagues/<id>/season/trades.json`, never in `state.json`: the
+        moves solve is keyed on that file, and a trade read must not solve a league again. An
+        offer is its `trid`, its direction and the other team's id; one that comes back the other
+        way round is new. One that leaves the page goes to the log with when it left.
+      - A page without the box counts as "no offers" only when it is my signed-in page (the
+        roster's form or the box is there). Any other page changes nothing.
+      - A league whose read did not land is opened once more, then fails the step by its id. The
+        claims and lineups are done by then.
+      - One raw page of each kind is kept once in `data/trade_samples/`, crumbs and tokens
+        blanked, for the parsers' fixtures. Who trades whom comes with the parser of an offer's
+        page, written from the first real sample.
+      - `GET /seasons/<id>/trades` gives the offers and the pages to open, and `GET
+        /seasons/<id>` carries the offers. Points leagues are not read. Nothing acts on an offer,
+        and no executor's due list names one.
     - **A blocked roster is read as such.** Yahoo's Error #845 ("Player … is in a IL position on
       your roster, but no longer qualifies for that position") on the drop's tick or the landing,
       or a landing on the claim form's own path headed "Subscribe in the app", logs the claim

@@ -131,6 +131,8 @@ def base_answers(over=None):
         ("GET", "/autopilot/start-active/due"): (200, {"stop": False, "leagues": []}),
     }
     for k in PUBLIC + ["31822"]:
+        # Points leagues to the trades step unless a test says otherwise (#535): nothing opens.
+        answers[("GET", f"/seasons/{k}/trades")] = (200, {"page": None, "offers": []})
         answers[("POST", f"/seasons/{k}/refresh")] = (202, {"refresh": {"status": "done"}})
         answers[("GET", f"/seasons/{k}/moves")] = (200, {"sets": []})
         answers[("GET", f"/seasons/{k}/lineup/steps")] = (
@@ -1323,3 +1325,112 @@ def test_the_late_pass_sets_the_comeback_and_the_evening_pass_never_does(tmp_pat
     report = run("evening-pass", ctx, "http://api")
     assert report.find("comebacks") is None
     assert not any("#pickandroll-lineup-moves" in u for u, _ in browser.opened)
+
+
+# --------------------------------------------------------------------------- #535: the trade offers
+PRIVATE = "31822"
+
+
+class TradesAPI:
+    """One league's trades route: ``reads`` the time of the last read, moved by the browser."""
+
+    def __init__(self, clock, league="252098", read_at=None, offers=(), lands=True):
+        self.clock, self.league, self.read_at = clock, league, read_at
+        #: ``lands``: the opening of my team page whose post lands (the first; 0 for none).
+        self.offers, self.lands, self.asked = list(offers), int(lands), 0
+        self.page = f"{YAHOO}/nba/{league}/2"
+
+    def __call__(self, _body):
+        return 200, {
+            "page": self.page,
+            "read_at": self.read_at,
+            "offers": [{"trid": t} for t in self.offers],
+            "pages": [f"{self.page}/viewtrade?trid={t}" for t in self.offers],
+        }
+
+    def land(self, url):
+        if url == f"{self.page}#pickandroll-trades":
+            self.asked += 1
+            if self.asked == self.lands:
+                self.read_at = self.clock().isoformat()
+        return url
+
+
+def trades_run(tmp_path, routine, start, **kw):
+    clock = Clock(start)
+    route = TradesAPI(clock, **kw)
+    api = FakeAPI(base_answers({("GET", f"/seasons/{route.league}/trades"): route}))
+    browser = FakeBrowser(clock=clock, land=route.land)
+    browser.export = lambda kind: tmp_path / "no export"  # the daily's exports fail, and go on
+    ctx = make_ctx(api, clock, tmp_path, routine=routine, browser=browser)
+    report = run(routine, ctx, "http://api")
+    return report, [u for u, _ in browser.opened if "trade" in u or f"/nba/{PRIVATE}" in u]
+
+
+@pytest.mark.parametrize(
+    ("routine", "start"),
+    [
+        ("daily", "2026-12-16 05:18"),
+        ("late", "2026-12-15 15:00"),
+        ("evening-pass", "2026-12-15 22:40"),
+    ],
+)
+def test_the_daily_late_and_evening_passes_read_the_trade_offers(tmp_path, routine, start):
+    report, opened = trades_run(
+        tmp_path, routine, start, read_at="2026-12-15T11:00:00+00:00", offers=[3]
+    )
+    step = report.find("trades")
+    assert step.status == "ok", step.detail
+    assert step.detail == "1 leagues, 1 open offers, 1 offer pages opened"
+    # My team page for its offers alone, then the offer's own page.
+    assert opened == [
+        f"{YAHOO}/nba/252098/2#pickandroll-trades",
+        f"{YAHOO}/nba/252098/2/viewtrade?trid=3",
+    ]
+
+
+def test_a_league_whose_offers_the_pass_already_read_is_not_opened_again(tmp_path):
+    report, opened = trades_run(
+        tmp_path, "late", "2026-12-15 15:00", read_at="2026-12-15T21:01:00+00:00"
+    )
+    assert report.find("trades").status == "ok" and opened == []
+
+
+def test_a_trades_read_that_does_not_land_fails_its_step_by_league_and_nothing_else(tmp_path):
+    report, opened = trades_run(tmp_path, "late", "2026-12-15 15:00", offers=[3], lands=False)
+    step = report.find("trades")
+    assert step.status == "failed"
+    assert step.detail.endswith("not read: 252098 (opened twice, no read landed)")
+    # Once more, then given up; the offer's page is not opened on a read that did not land.
+    assert opened == [f"{YAHOO}/nba/252098/2#pickandroll-trades"] * 2
+    assert report.steps[-1].name == "trades"
+
+
+def test_a_trades_read_that_lands_on_its_second_opening_is_ok(tmp_path):
+    report, opened = trades_run(tmp_path, "late", "2026-12-15 15:00", lands=2)
+    assert report.find("trades").status == "ok"
+    assert opened == [f"{YAHOO}/nba/252098/2#pickandroll-trades"] * 2
+
+
+def test_the_private_leagues_offers_are_read_and_nothing_else_opens_there(tmp_path):
+    report, opened = trades_run(tmp_path, "late", "2026-12-15 15:00", league=PRIVATE, offers=[3])
+    assert report.find("trades").status == "ok"
+    # The two reads alone: the late pass opens no other page of the private league.
+    assert opened == [
+        f"{YAHOO}/nba/31822/2#pickandroll-trades",
+        f"{YAHOO}/nba/31822/2/viewtrade?trid=3",
+    ]
+
+
+def test_the_evening_pass_opens_no_trade_page_past_its_hard_stop(tmp_path):
+    clock = Clock("2026-12-15 22:57")
+    route = TradesAPI(clock, offers=[3])
+    api = FakeAPI(base_answers({("GET", "/seasons/252098/trades"): route}))
+    clock.advance(120)
+    browser = FakeBrowser(clock=clock, land=route.land)
+    ctx = make_ctx(api, clock, tmp_path, routine="evening-pass", browser=browser)
+    from pickandroll.routine.routines import EVENING_HARD_STOP, trades
+
+    trades(ctx, ["252098"], EVENING_HARD_STOP)
+    step = ctx.report.find("trades")
+    assert browser.opened == [] and step.detail.endswith("not opened, past 22:58: 252098")
