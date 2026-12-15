@@ -309,6 +309,8 @@ import {
   tradeCountsFrom,
   tradeDeals,
   tradeVerdictView,
+  shownVerdict,
+  staleVerdictLine,
   tradeOffersNote,
 } from "./season.ts";
 
@@ -2864,6 +2866,17 @@ test("the verdict on an offer to me says what to do, and its figures (#536)", ()
   assert.equal(tradeCountsFrom(both("2026-12-19")), "counts from Dec 18, the counter from Dec 19, if accepted today");
   assert.equal(tradeCountsFrom(said("accept")), "");
   assert.equal(tradeCountsFrom(undefined), "");
+  // Its inputs changed since: the last verdict is still shown, and the line says when and why.
+  const changed = { verdict: null, reason: "a roster, the projections or the day changed since: the next pass judges it again", at };
+  const stale = { ...offer, verdict: changed, last_verdict: counter };
+  assert.equal(view(stale), "counter [accent] offer A for C + D");
+  assert.equal(shownVerdict(stale), counter);
+  assert.equal(
+    staleVerdictLine(stale),
+    "Judged Dec 15, 3:02 PM CT. A roster, the projections or the day changed since: the next pass judges it again.",
+  );
+  assert.equal(staleVerdictLine({ verdict: counter }), "");
+  assert.equal(tradeCountsFrom(both("2026-12-18"), true), "counts from Dec 18 if accepted that day");
 });
 
 test("an offer's times carry their Central day, the read's only when it is not today (#535)", () => {

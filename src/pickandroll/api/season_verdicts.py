@@ -164,7 +164,7 @@ def offer_trade(
 def players_of(offer: Mapping[str, Any]) -> set[int]:
     """Every player an open offer's entry names, to show by name."""
     out = {*(offer.get("give") or ()), *(offer.get("get") or ())}
-    for v in (offer.get("verdict") or {}, offer.get("was") or {}):
+    for v in (offer.get(k) or {} for k in ("verdict", "last_verdict", "was")):
         for side in (v.get("offer") or {}, v.get("counter") or {}):
             for k in ("give", "get", "my_drops", "their_drops"):
                 out |= set(side.get(k) or ())
@@ -183,14 +183,15 @@ def _kind(v: Mapping[str, Any]) -> str:
 
 def line(offer: Mapping[str, Any], names: Mapping[int, str]) -> str:
     """An offer to me and its verdict in one line for the public digest: the players and the
-    verdict, with no team and no figure, since the figures come from the projections."""
+    verdict, with no team and no figure, since the figures come from the projections. A verdict
+    whose inputs changed since still stands here until the next pass judges the offer again."""
     terms = terms_of(offer)
     if terms is None:
         said = "an offer whose players are not read"
     else:
         said = f"they offer {_named(terms[1], names)} for {_named(terms[0], names)}"
     was = offer.get("was")
-    return f"{said}: {_kind(offer.get('verdict') or {})}" + (
+    return f"{said}: {_kind(offer.get('last_verdict') or offer.get('verdict') or {})}" + (
         f"; earlier: {_kind(was)}" if was else ""
     )
 

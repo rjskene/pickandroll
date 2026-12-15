@@ -25,7 +25,8 @@ Routes:
 ``GET /seasons/{league}/trades``
     My pending trade offers, to me and from me, as last read, those that left, and the pages a
     routine's pass opens to read them; an offer whose page was read has the players I would
-    ``give`` and ``get``, named in ``players``, and each offer to me its verdict (#536).
+    ``give`` and ``get``, named in ``players``, and each offer to me its verdict (#536): ``verdict`` is the one in
+    force, ``last_verdict`` one whose inputs changed since, only to show.
 ``POST /seasons/{league}/trades/judge``
     A verdict on every open offer to me that has none in force: accept, counter or reject
     (``season.offers``), kept beside it, with the phone alerts not sent yet;
@@ -3866,14 +3867,16 @@ class SeasonService:
     def _with_verdict_in_force(
         self, league: str, season: Season, offer: Mapping[str, Any]
     ) -> dict[str, Any]:
-        """The offer with its verdict, or with why there is none when its inputs changed."""
+        """The offer with the verdict in force. One whose inputs changed is out of force:
+        ``verdict`` then says why there is none, and the old one moves to ``last_verdict``, to be
+        shown and never acted on."""
         v = offer.get("verdict")
         if not v or not v.get("verdict"):
             return dict(offer)
         if v.get("inputs") == self._verdict_inputs(league, season, offer):
             return dict(offer)
         stale = {"verdict": None, "reason": season_verdicts.CHANGED, "at": v.get("at")}
-        return {**offer, "verdict": stale}
+        return {**offer, "verdict": stale, "last_verdict": v}
 
     def judge_trades(self, league: str, budget_s: float) -> dict[str, Any]:
         """``POST /seasons/{league}/trades/judge`` (#536): a verdict on every open offer to me
