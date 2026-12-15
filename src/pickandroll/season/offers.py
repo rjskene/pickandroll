@@ -288,9 +288,9 @@ def why_not(w: Weighed) -> str:
     """Why the offer is not one to accept."""
     parts = []
     if w.season <= EPS:
-        parts.append("my season does not go up")
+        parts.append("the season does not go up")
     if w.three < -EPS:
-        parts.append(f"my three weeks get worse ({_signed(w.three)} categories)")
+        parts.append(f"the three weeks get worse ({_signed(w.three)} categories)")
     return " and ".join(parts)
 
 
@@ -305,8 +305,8 @@ def judge(table: Table, offer: tr.Trade, stop: Callable[[], bool] | None = None)
             raise NotJudged(f"player {k} has no projection")
     w = weigh(table, offer)
     if acceptable(w):
-        three = f"my three weeks change by {_signed(w.three)} categories"
-        return Verdict(ACCEPT, f"my season goes up and {three}", w)
+        three = f"the three weeks change by {_signed(w.three)} categories"
+        return Verdict(ACCEPT, f"the season goes up and {three}", w)
     if not offer.give:
         return Verdict(REJECT, f"{why_not(w)}; they ask for none of my players", w)
     counter, tried = search(table, offer, stop)

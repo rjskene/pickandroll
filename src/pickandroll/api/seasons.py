@@ -24,7 +24,11 @@ Routes:
     those alone.
 ``GET /seasons/{league}/trades``
     My pending trade offers, to me and from me, as last read, those that left, and the pages a
-    routine's pass opens to read them.
+    routine's pass opens to read them; each offer to me with its verdict (#536).
+``POST /seasons/{league}/trades/judge``
+    A verdict on every open offer to me that has none in force: accept, counter or reject
+    (``season.offers``), kept beside it, with the phone alerts not sent yet;
+    ``POST /seasons/{league}/trades/{trid}/alerted`` marks one sent.
 ``GET /seasons/{league}/moves``
     Every available player's best move this week and over the next three, and the recommended
     moves under the weekly add limit (#94, ``season_moves``); ``?system=yahoo`` for Yahoo's
@@ -160,6 +164,7 @@ from ..season import (
 )
 from ..season import autopilot as qa
 from ..season import moves as mv
+from ..season import offers as of
 from ..season import record as season_rec
 from ..season import spread as season_spread
 from ..season import status as st
@@ -194,6 +199,7 @@ from . import (
     season_status,
     season_strategy,
     season_trades,
+    season_verdicts,
     sim_bids,
 )
 from .season_week import (
@@ -750,6 +756,7 @@ class SeasonService:
         lineups: list[dict[str, Any]] = []
         lineup_lines: list[str] = []
         cleared_lines: list[str] = []
+        trade_lines: list[str] = []
         shown: list[tuple[str, list[tuple[season_flags.fl.Pickup, season_flags.fl.Flag]]]] = []
         skipped: list[dict[str, str]] = []
         inputs: dict[str, Any] | None = None
@@ -778,6 +785,10 @@ class SeasonService:
             if line.get("cleared_line"):
                 cleared_lines.append(line["cleared_line"])
             lineups.append({"league": league, **line})
+            try:
+                trade_lines += self._trade_lines(league)
+            except Exception:  # the digest goes out without the league's offers
+                LOG.exception("the trade lines of league %s failed", league)
         notes = season_flags.stale(inputs, now) if inputs is not None else []
         # The markdown is public: a league's own failure text stays in the JSON.
         unread = [(x["league"], _public_reason(x["reason"])) for x in skipped]
@@ -807,9 +818,11 @@ class SeasonService:
             "lineups": lineups,
             "executor": executor,
             "moves_executor": moves_executor,
+            "trades": trade_lines,
             "markdown": markdown
             + season_lineup.digest_section([*cleared_lines, *executor, *lineup_lines])
-            + season_autopilot.moves_digest_section(moves_executor),
+            + season_autopilot.moves_digest_section(moves_executor)
+            + season_verdicts.digest_section(trade_lines),
         }
 
     def _lineup_modes(self) -> dict[str, dict[str, Any]]:
@@ -3812,11 +3825,150 @@ class SeasonService:
         s = self.season(league).settings
         doc = season_offers.load(season_dir(self.data_dir, league))
         view = season_offers.view(doc, s.scoring, self.clock())
+        season = self.season(league)
+        view["offers"] = [self._with_verdict_in_force(league, season, o) for o in view["offers"]]
+        named = {k for o in view["offers"] for k in season_verdicts.players_of(o)}
+        names = _player_names(season)
+        view["players"] = {str(k): names[k] for k in sorted(named) if k in names}
         page = None
         if s.my_team_id is not None and s.scoring != "points":
             page = public.team_url(league, s.my_team_id)
         due = [public.trade_url(league, s.my_team_id, t) for t in view.pop("due")] if page else []
         return {"league": league, "page": page, "pages": due, **view}
+
+    def _verdict_inputs(self, league: str, season: Season, offer: Mapping[str, Any]) -> str:
+        """The digest of what a verdict on ``offer`` rests on now (#536)."""
+        exports = [
+            (f.name, f.stat().st_mtime_ns)
+            for pattern in (*BBM_ROS, BBM_THIS_WEEK, BBM_NEXT_WEEK)
+            for f in self.data_dir.glob(pattern)
+        ]
+        sides = (season.settings.my_team_id, offer.get("team_id"))
+        rosters = [
+            [
+                (sp.player.yahoo_id, sp.slot, sp.player.status)
+                for sp in season.rosters.get(t, ())  # type: ignore[arg-type]
+            ]
+            for t in sides
+        ]
+        knobs = season_knobs.for_league(self.data_dir, league)
+        return season_verdicts.inputs_of(nba_today(self.clock()), exports, rosters, offer, knobs)
+
+    def _with_verdict_in_force(
+        self, league: str, season: Season, offer: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """The offer with its verdict, or with why there is none when its inputs changed."""
+        v = offer.get("verdict")
+        if not v or not v.get("verdict"):
+            return dict(offer)
+        if v.get("inputs") == self._verdict_inputs(league, season, offer):
+            return dict(offer)
+        stale = {"verdict": None, "reason": season_verdicts.CHANGED, "at": v.get("at")}
+        return {**offer, "verdict": stale}
+
+    def judge_trades(self, league: str, budget_s: float) -> dict[str, Any]:
+        """``POST /seasons/{league}/trades/judge`` (#536): a verdict on every open offer to me
+        that has none in force, kept beside it. One whose players are not read, or whose counter
+        search outruns ``budget_s`` (the call's, over all its offers), keeps the reason and is
+        judged on the next call. Answers the offers with their verdicts and, for each one the
+        phone was not told of, its alert."""
+        season = self.season(league)
+        folder = season_dir(self.data_dir, league)
+        judged: list[int] = []
+        until = time.monotonic() + budget_s
+        # One judging of a league at a time; the reads of its pages wait for neither.
+        with self.lock(f"trades/{league}"):
+            offers = [
+                o
+                for o in season_offers.load(folder)["offers"]
+                if o["direction"] == season_offers.TO_ME
+            ]
+            table = None
+            for offer in offers if season.settings.scoring != "points" else ():
+                inputs = self._verdict_inputs(league, season, offer)
+                kept = offer.get("verdict") or {}
+                if kept.get("verdict") and kept.get("inputs") == inputs:
+                    continue
+                start = time.monotonic()
+                try:
+                    if season_verdicts.terms_of(offer) is None:
+                        raise of.NotJudged(season_verdicts.NO_TERMS)
+                    knobs = season_knobs.for_league(self.data_dir, league)
+                    built = self._trade_league(league, None)
+                    if table is None:
+                        table = season_verdicts.table(built, self._built(league, None), knobs)
+                    trade = season_verdicts.offer_trade(built, offer, nba_today(self.clock()))
+                    found = of.judge(table, trade, lambda: time.monotonic() > until)
+                    entry = season_verdicts.entry(
+                        found, inputs, self.clock(), time.monotonic() - start
+                    )
+                except (of.NotJudged, of.Unfinished) as exc:
+                    entry = season_verdicts.unjudged(str(exc), inputs, self.clock())
+                except HTTPException as exc:
+                    entry = season_verdicts.unjudged(str(exc.detail), inputs, self.clock())
+                with self.lock(league):
+                    doc = season_offers.with_verdict(
+                        season_offers.load(folder), offer["trid"], entry
+                    )
+                    if doc is not None:
+                        season_offers.save(folder, doc)
+                        judged.append(offer["trid"])
+        names = _player_names(season)
+        now_open = [
+            o
+            for o in season_offers.load(folder)["offers"]
+            if o["direction"] == season_offers.TO_ME and season.settings.scoring != "points"
+        ]
+        return {
+            "league": league,
+            "judged": judged,
+            "offers": now_open,
+            "unjudged": [
+                {"trid": o["trid"], "reason": (o.get("verdict") or {}).get("reason")}
+                for o in now_open
+                if not (o.get("verdict") or {}).get("verdict")
+            ],
+            "alerts": [
+                {"trid": o["trid"], **season_verdicts.alert(league, o, names)}
+                for o in now_open
+                if not o.get("alerted_at")
+            ],
+        }
+
+    def trade_alerted(self, league: str, trid: int) -> dict[str, Any]:
+        """``POST /seasons/{league}/trades/{trid}/alerted``: the phone was told of the offer, so
+        it is never told again."""
+        folder = season_dir(self.data_dir, league)
+        with self.lock(league):
+            doc = season_offers.load(folder)
+            offer = season_offers.open_offer(doc, trid)
+            if offer is None:
+                raise HTTPException(404, f"no open offer {trid} to me in {league}")
+            offer["alerted_at"] = offer.get("alerted_at") or self.clock().isoformat()
+            season_offers.save(folder, doc)
+        return {"league": league, "trid": trid, "alerted_at": offer["alerted_at"]}
+
+    def _trade_lines(self, league: str) -> list[str]:
+        """The digest's lines for the league's open offers to me (#536)."""
+        season = self.season(league)
+        if season.settings.scoring == "points":
+            return []
+        offers = self.trades_view(league)["offers"]
+        return season_verdicts.digest_lines(
+            league, offers, _player_names(season), self._is_private(league)
+        )
+
+
+#: The budget of one call that judges a league's trade offers, seconds (#536).
+JUDGE_BUDGET_S = 180.0
+
+
+def _player_names(season: Season) -> dict[int, str]:
+    """Every player the league's state names, by id."""
+    names = {a.player.yahoo_id: a.player.name for a in season.available}
+    for spots in season.rosters.values():
+        names |= {sp.player.yahoo_id: sp.player.name for sp in spots}
+    return names
 
 
 #: The skip reasons the public digest prints as they are; any other reads as a failure.
@@ -4725,6 +4877,23 @@ def register(
     def get_trades(league: str = league_id) -> dict[str, Any]:
         """My pending trade offers, both directions, as the extension last read them (#535)."""
         return service.trades_view(league)
+
+    judge_budget_q = Query(
+        JUDGE_BUDGET_S, ge=0, le=600, description="seconds for the counter searches of the call"
+    )
+
+    @app.post("/seasons/{league}/trades/judge")
+    async def judge_trades(
+        league: str = league_id, budget_s: float = judge_budget_q
+    ) -> dict[str, Any]:
+        """A verdict on every open offer to me that has none in force (#536): accept, counter
+        or reject. Nothing is sent to Yahoo."""
+        return await asyncio.to_thread(service.judge_trades, league, budget_s)
+
+    @app.post("/seasons/{league}/trades/{trid}/alerted")
+    def trade_alerted(trid: int, league: str = league_id) -> dict[str, Any]:
+        """The phone was told of the offer."""
+        return service.trade_alerted(league, trid)
 
     @app.post("/seasons/{league}/snapshot")
     def post_snapshot(body: SnapshotBody, league: str = league_id) -> dict[str, Any]:

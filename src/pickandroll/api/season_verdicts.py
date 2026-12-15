@@ -20,10 +20,12 @@ from ..season import offers as of
 from ..season import spread
 from ..season import trades as tr
 from . import season_moves, season_trades
+from .season_offers import TO_ME
 
 NO_TERMS = "the players in the offer are not read yet"
 NO_SEASON = "the rest of the season cannot be valued"
-CLOSED = "trades are closed in this league"
+#: The verdict's inputs changed since it was judged.
+CHANGED = "a roster, the projections or the day changed since: the next pass judges it again"
 
 
 def table(
@@ -67,16 +69,16 @@ def terms_of(offer: Mapping[str, Any]) -> tuple[tuple[int, ...], tuple[int, ...]
 def inputs_of(
     today: date,
     exports: Iterable[tuple[str, int]],
-    rosters: Iterable[Iterable[tuple[int, str]]],
+    rosters: Iterable[Iterable[tuple[int, str, str | None]]],
     offer: Mapping[str, Any],
     knobs: Mapping[str, Any],
 ) -> str:
     """A digest of what a verdict rests on: the day, the projection exports, the two rosters (each
-    player with his slot), the offer's terms and the two margins."""
+    player with his slot and status), the offer's terms and the two margins."""
     body = [
         today.isoformat(),
         sorted([n, t] for n, t in exports),
-        [sorted([k, s] for k, s in roster) for roster in rosters],
+        [sorted([k, slot, status or ""] for k, slot, status in r) for r in rosters],
         [sorted(side) for side in terms_of(offer) or ((), ())],
         of.knobs_of(knobs),
     ]
@@ -136,3 +138,75 @@ def offer_trade(
     except season_trades.Refused as exc:
         raise of.NotJudged(exc.detail) from exc
     return trade
+
+
+# --------------------------------------------------------------------------- what is said of it
+def players_of(offer: Mapping[str, Any]) -> set[int]:
+    """Every player an open offer's entry names, to show by name."""
+    out = {*(offer.get("give") or ()), *(offer.get("get") or ())}
+    for v in (offer.get("verdict") or {}, offer.get("was") or {}):
+        for side in (v.get("offer") or {}, v.get("counter") or {}):
+            for k in ("give", "get", "my_drops", "their_drops"):
+                out |= set(side.get(k) or ())
+            if side.get("their_fill") is not None:
+                out.add(side["their_fill"])
+    return {int(k) for k in out}
+
+
+def _named(ids: Iterable[int], names: Mapping[int, str]) -> str:
+    return " and ".join(names.get(int(k), f"player {k}") for k in ids) or "nobody"
+
+
+def _counter(v: Mapping[str, Any], names: Mapping[int, str]) -> str:
+    """A verdict in a few words, the counter's players with it."""
+    if v.get("verdict") is None:
+        return "not judged"
+    c = v.get("counter")
+    if v["verdict"] != of.COUNTER or not c:
+        return str(v["verdict"])
+    return f"counter, {_named(c['give'], names)} for {_named(c['get'], names)}"
+
+
+def line(offer: Mapping[str, Any], names: Mapping[int, str]) -> str:
+    """An offer to me and its verdict in one line, players by name and no team."""
+    v = offer.get("verdict") or {}
+    terms = terms_of(offer)
+    said = (
+        "an offer whose players are not read"
+        if terms is None
+        else f"{_named(terms[1], names)} offered for {_named(terms[0], names)}"
+    )
+    out = f"{said}: {_counter(v, names)}"
+    if v.get("reason") and terms is not None:
+        out += f" ({v['reason']})"
+    was = offer.get("was")
+    return out + (f"; earlier: {_counter(was, names)}" if was else "")
+
+
+def alert(league: str, offer: Mapping[str, Any], names: Mapping[int, str]) -> dict[str, str]:
+    """The one phone alert of a new offer."""
+    kind = (offer.get("verdict") or {}).get("verdict") or "not judged"
+    text = line(offer, names)
+    return {
+        "title": f"pickandroll {league}: trade offer, {kind}",
+        "text": text[:1].upper() + text[1:],
+    }
+
+
+def digest_lines(
+    league: str, offers: Iterable[Mapping[str, Any]], names: Mapping[int, str], private: bool
+) -> list[str]:
+    """The public digest's lines for the open offers to me. The private league's say only that
+    there is one: its players are not named there."""
+    open_ = [o for o in offers if o.get("direction") == TO_ME]
+    if private:
+        n = len(open_)
+        said = "1 trade offer" if n == 1 else f"{n} trade offers"
+        return [f"- {league}: {said} open, judged in the app"] if n else []
+    return [f"- {league}: {line(o, names)}" for o in open_]
+
+
+def digest_section(lines: Iterable[str]) -> str:
+    """The digest's trades section; nothing without a line."""
+    rows = list(lines)
+    return "\n".join(["", "### Trade offers", "", *rows]) + "\n" if rows else ""

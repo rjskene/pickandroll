@@ -405,6 +405,7 @@ def trades(ctx: Context, leagues: Sequence[str], hard_stop: str | None = None) -
         return None
 
     offers = pages = 0
+    to_me: list[str] = []
     for league, before_pass in views.items():
         view = before_pass
         if league in to_read:
@@ -412,7 +413,10 @@ def trades(ctx: Context, leagues: Sequence[str], hard_stop: str | None = None) -
             if fresh is None:
                 continue
             view = fresh
-        offers += len(view.get("offers") or [])
+        open_ = view.get("offers") or []
+        offers += len(open_)
+        if any(o.get("direction") == "to_me" for o in open_):
+            to_me.append(league)
         for url in view.get("pages") or []:
             if league_page_ok(league, url) and opened(league, url):
                 pages += 1
@@ -424,6 +428,71 @@ def trades(ctx: Context, leagues: Sequence[str], hard_stop: str | None = None) -
         detail += f"; not read: {', '.join(problems)}"
     status = ctx.report.failed if problems else ctx.report.ok
     status(name, detail, offers=offers, pages=pages, problems=problems, late=late)
+    if to_me:
+        trade_verdicts(ctx, to_me, hard_stop)
+
+
+#: The longest a league's offers are judged in one pass, seconds, and the least worth starting.
+JUDGE_BUDGET_S = 180
+JUDGE_LEAST_S = 5
+
+
+def _seconds_to(now: datetime, hhmm: str) -> float:
+    hour, minute = (int(x) for x in hhmm.split(":"))
+    return (now.replace(hour=hour, minute=minute, second=0, microsecond=0) - now).total_seconds()
+
+
+def trade_verdicts(ctx: Context, leagues: Sequence[str], hard_stop: str | None) -> None:
+    """Each league's open offers to me judged (#536: accept, counter or reject; nothing is sent to
+    Yahoo), and one phone alert for each offer the phone was not told of. An offer that could not
+    be judged says why and is judged again by the next pass. A league whose route fails, or an
+    alert that does not go out, fails the step; that alert is tried again by the next pass."""
+    name = "trade_verdicts"
+    if ctx.dry_run:
+        ctx.report.skipped(name, f"dry run: offers in {', '.join(leagues)} would be judged")
+        return
+    ctx.report.begin(name)
+    said: list[str] = []
+    problems: list[str] = []
+    pushed = 0
+    for league in leagues:
+        budget = float(JUDGE_BUDGET_S)
+        if hard_stop:
+            budget = min(budget, _seconds_to(ctx.now(), hard_stop))
+        if budget < JUDGE_LEAST_S:
+            said.append(f"{league} not judged, past {hard_stop}")
+            continue
+        path = f"/seasons/{league}/trades/judge?budget_s={budget:.0f}"
+        code, body, _ = ctx.post_json(path, None, budget + 120)
+        if code != 200 or not isinstance(body, dict):
+            problems.append(f"{league} (judging answered {code})")
+            continue
+        for offer in body.get("offers") or []:
+            v = offer.get("verdict") or {}
+            took = f" in {v['seconds']:.0f} s" if v.get("seconds") is not None else ""
+            kind = v.get("verdict") or f"not judged: {v.get('reason')}"
+            said.append(f"{league} offer {offer['trid']} {kind}{took}")
+        for alert in body.get("alerts") or []:
+            if not ctx.posting:
+                continue
+            ok, why = (
+                (False, "no push channel in this run")
+                if ctx.push is None
+                else ctx.push(alert["title"], alert["text"])
+            )
+            if not ok:
+                problems.append(f"{league} offer {alert['trid']} (alert: {why})")
+                continue
+            pushed += 1
+            code, _, _ = ctx.post_json(f"/seasons/{league}/trades/{alert['trid']}/alerted", None)
+            if code != 200:
+                problems.append(f"{league} offer {alert['trid']} (alert not marked: {code})")
+    detail = "; ".join(said) or "no offer judged"
+    detail += f"; {pushed} alerts sent"
+    if problems:
+        detail += f"; failed: {', '.join(problems)}"
+    status = ctx.report.failed if problems else ctx.report.ok
+    status(name, detail, verdicts=said, pushed=pushed, problems=problems)
 
 
 def _read_from(at: Any, since: datetime) -> bool:

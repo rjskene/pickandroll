@@ -4,13 +4,19 @@ spot, and a search cut by its budget. Every league here is made up."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 
+from pickandroll.api import season_offers as so
+from pickandroll.api import season_verdicts as sv
 from pickandroll.season import offers as of
 from pickandroll.season import progress as pg
 from pickandroll.season import trades as tr
+from tests.test_season import LEAGUE, NOW, client, trade_league  # noqa: F401
+from tests.test_trade_offers import post, team_page, to_me
 from tests.test_trades import LEVELS, MON, WEEKS, league, player, trade
 
 
@@ -83,7 +89,7 @@ def test_a_worse_player_is_rejected_when_no_counter_passes():
     levels = {**LEVELS, 2: {21: 0.5, 22: 0.5, 23: 0.5}}
     v = of.judge(table(levels), trade([11], [21]))
     assert v.kind == of.REJECT and v.counter is None and v.tried > 0
-    assert "my season does not go up" in v.reason and "my three weeks get worse" in v.reason
+    assert "the season does not go up" in v.reason and "the three weeks get worse" in v.reason
     assert f"({v.tried} tried)" in v.reason
 
 
@@ -91,7 +97,7 @@ def test_the_season_down_is_never_accepted_whatever_the_weeks_say():
     t = table(season={21: 1.0, 22: 1.0, 23: 1.0})
     v = of.judge(t, trade([13], [21]))
     assert v.offer.three > 0 and v.kind == of.REJECT
-    assert v.reason.startswith("my season does not go up;")
+    assert v.reason.startswith("the season does not go up;")
 
 
 def test_the_counter_gives_the_player_they_asked_for_first():
@@ -206,3 +212,129 @@ def test_the_margins_are_file_knobs_the_monday_step_never_steps():
     assert read["in_force"] == {"trade_margin": 1.5} and len(problems) == 1
     assert of.knobs_of(pg.in_force_for(read, "1")) == {"trade_margin": 1.5, "trade_their_loss": 1.0}
     assert of.refused("trade_margin", True) and of.refused("trade_margin", 9)
+
+
+# --------------------------------------------------------------------------- the API
+def offered(client, give, get, trid=3, league=LEAGUE):  # noqa: F811
+    """An offer to me on the league's file with its players read."""
+    post(client, team_page(to_me(trid)), only="trades")
+    folder = client.data_dir / "leagues" / league / "season"
+    doc = so.load(folder)
+    for o in doc["offers"]:
+        if o["trid"] == trid:
+            o |= {"give": give, "get": get}
+    so.save(folder, doc)
+    return folder
+
+
+def judge(client, **params):  # noqa: F811
+    r = client.post(f"/seasons/{LEAGUE}/trades/judge", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def the_offer(client):  # noqa: F811
+    [o] = client.get(f"/seasons/{LEAGUE}/trades").json()["offers"]
+    return o
+
+
+def test_an_offer_is_judged_kept_and_not_judged_again_on_the_same_inputs(client):  # noqa: F811
+    ids = trade_league(client)
+    folder = offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
+    state = (folder / "state.json").read_bytes()
+    out = judge(client)
+    assert out["judged"] == [3] and out["unjudged"] == []
+    v = the_offer(client)["verdict"]
+    assert v["verdict"] == "accept" and v["counter"] is None
+    assert v["offer"]["three"] > 0 and v["offer"]["season_up"] is True
+    assert v["offer"]["three_error"] > 0 and v["seconds"] >= 0
+    # The same numbers as the trade screen's.
+    body = {"team": 10, "give": [ids["Paul Reed"]], "get": [ids["Cooper Flagg"]]}
+    t = client.post(f"/seasons/{LEAGUE}/trade", json=body).json()
+    assert v["offer"]["three"] == t["sides"]["mine"]["horizons"]["three"]["change"]
+    assert v["offer"]["season"] == pytest.approx(t["sides"]["mine"]["ros"]["change"], abs=2e-3)
+    assert judge(client)["judged"] == []
+    assert (folder / "state.json").read_bytes() == state
+    names = client.get(f"/seasons/{LEAGUE}/trades").json()["players"]
+    assert set(names.values()) == {"Paul Reed", "Cooper Flagg"}
+
+
+def test_a_verdict_is_judged_again_when_a_roster_changes(client):  # noqa: F811
+    ids = trade_league(client)
+    folder = offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
+    judge(client)
+    state = json.loads((folder / "state.json").read_text())
+    spots = state["parts"]["roster/4"]["data"]["spots"]
+    spots[:] = [x for x in spots if x["player"]["name"] != "Paul Reed"] + [
+        x | {"slot": "BN"} for x in spots if x["player"]["name"] == "Paul Reed"
+    ]
+    spots[0]["player"]["status"] = "INJ"
+    (folder / "state.json").write_text(json.dumps(state))
+    # The verdict on the old roster is not served; the next call judges it again.
+    v = the_offer(client)["verdict"]
+    assert v["verdict"] is None and v["reason"] == sv.CHANGED
+    assert judge(client)["judged"] == [3]
+    assert the_offer(client)["verdict"]["verdict"] == "accept"
+
+
+def test_a_changed_verdict_keeps_the_one_before_it_and_a_read_keeps_both(client):  # noqa: F811
+    ids = trade_league(client)
+    folder = offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
+    judge(client)
+    doc = so.load(folder)
+    worse = {"verdict": "reject", "reason": "x", "counter": None, "inputs": "y", "at": "z"}
+    so.save(folder, so.with_verdict(doc, 3, worse))
+    post(client, team_page(to_me(3)), at=NOW + timedelta(hours=1), only="trades")
+    [o] = so.load(folder)["offers"]
+    assert o["verdict"]["verdict"] == "reject" and o["was"]["verdict"] == "accept"
+    assert o["give"] == [ids["Paul Reed"]]
+    names = {ids["Paul Reed"]: "Paul Reed", ids["Cooper Flagg"]: "Cooper Flagg"}
+    assert sv.line(o, names) == "Cooper Flagg offered for Paul Reed: reject (x); earlier: accept"
+    # The same verdict again is no change.
+    assert (
+        "was"
+        not in so.with_verdict(
+            {"offers": [{"trid": 3, "direction": "to_me", "verdict": worse}]}, 3, worse
+        )["offers"][0]
+    )
+
+
+def test_an_offer_without_its_players_or_its_time_is_not_judged_and_says_so(client):  # noqa: F811
+    ids = trade_league(client)
+    post(client, team_page(to_me(3)), only="trades")
+    out = judge(client)
+    assert out["unjudged"] == [{"trid": 3, "reason": sv.NO_TERMS}]
+    # A search with no time left: nothing half-searched is kept, and the next call judges it.
+    folder = offered(client, [ids["Paul Reed"]], [ids["Josh Hart"]])
+    [left] = judge(client, budget_s=0)["unjudged"]
+    assert "did not finish (0 deals tried)" in left["reason"]
+    assert so.load(folder)["offers"][0]["verdict"]["verdict"] is None
+    out = judge(client)
+    assert out["judged"] == [3] and out["unjudged"] == []
+
+
+def test_an_offer_is_alerted_once(client):  # noqa: F811
+    ids = trade_league(client)
+    offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
+    [a] = judge(client)["alerts"]
+    assert a["trid"] == 3 and a["title"] == f"pickandroll {LEAGUE}: trade offer, accept"
+    assert a["text"].startswith("Cooper Flagg offered for Paul Reed: accept (the season goes up")
+    assert "Team" not in a["text"]
+    # Not marked sent: it is offered again. Marked: never again, whatever the verdict becomes.
+    assert len(judge(client)["alerts"]) == 1
+    assert client.post(f"/seasons/{LEAGUE}/trades/3/alerted").status_code == 200
+    assert judge(client)["alerts"] == []
+    assert client.post(f"/seasons/{LEAGUE}/trades/9/alerted").status_code == 404
+
+
+def test_the_digest_names_the_offer_and_the_private_leagues_only_by_count(client):  # noqa: F811
+    ids = trade_league(client)
+    offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
+    judge(client)
+    md = client.get("/flags/digest").json()["markdown"]
+    assert "### Trade offers" in md
+    assert f"- {LEAGUE}: Cooper Flagg offered for Paul Reed: accept" in md
+    o = {"trid": 1, "direction": "to_me", "give": [1], "get": [2]}
+    private = sv.digest_lines("100002", [o, {**o, "direction": "from_me"}], {1: "A", 2: "B"}, True)
+    assert private == ["- 100002: 1 trade offer open, judged in the app"]
+    assert sv.digest_section([]) == ""

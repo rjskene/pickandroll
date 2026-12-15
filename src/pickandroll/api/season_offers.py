@@ -7,7 +7,8 @@ those that left. It is a file of its own, never a part of ``season/state.json``:
 solved again whenever that file changes, and an offer changes nothing they read.
 
 No name is kept but by the raw samples: an offer is its ``trid``, its direction and the other
-team's id. Nothing here judges an offer (#536) or acts on one (#537).
+team's id, with the ids of the players in it, the verdict on it (#536, ``season_verdicts``) and
+when the phone was told of it. Nothing here acts on an offer (#537).
 """
 
 from __future__ import annotations
@@ -32,6 +33,10 @@ LEFT = "left"
 LEFT_PAGE_FOR = timedelta(days=2)
 #: The log rows the league's view carries, newest first.
 LOG_SHOWN = 10
+
+#: What an open offer keeps from one read to the next, when it has it: the players I would give
+#: and get, the verdict, the one before it when that said something else, and the phone alert.
+CARRIED = ("give", "get", "verdict", "was", "alerted_at")
 
 #: One raw page of each kind, kept once under ``data/`` (never committed) for the parsers' test
 #: fixtures: my team page and the offer's page by direction, and the page of an offer that left.
@@ -120,6 +125,7 @@ def read_offers(
                 "first_seen": was.get("first_seen") or stamp,
                 "last_seen": stamp,
                 "page_read_at": was.get("page_read_at"),
+                **{k: was[k] for k in CARRIED if k in was},
             }
         )
     gone = [{**o, "left_at": stamp, "state": LEFT} for o in open_before.values()]
@@ -142,6 +148,35 @@ def read_page(doc: Mapping[str, Any], trid: int, at: datetime) -> tuple[dict[str
             row["left_page_at"] = stamp
             return out, LEFT
     return out, None
+
+
+def open_offer(doc: Mapping[str, Any], trid: int) -> dict[str, Any] | None:
+    """The open offer to me with that ``trid``."""
+    rows = doc.get("offers") or []
+    return next((o for o in rows if o["trid"] == trid and o["direction"] == TO_ME), None)
+
+
+def _says(verdict: Mapping[str, Any] | None) -> tuple[Any, ...]:
+    """What a verdict tells me to do: its kind and the counter's players."""
+    counter = (verdict or {}).get("counter") or {}
+    sides = (tuple(sorted(counter.get(k) or ())) for k in ("give", "get"))
+    return ((verdict or {}).get("verdict"), *sides)
+
+
+def with_verdict(
+    doc: Mapping[str, Any], trid: int, verdict: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """The file with ``verdict`` on the open offer ``trid``, None when it is no longer open. A
+    verdict it replaces that said something else is kept as ``was`` (the digest names both)."""
+    out = {**doc, "offers": [dict(o) for o in doc.get("offers") or []]}
+    offer = open_offer(out, trid)
+    if offer is None:
+        return None
+    before = offer.get("verdict")
+    if before and before.get("verdict") and _says(before) != _says(verdict):
+        offer["was"] = {k: before.get(k) for k in ("verdict", "counter", "at")}
+    offer["verdict"] = dict(verdict)
+    return out
 
 
 def pages_due(doc: Mapping[str, Any], now: datetime) -> list[int]:
