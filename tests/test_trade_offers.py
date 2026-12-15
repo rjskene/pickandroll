@@ -9,6 +9,8 @@ import json
 import stat
 from datetime import timedelta
 
+import pytest
+
 from pickandroll.api import season_offers as so
 from pickandroll.sources.yahoo import pages
 from pickandroll.sources.yahoo.pages import SITE
@@ -101,6 +103,91 @@ def test_the_other_team_is_the_longest_name_in_the_words():
     assert so.other_team("Team 1 has proposed a trade to you", teams, 4) == 1
     assert so.other_team("Somebody has proposed a trade to you", teams, 4) is None
     assert so.other_team("Twins did", [(2, "Twins"), (3, "Twins")], 4) is None
+
+
+# --------------------------------------------------------------------------- the offer's own page
+HEAD = '<div class="Fz-lg Mtop-xxl"><span>Players to Trade from...'
+REED, FLAGG = 6450, 10468
+
+
+def blocks() -> tuple[str, str, str, str]:
+    """The fixture page in four parts: what comes before the blocks, mine, theirs, the rest."""
+    html = fixture("viewtrade.html")
+    i = html.index(HEAD)
+    j, k = html.index(HEAD, i + 1), html.index('<div id="waivernote"')
+    return html[:i], html[i:j], html[j:k], html[k:]
+
+
+def test_the_offers_page_gives_each_teams_players_by_its_own_link():
+    before, mine, theirs, after = blocks()
+    terms = {4: [REED], 10: [FLAGG]}
+    assert pages.parse_trade_page(before + mine + theirs + after, "100001") == terms
+    # An offer made to me lists the other team first: the side is the link, never the place.
+    assert pages.parse_trade_page(before + theirs + mine + after, "100001") == terms
+
+
+def test_several_players_a_side_and_a_block_of_drops_beside_the_terms():
+    before, mine, theirs, after = blocks()
+    row = theirs[theirs.index("<tbody>") + 7 : theirs.index("</tbody>")]
+    two = theirs.replace(row, row + row.replace(str(FLAGG), "5843"))
+    drops = mine.replace("Players to Trade from", "Players to Drop from").replace("6450", "777")
+    html = before + mine + two + drops + after
+    assert pages.parse_trade_page(html, "100001") == {4: [REED], 10: [FLAGG, 5843]}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda b, m, t, a: b + m + a,  # one block
+        lambda b, m, t, a: b + m + t + t + a,  # three
+        lambda b, m, t, a: b + m + t.replace('href="/nba/100001/10"', 'href="#"') + a,
+        lambda b, m, t, a: b + m + t.replace("/nba/100001/10", "/nba/100001/4") + a,
+        lambda b, m, t, a: b + m + t.replace("/nba/100001/10", "/nba/999999/10") + a,
+        lambda b, m, t, a: b + m + t.replace("<h2>", '<a href="/nba/100001/7">x</a><h2>') + a,
+        lambda b, m, t, a: b + m + t.replace("/nba/players/10468", "/nba/draft") + a,
+        lambda b, m, t, a: b + m + t.replace("10468", "6450") + a,  # the same player twice
+        lambda b, m, t, a: b + a,
+        lambda b, m, t, a: "<html></html>",
+    ],
+)
+def test_terms_that_are_not_certain_are_not_read(change):
+    assert pages.parse_trade_page(change(*blocks()), "100001") is None
+
+
+def test_the_players_are_kept_with_the_offer_and_named_in_the_view(client):  # noqa: F811
+    refreshed(client)
+    before, mine, theirs, after = blocks()
+    post(client, team_page(to_me(3)), only="trades")
+    t = client.get(f"/seasons/{LEAGUE}/trades").json()
+    assert "give" not in t["offers"][0] and t["players"] == {}
+    page = before + theirs + mine + after
+    assert post(client, page, path="/4/viewtrade?trid=3")["accepted"] == ["trade/3"]
+    t = client.get(f"/seasons/{LEAGUE}/trades").json()
+    [o] = t["offers"]
+    assert (o["give"], o["get"], o["team_id"]) == ([REED], [FLAGG], 10)
+    assert t["players"] == {str(REED): "Paul Reed", str(FLAGG): "Cooper Flagg"}
+    # A later read of my team page, and a page whose terms are not certain, leave them.
+    later = NOW + timedelta(hours=1)
+    post(client, team_page(to_me(3)), at=later, only="trades")
+    post(client, "<html>busy</html>", at=later, path="/4/viewtrade?trid=3")
+    [o] = client.get(f"/seasons/{LEAGUE}/trades").json()["offers"]
+    assert (o["give"], o["get"], o["page_read_at"]) == ([REED], [FLAGG], later.isoformat())
+    # One page the parser could not read is kept, to see why.
+    assert (client.data_dir / "trade_samples" / "unread-to_me-trade.html").exists()
+
+
+def test_a_page_of_other_teams_gives_the_offer_no_players(client):  # noqa: F811
+    refreshed(client)
+    before, mine, theirs, after = blocks()
+    post(client, team_page(to_me(3), to_me(5, "Team 2")), only="trades")
+    stranger = before + mine.replace("/nba/100001/4", "/nba/100001/7") + theirs + after
+    post(client, stranger, path="/4/viewtrade?trid=3")
+    post(client, before + mine + theirs + after, path="/4/viewtrade?trid=5")  # the row says team 2
+    offers = client.get(f"/seasons/{LEAGUE}/trades").json()["offers"]
+    assert [(o["team_id"], o.get("give")) for o in offers] == [(10, None), (2, None)]
+    # A row whose team's name was not read takes it from the page.
+    o = so.with_terms({"trid": 1, "team_id": None}, {4: [REED], 10: [FLAGG]}, 4)
+    assert (o["team_id"], o["give"], o["get"]) == (10, [REED], [FLAGG])
 
 
 # --------------------------------------------------------------------------- the posts
@@ -221,9 +308,13 @@ def test_one_raw_page_of_each_kind_is_kept_with_its_crumbs_blanked(client):  # n
     assert not folder.exists()
     post(client, team_page(from_me(5)), at=NOW + timedelta(minutes=1), only="trades")
     post(client, "<p>first</p>", path="/4/viewtrade?trid=5&.crumb=SECRET2")
-    post(client, "<p>second</p>", path="/4/viewtrade?trid=5")
     assert sorted(p.name for p in folder.iterdir()) == ["from_me-team.html", "from_me-trade.html"]
+    # A later page the parser cannot read is kept once too, beside the first of its kind.
+    for words in ("second", "third"):
+        post(client, f"<p>{words}</p>", path="/4/viewtrade?trid=5")
+    assert len(list(folder.iterdir())) == 3
     assert (folder / "from_me-trade.html").read_text() == "<p>first</p>"
+    assert (folder / "unread-from_me-trade.html").read_text() == "<p>second</p>"
     kept = folder / "from_me-team.html"
     assert "SECRET1" not in kept.read_text() and "viewtrade?trid=5" in kept.read_text()
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600
