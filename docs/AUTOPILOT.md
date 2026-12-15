@@ -678,8 +678,12 @@ page, from PR 2:
       - A league whose read did not land is opened once more, then fails the step by its id. The
         claims and lineups are done by then.
       - One raw page of each kind is kept once in `data/trade_samples/`, crumbs and tokens
-        blanked, for the parsers' fixtures. Who trades whom comes with the parser of an offer's
-        page, written from the first real sample.
+        blanked, for the parsers' fixtures, and one page the parser could not read.
+      - An offer's own page gives who trades whom (`pages.parse_trade_page`). It has two blocks
+        headed "Players to Trade from...", each with its team's link and a table of players. A side
+        is the team its block links, never the block's place: my team is first on my own offer and
+        second on one made to me. When the two teams or their players are not certain, the offer
+        keeps no players and says so.
       - `GET /seasons/<id>/trades` gives the offers and the pages to open, and `GET
         /seasons/<id>` carries the offers. Points leagues are not read. Nothing acts on an offer,
         and no executor's due list names one.

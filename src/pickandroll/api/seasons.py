@@ -24,7 +24,8 @@ Routes:
     those alone.
 ``GET /seasons/{league}/trades``
     My pending trade offers, to me and from me, as last read, those that left, and the pages a
-    routine's pass opens to read them; each offer to me with its verdict (#536).
+    routine's pass opens to read them; an offer whose page was read has the players I would
+    ``give`` and ``get``, named in ``players``, and each offer to me its verdict (#536).
 ``POST /seasons/{league}/trades/judge``
     A verdict on every open offer to me that has none in force: accept, counter or reject
     (``season.offers``), kept beside it, with the phone alerts not sent yet;
@@ -3798,11 +3799,16 @@ class SeasonService:
         folder = season_dir(self.data_dir, league)
         if kind == "trade":
             with self.lock(league):
-                doc, which = season_offers.read_page(season_offers.load(folder), info["trid"], at)
+                sides = pages.parse_trade_page(page.html, league)
+                doc, which = season_offers.read_page(
+                    season_offers.load(folder), info["trid"], at, sides, s.my_team_id
+                )
                 if which is None:
                     raise pages.PageError(f"offer {info['trid']} was not seen on my team page")
                 season_offers.save(folder, doc)
-            season_offers.keep_sample(self.data_dir, f"{which}-trade", page.html)
+            first = season_offers.keep_sample(self.data_dir, f"{which}-trade", page.html)
+            if sides is None and not first:  # one page the parser could not read, to see why
+                season_offers.keep_sample(self.data_dir, f"unread-{which}-trade", page.html)
             return f"trade/{info['trid']}", True
         rows = pages.parse_pending_trades(page.html)
         if rows is None:
@@ -3822,12 +3828,13 @@ class SeasonService:
     def trades_view(self, league: str) -> dict[str, Any]:
         """``GET /seasons/{league}/trades``: my open trade offers as last read, those that left,
         and the pages a pass opens for them (my team page, then each offer's own)."""
-        s = self.season(league).settings
+        season = self.season(league)
+        s = season.settings
         doc = season_offers.load(season_dir(self.data_dir, league))
         view = season_offers.view(doc, s.scoring, self.clock())
-        season = self.season(league)
         view["offers"] = [self._with_verdict_in_force(league, season, o) for o in view["offers"]]
-        named = {k for o in view["offers"] for k in season_verdicts.players_of(o)}
+        rows = [*view["offers"], *view["left"]]
+        named = {k for o in rows for k in season_verdicts.players_of(o)}
         names = _player_names(season)
         view["players"] = {str(k): names[k] for k in sorted(named) if k in names}
         page = None
@@ -3961,6 +3968,14 @@ class SeasonService:
 
 #: The budget of one call that judges a league's trade offers, seconds (#536).
 JUDGE_BUDGET_S = 360.0
+
+
+def _player_names(season: Season) -> dict[int, str]:
+    """Every player the league's state names, by id."""
+    names = {a.player.yahoo_id: a.player.name for a in season.available}
+    for spots in season.rosters.values():
+        names |= {sp.player.yahoo_id: sp.player.name for sp in spots}
+    return names
 
 
 def _player_names(season: Season) -> dict[int, str]:
