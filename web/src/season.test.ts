@@ -302,6 +302,8 @@ import {
   weekDates,
   weekLabel,
   YAHOO_SORT,
+  tradeOfferLine,
+  tradeOffersNote,
 } from "./season.ts";
 
 const player = (name: string, positions: string[], extra: Partial<SeasonPlayer> = {}): SeasonPlayer => ({
@@ -2807,4 +2809,21 @@ test("the placed moves' lines, fills and swaps apart, and the claims that never 
   assert.equal(placedLine(m as never), "fill, placed $4 on an earlier solve");
   assert.equal(placedLine({ ...m, placed: { ...m.placed, decision: "b" } } as never), "fill, placed $4");
   assert.equal(placedLine({ ...m, placed: null } as never), "");
+});
+
+test("a pending trade offer names its direction and the other team, or that the team was not read (#535)", () => {
+  const team = (id: number) => `Team ${id}`;
+  assert.equal(tradeOfferLine({ direction: "to_me", team_id: 6 }, team), "to you, from Team 6");
+  assert.equal(tradeOfferLine({ direction: "from_me", team_id: 6 }, team), "from you, to Team 6");
+  assert.equal(tradeOfferLine({ direction: "to_me", team_id: null }, team), "to you, from a team not read");
+  assert.equal(tradeOfferLine({ direction: null, team_id: 6 }, team), "with Team 6");
+});
+
+test("the trade offers say why none was read, or that none is pending (#535)", () => {
+  const at = "2026-12-15T21:05:00Z";
+  const none = { read_at: at, reason: null, offers: [], left: [] };
+  assert.equal(tradeOffersNote(none), "none pending");
+  assert.equal(tradeOffersNote({ ...none, read_at: null, reason: "no trade read yet" }), "no trade read yet");
+  const offer = { trid: 1, direction: "from_me" as const, team_id: 6, first_seen: at, last_seen: at };
+  assert.equal(tradeOffersNote({ ...none, offers: [offer] }), null);
 });

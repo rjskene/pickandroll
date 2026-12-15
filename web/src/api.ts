@@ -3216,6 +3216,30 @@ export interface ProgressPayload {
   skipped: { league: string; reason: string }[];
 }
 
+/** One pending trade offer of mine (#535), as my team page lists it: to me or from me, the other
+ * team when its name read, and when it was seen. */
+export interface TradeOffer {
+  trid: number;
+  direction: "to_me" | "from_me" | null;
+  team_id: number | null;
+  first_seen: string;
+  last_seen: string;
+  /** The offer's own page, last read. */
+  page_read_at?: string | null;
+}
+/** An offer that left my team page: when, and how as far as Yahoo says. */
+export interface TradeOfferLeft extends TradeOffer {
+  left_at: string;
+  state: string;
+}
+export interface SeasonTrades {
+  read_at: string | null;
+  /** Why nothing was read: a points league, or no read yet. */
+  reason: string | null;
+  offers: TradeOffer[];
+  left: TradeOfferLeft[];
+}
+
 /** The season view: the summary plus the week, standings, rosters, matchup and the pool. */
 export interface SeasonView extends SeasonSummary {
   settings: {
@@ -3237,6 +3261,8 @@ export interface SeasonView extends SeasonSummary {
   matchup: SeasonMatchup | null;
   available: AvailableRow[];
   transactions: SeasonTransaction[];
+  /** My pending trade offers (#535); absent from a server before them. */
+  trades?: SeasonTrades;
   fetched: Record<string, { at: string; source: "public" | "extension" }>;
   schedule: { days: number; first: string | null; last: string | null };
   week_projection: WeekProjection;

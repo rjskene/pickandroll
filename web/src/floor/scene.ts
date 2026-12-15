@@ -264,7 +264,7 @@ export interface NowPanel {
 const OUT_KEYS: Record<string, string> = { claimed: "claimed", failed: "failed", skipped: "skipped", gone: "failed", added: "claimed", would_claim: "skipped" };
 const MARK: Record<string, string> = { claimed: "✓", added: "✓", failed: "✕", gone: "✕", skipped: "»", would_claim: "»" };
 const SUBS = ["opening the add page", "checking the claim form", "placing the claim"];
-const READS: Record<string, string> = { exports: "saving the exports", browser: "checking the sign-in", claim_page: "reading the claims back", fresh_reads: "fresh read of" };
+const READS: Record<string, string> = { exports: "saving the exports", browser: "checking the sign-in", claim_page: "reading the claims back", trades: "reading the trade offers", fresh_reads: "fresh read of" };
 const UNIT_TEXT: Record<string, string> = {
   refresh: "pages read",
   private_pages: "pages read",
