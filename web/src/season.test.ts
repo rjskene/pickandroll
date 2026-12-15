@@ -306,6 +306,7 @@ import {
   YAHOO_SORT,
   tradeOfferLine,
   tradeOfferPlayers,
+  tradeCountsFrom,
   tradeDeals,
   tradeVerdictView,
   tradeOffersNote,
@@ -2856,6 +2857,13 @@ test("the verdict on an offer to me says what to do, and its figures (#536)", ()
   assert.deepEqual(tradeDeals(counter).map((d) => d.label), ["as offered", "counter"]);
   assert.deepEqual(tradeDeals(said("reject")).map((d) => d.label), ["as offered"]);
   assert.deepEqual(tradeDeals({ verdict: null, reason: "x", at }), []);
+  const on = (effective: string) => ({ ...deal([1], [2]), effective });
+  assert.equal(tradeCountsFrom(said("reject", { offer: on("2026-12-18") })), "counts from Dec 18 if accepted today");
+  const both = (day: string) => said("counter", { offer: on("2026-12-18"), counter: on(day) });
+  assert.equal(tradeCountsFrom(both("2026-12-18")), "counts from Dec 18 if accepted today");
+  assert.equal(tradeCountsFrom(both("2026-12-19")), "counts from Dec 18, the counter from Dec 19, if accepted today");
+  assert.equal(tradeCountsFrom(said("accept")), "");
+  assert.equal(tradeCountsFrom(undefined), "");
 });
 
 test("an offer's times carry their Central day, the read's only when it is not today (#535)", () => {

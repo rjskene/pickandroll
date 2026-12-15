@@ -106,6 +106,7 @@ import {
   stashText,
   tradeOfferLine,
   tradeOfferPlayers,
+  tradeCountsFrom,
   tradeDeals,
   tradeVerdictView,
   tradeOffersNote,
@@ -1142,6 +1143,7 @@ function OfferVerdict({ o, players }: { o: TradeOffer; players?: Record<string, 
   const v = tradeVerdictView(o, players);
   if (!v) return null;
   const deals = tradeDeals(o.verdict);
+  const from = tradeCountsFrom(o.verdict);
   return (
     <>
       <p className="small" title={o.verdict?.at ? `judged ${centralDayClock(o.verdict.at)}` : undefined}>
@@ -1165,7 +1167,7 @@ function OfferVerdict({ o, players }: { o: TradeOffer; players?: Record<string, 
           </thead>
           <tbody>
             {deals.map(({ label, deal: d }) => (
-              <tr key={label} title={d.effective ? `counts from ${d.effective} if accepted today` : undefined}>
+              <tr key={label}>
                 <td>{label}</td>
                 <td className={`num ${gainTone(d.three, 0)}`}>
                   {signed(d.three)} <span className="dim">±{d.three_error.toFixed(2)}</span>
@@ -1179,6 +1181,7 @@ function OfferVerdict({ o, players }: { o: TradeOffer; players?: Record<string, 
           </tbody>
         </table>
       )}
+      {from && <p className="dim small">{cap(from)}.</p>}
     </>
   );
 }

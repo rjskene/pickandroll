@@ -1931,6 +1931,16 @@ export function tradeVerdictView(
   return { word: "counter", tone: "accent", text: say(c ? `offer ${offerNames(c.give, players)} for ${offerNames(c.get, players)}` : "", drop(c), was) };
 }
 
+/** The day the weighed deals count from (#443): "counts from Dec 18 if accepted today", with the
+ * counter's own when it differs; blank for a verdict from before the day was kept. */
+export function tradeCountsFrom(v: TradeVerdict | undefined): string {
+  const days = tradeDeals(v).map(({ deal }) => deal.effective);
+  const [offer, counter] = days;
+  if (!offer) return "";
+  const also = counter && counter !== offer ? `, the counter from ${dayLabel(counter)},` : "";
+  return `counts from ${dayLabel(offer)}${also} if accepted today`;
+}
+
 /** The deals a verdict weighed, for its figures: the offer, then the counter (#536). */
 export function tradeDeals(v: TradeVerdict | undefined): { label: string; deal: WeighedDeal }[] {
   const rows: { label: string; deal: WeighedDeal }[] = [];
