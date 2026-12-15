@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from typing import Any
 
-from . import fills, lift, recent, reserve, spread
+from . import fills, lift, offers, recent, reserve, spread
 from .moves import PROTECTION_FLOOR
 from .plans import THREE_WEIGHT
 from .stream import DAILY_CAP, PLAN_FLOOR_CATS, PLAN_FLOOR_POINTS
@@ -44,7 +44,9 @@ LIVE_KNOBS = (*KNOBS, "three_weight")
 #: reads each from the file or else ``season.lift.DEFAULTS``, and the Monday step never steps them.
 #: The add reserve's and the re-cut rule's (#436, ``season.reserve.KNOBS``) likewise, and the
 #: recent-form blend's (#486, ``season.recent.KNOBS``) and the week's spread (#487,
-#: ``season.spread.KNOBS``), and fills first (#515, ``season.fills.KNOBS``).
+#: ``season.spread.KNOBS``), fills first (#515, ``season.fills.KNOBS``) and the trade verdict's
+#: two margins (#536, ``season.offers.KNOBS``), the user's ruling of 2026-12-15 and theirs alone
+#: to change.
 FILE_KNOBS = (
     *LIVE_KNOBS,
     *lift.KNOBS,
@@ -52,6 +54,7 @@ FILE_KNOBS = (
     *recent.KNOBS,
     *spread.KNOBS,
     *fills.KNOBS,
+    *offers.KNOBS,
 )
 #: The lowest value a knob may take, from section 6's table (#150): the protection floor never
 #: below its default, so no setting lets the engine drop a player worth more than the best add
@@ -107,8 +110,8 @@ HOOKED = frozenset(
 #: The knobs the engine reads at solve time and the Monday step never changes (#373): the stash
 #: threshold, read by the move model (``moves.stash_ok``, ``moves.guarded_pool``), none in every
 #: league until the user rules on a value; fills first (#515, ``season.fills``), on in the public
-#: leagues by the user's ruling of 2026-12-07.
-READ_UNSTEPPED = frozenset({"stash_threshold", *fills.KNOBS})
+#: leagues by the user's ruling of 2026-12-07; the trade verdict's margins (#536).
+READ_UNSTEPPED = frozenset({"stash_threshold", *fills.KNOBS, *offers.KNOBS})
 #: Each knob's value when the knob file sets none: the code's own.
 DEFAULTS: Mapping[str, Any] = {
     "system": "bbm",
@@ -187,6 +190,8 @@ def refused(knob: str, value: Any) -> str | None:
         return recent.refused(knob, value)
     if knob in spread.KNOBS:
         return spread.refused(knob, value)
+    if knob in offers.KNOBS:
+        return offers.refused(knob, value)
     if knob in CHOICES and value not in CHOICES[knob]:
         return f"{knob} {value!r} is not one of {', '.join(CHOICES[knob])}"
     if knob in NUMBERS and (isinstance(value, bool) or not isinstance(value, int | float)):

@@ -16,12 +16,17 @@ single free-agent add for that spot is valued beside the trade, never inside it.
 how much of its projection what I receive can lose (or must gain) for the trade to stay neutral
 on my side. The reading is "no worse on our model", never "they will accept"; nothing here
 proposes a trade or acts in Yahoo.
+
+A later week plays every team on a legal roster with its return dates, as the moves' field does
+(#485), when the league carries them (``legal``, ``returns``). :func:`errors` is how far each
+side's change may be off because the traded players' lines are (#536).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from . import moves as mv
@@ -81,6 +86,11 @@ class League:
     #: None: the week before #487.
     noise: wk.Noise | None = None
     first_day: date | None = None
+    #: The return dates of players listed O or INJ, on every team (#485): a later week's.
+    returns: Mapping[int, date] | None = None
+    #: Whether a later week plays each team on its ``spots`` most valuable players who can play
+    #: (#485, ``weekly.legal``), as the moves' field does.
+    legal: bool = False
 
 
 @dataclass(frozen=True)
@@ -130,6 +140,23 @@ class Evaluator:
         if seed is not None:
             self._weeks |= {k: v for k, v in seed._weeks.items() if k[3] is None}
 
+    def scaled(self, player: int, factor: float) -> Evaluator:
+        """The league with ``player``'s line at ``factor`` times itself, his value with it: the
+        unchanged weeks of every team he is not on are this evaluator's own."""
+        lg = self.league
+        if player not in lg.rates:
+            raise KeyError(f"player {player} has no line")
+        line = {s: v * factor for s, v in lg.rates[player].items()}
+        value = lg.value if lg.value_of is None else {**lg.value, player: lg.value_of(line)}
+        out = Evaluator(replace(lg, rates={**lg.rates, player: line}, value=value))
+        on = {
+            t
+            for t, r in lg.teams.items()
+            if player in {k for k, _ in r.active} | {k for k, _, _ in r.held}
+        }
+        out._weeks |= {k: v for k, v in self._weeks.items() if k[3] is None and k[2] not in on}
+        return out
+
     def project_all(self) -> None:
         """Every team's unchanged week of every horizon (a seed's work)."""
         for key, spans in self.league.horizons.items():
@@ -173,6 +200,8 @@ class Evaluator:
                 no_games=lg.no_games,
                 available_from=change.joins if change else None,
                 gone_from=change.leaves if change else None,
+                returns=lg.returns,
+                spots=lg.spots if lg.legal else None,
                 noise=lg.noise,
                 today=lg.first_day,
             )
@@ -381,9 +410,12 @@ def evaluate(
     pool: Sequence[tuple[Member, date]] = (),
     limits: Sequence[mv.AddLimit] = (),
     ev: Evaluator | None = None,
+    with_margin: bool = True,
 ) -> Report:
     """Both sides before and after ``trade``. ``pool`` holds the free agents for a spot the trade
-    frees on my side, each with the day his move can count; ``limits`` the weekly add limits."""
+    frees on my side, each with the day his move can count; ``limits`` the weekly add limits.
+    ``with_margin`` False leaves the neutral margin out, the slow part, for a search that weighs
+    many trades (#536)."""
     ev = ev or Evaluator(league)
     lead = lead_key(league)
     give = [(k, ev.players[k]) for k in trade.give]
@@ -424,11 +456,44 @@ def evaluate(
         )
         for k in ks
     )
-    margin = neutral_margin(ev, trade, changes, sides[trade.mine], lead) if trade.get else None
+    margin = None
+    if with_margin and trade.get:
+        margin = neutral_margin(ev, trade, changes, sides[trade.mine], lead)
     fill = None
     if rosters[trade.mine].open > 0 and pool:
         fill = best_fill(ev, trade, changes, pool, limits, lead)
     return Report(trade, sides[trade.mine], sides[trade.theirs], moved, margin, fill, lead)
+
+
+def drops_of(report: Report) -> dict[int, tuple[int, ...]]:
+    """Each side's drops to fit, by team."""
+    return {s.team: s.roster.drops for s in (report.mine, report.theirs)}
+
+
+def errors(
+    trade: Trade,
+    drops: Mapping[int, Sequence[int]],
+    key: str,
+    cv: float,
+    scaled: Callable[[int, float], Evaluator],
+) -> dict[int, float]:
+    """The standard error of each side's change over horizon ``key`` (#536), by team: every
+    traded player's line is off by a share ``cv`` of itself (#487's ``rate_cv``), each on his
+    own. His line goes up and down by it, half the difference in the change is his part, and the
+    parts combine as independent errors. ``scaled`` gives the league with one line scaled
+    (:meth:`Evaluator.scaled`, which a search keeps)."""
+    changes = changes_of(trade, drops)
+    sums = {trade.mine: 0.0, trade.theirs: 0.0}
+    for player in (*trade.give, *trade.get):
+        swing = dict.fromkeys(sums, 0.0)
+        for sign in (1.0, -1.0):
+            seed = scaled(player, 1.0 + sign * cv)
+            ev = Evaluator(seed.league, seed)
+            for team in sums:
+                swing[team] += sign * (ev.total(key, team, changes) - ev.total(key, team))
+        for team, s in swing.items():
+            sums[team] += (s / 2) ** 2
+    return {team: math.sqrt(v) for team, v in sums.items()}
 
 
 def neutral_margin(
@@ -463,10 +528,12 @@ def best_fill(
     pool: Sequence[tuple[Member, date]],
     limits: Sequence[mv.AddLimit],
     key: str,
+    team: int | None = None,
 ) -> Fill | None:
-    """The free agent who adds most over horizon ``key`` in the spot the trade frees on my side,
-    from the later of the trade's date and his own; a week with no adds left takes none."""
-    me = trade.mine
+    """The free agent who adds most over horizon ``key`` in the spot the trade frees on my side
+    (on ``team``'s when named), from the later of the trade's date and his own; a week with no
+    adds left takes none."""
+    me = trade.mine if team is None else team
     base = {k: ev.total(k, me, changes) for k in ev.league.horizons}
     best: tuple[float, Fill] | None = None
     for (cand, player), day in pool:
