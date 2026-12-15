@@ -119,6 +119,8 @@ import {
   weekTone,
   writeWatch,
   centralClock,
+  centralDayClock,
+  centralWhen,
   exportsLine,
   movesOf,
   movesPending,
@@ -1145,10 +1147,10 @@ function TradeOffers({ s }: { s: SeasonView }) {
       {note && <p className="dim small">{cap(note)}.</p>}
       {t.offers.map((o) => (
         <p key={`${o.trid}-${o.direction}`} className="small">
-          {cap(tradeOfferLine(o, team))}: {tradeOfferPlayers(o, t.players)} <span className="dim">· first seen {centralClock(o.first_seen)}</span>
+          {cap(tradeOfferLine(o, team))}: {tradeOfferPlayers(o, t.players)} <span className="dim">· first seen {centralDayClock(o.first_seen)}</span>
         </p>
       ))}
-      {t.read_at && <p className="dim small">Read {centralClock(t.read_at)}.</p>}
+      {t.read_at && <p className="dim small">Read {centralWhen(t.read_at)}.</p>}
     </div>
   );
 }

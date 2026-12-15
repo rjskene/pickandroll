@@ -1359,6 +1359,25 @@ export function centralClock(iso: string | null | undefined): string {
   return `${new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" })} CT`;
 }
 
+/** "Dec 15, 3:02 PM CT": an instant with its Central day, for what can stay up for days (#535);
+ * blank for none. */
+export function centralDayClock(iso: string | null | undefined): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? "" : `${centralDay(t)}, ${centralClock(iso)}`;
+}
+
+/** The clock alone for an instant of today's Central day, else with its day. */
+export function centralWhen(iso: string | null | undefined, now: number = Date.now()): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  return centralDay(t) === centralDay(now) ? centralClock(iso) : centralDayClock(iso);
+}
+
+/** "Dec 15", the Central day of an instant. */
+function centralDay(t: number): string {
+  if (Number.isNaN(t)) return "";
+  return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Chicago" });
+}
+
 /** The Moves card's inputs line (#355): "BBM: projections 4:58 PM CT · this week 5:03 AM CT ·
  * next week none", each export by its pull time on the Central clock; blank before the API
  * serves it. */
