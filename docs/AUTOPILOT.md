@@ -705,8 +705,10 @@ page, from PR 2:
         league or team name. It is marked only once sent, so one that failed goes out on the next
         pass. A verdict that changes later is on the digest's line ("earlier: ..."), never a
         second alert.
-      - The digest's Trade offers section has a line per offer. The private league's says only how
-        many are open.
+      - The digest's Trade offers section has a line per offer: the players and the verdict, with no
+        figure and no counter, since the digest is public and the figures come from the projections.
+        The counter and the figures are in the alert and the app. The private league's line says
+        only how many are open.
       - Offers from me keep their state only. Nothing is sent to Yahoo (#537).
     - **A blocked roster is read as such.** Yahoo's Error #845 ("Player … is in a IL position on
       your roster, but no longer qualifies for that position") on the drop's tick or the landing,

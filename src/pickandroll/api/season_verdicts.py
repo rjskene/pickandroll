@@ -157,40 +157,70 @@ def _named(ids: Iterable[int], names: Mapping[int, str]) -> str:
     return " and ".join(names.get(int(k), f"player {k}") for k in ids) or "nobody"
 
 
-def _counter(v: Mapping[str, Any], names: Mapping[int, str]) -> str:
-    """A verdict in a few words, the counter's players with it."""
-    if v.get("verdict") is None:
-        return "not judged"
-    c = v.get("counter")
-    if v["verdict"] != of.COUNTER or not c:
-        return str(v["verdict"])
-    return f"counter with {_named(c['give'], names)} for {_named(c['get'], names)}"
+def _kind(v: Mapping[str, Any]) -> str:
+    return str(v.get("verdict") or "not judged")
 
 
 def line(offer: Mapping[str, Any], names: Mapping[int, str]) -> str:
-    """An offer to me and its verdict in one line, players by name and no team. Each deal names
-    what I give first."""
-    v = offer.get("verdict") or {}
+    """An offer to me and its verdict in one line for the public digest: the players and the
+    verdict, with no team and no figure, since the figures come from the projections."""
     terms = terms_of(offer)
-    said = (
-        "an offer whose players are not read"
-        if terms is None
-        else f"they want {_named(terms[0], names)} for {_named(terms[1], names)}"
-    )
-    out = f"{said}: {_counter(v, names)}"
-    if v.get("reason") and terms is not None:
-        out += f" ({v['reason']})"
+    if terms is None:
+        said = "an offer whose players are not read"
+    else:
+        said = f"they offer {_named(terms[1], names)} for {_named(terms[0], names)}"
     was = offer.get("was")
-    return out + (f"; earlier: {_counter(was, names)}" if was else "")
+    return f"{said}: {_kind(offer.get('verdict') or {})}" + (
+        f"; earlier: {_kind(was)}" if was else ""
+    )
+
+
+def _changes(w: Mapping[str, Any]) -> str:
+    """What a deal does to me: "you lose 0.10 categories over the next three weeks and the season
+    gets worse"."""
+    three = round(w["three"], 2)
+    if three:
+        weeks = f"you {'gain' if three > 0 else 'lose'} {abs(three):.2f} categories over the next"
+        weeks += " three weeks"
+    else:
+        weeks = "the next three weeks stay even"
+    up, season = w["season_up"], w["season"]
+    said = "gets better" if up else "gets worse" if season < 0 else "stays the same"
+    against = (three > 0 and season < 0) or (three < 0 and up)
+    return f"{weeks} {'but' if against else 'and'} the season {said}"
+
+
+def _dropping(w: Mapping[str, Any], names: Mapping[int, str]) -> str:
+    return f", and drop {_named(w['my_drops'], names)}" if w.get("my_drops") else ""
+
+
+def _answer(offer: Mapping[str, Any], names: Mapping[int, str]) -> str:
+    """The verdict in plain sentences for the phone."""
+    v = offer.get("verdict") or {}
+    kind, w, c = v.get("verdict"), v.get("offer"), v.get("counter")
+    if kind is None or not w:
+        return f"Not judged: {v.get('reason') or 'no verdict yet'}."
+    if kind == of.ACCEPT:
+        return f"Accept{_dropping(w, names)}: {_changes(w)}."
+    if kind == of.COUNTER and c:
+        wanted = _named(c["get"], names)
+        same = set(c["give"]) == set(w["give"])
+        ask = f"Ask for {wanted}" if same else f"Offer {_named(c['give'], names)} for {wanted}"
+        gains = f"The counter gains you {c['three']:.2f}."
+        return f"{ask} instead{_dropping(c, names)}. As offered, {_changes(w)}. {gains}"
+    return f"Reject: {_changes(w)}. No counter is good enough."
 
 
 def alert(league: str, offer: Mapping[str, Any], names: Mapping[int, str]) -> dict[str, str]:
-    """The one phone alert of a new offer."""
-    kind = (offer.get("verdict") or {}).get("verdict") or "not judged"
-    text = line(offer, names)
+    """The one phone alert of a new offer, with no league or team name."""
+    terms = terms_of(offer)
+    if terms is None:
+        said = "They made an offer."
+    else:
+        said = f"They offer {_named(terms[1], names)} for your {_named(terms[0], names)}."
     return {
-        "title": f"pickandroll {league}: trade offer, {kind}",
-        "text": text[:1].upper() + text[1:],
+        "title": f"Trade offer in league {league}: {_kind(offer.get('verdict') or {})}",
+        "text": f"{said} {_answer(offer, names)}",
     }
 
 

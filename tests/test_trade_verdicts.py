@@ -351,7 +351,7 @@ def test_a_changed_verdict_keeps_the_one_before_it_and_a_read_keeps_both(client)
     assert o["verdict"]["verdict"] == "reject" and o["was"]["verdict"] == "accept"
     assert o["give"] == [ids["Paul Reed"]]
     names = {ids["Paul Reed"]: "Paul Reed", ids["Cooper Flagg"]: "Cooper Flagg"}
-    assert sv.line(o, names) == "they want Paul Reed for Cooper Flagg: reject (x); earlier: accept"
+    assert sv.line(o, names) == "they offer Cooper Flagg for Paul Reed: reject; earlier: accept"
     # The same verdict again is no change.
     assert (
         "was"
@@ -379,8 +379,8 @@ def test_an_offer_is_alerted_once(client):  # noqa: F811
     ids = trade_league(client)
     offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
     [a] = judge(client)["alerts"]
-    assert a["trid"] == 3 and a["title"] == f"pickandroll {LEAGUE}: trade offer, accept"
-    assert a["text"].startswith("They want Paul Reed for Cooper Flagg: accept (the season goes up")
+    assert a["trid"] == 3 and a["title"] == f"Trade offer in league {LEAGUE}: accept"
+    assert a["text"].startswith("They offer Cooper Flagg for your Paul Reed. Accept: you gain ")
     assert "Team" not in a["text"]
     # Not marked sent: it is offered again. Marked: never again, whatever the verdict becomes.
     assert len(judge(client)["alerts"]) == 1
@@ -389,13 +389,63 @@ def test_an_offer_is_alerted_once(client):  # noqa: F811
     assert client.post(f"/seasons/{LEAGUE}/trades/9/alerted").status_code == 404
 
 
+NAMES = {1: "A", 2: "B", 3: "C", 4: "D"}
+
+
+def said(kind, three, season, counter=None, my_drops=(), reason="x") -> str:
+    """The alert's text for an offer of B for my A, with made-up figures."""
+
+    def deal(give, get, three, season, drops=()):
+        up = season > 0
+        return {"give": give, "get": get, "three": three, "season": season, "season_up": up} | {
+            "my_drops": list(drops)
+        }
+
+    v = {"verdict": kind, "reason": reason, "offer": deal([1], [2], three, season, my_drops)}
+    v["counter"] = deal(*counter) if counter else None
+    return sv.alert("100001", {"give": [1], "get": [2], "verdict": v}, NAMES)["text"]
+
+
+def test_the_alert_says_each_verdict_in_plain_words():
+    offer = "They offer B for your A. "
+    weeks = "categories over the next three weeks"
+    assert said("accept", 0.4, 9.0) == (
+        f"{offer}Accept: you gain 0.40 {weeks} and the season gets better."
+    )
+    assert said("accept", 0.001, 9.0, my_drops=[4]) == (
+        f"{offer}Accept, and drop D: the next three weeks stay even and the season gets better."
+    )
+    assert said("counter", -0.2, -5.0, ([1], [3], 0.5, 2.0)) == (
+        f"{offer}Ask for C instead. As offered, you lose 0.20 {weeks} and the season gets worse. "
+        "The counter gains you 0.50."
+    )
+    assert said("counter", -0.2, 5.0, ([1, 4], [3], 0.5, 2.0)).startswith(
+        f"{offer}Offer A and D for C instead. As offered, you lose 0.20 {weeks} but the season gets"
+    )
+    assert said("counter", 0.2, 0.0, ([1], [3, 2], 0.5, 2.0, [4])).startswith(
+        f"{offer}Ask for C and B instead, and drop D. As offered, you gain 0.20 {weeks} and the "
+        "season stays the same."
+    )
+    assert said("reject", 0.2, -5.0) == (
+        f"{offer}Reject: you gain 0.20 {weeks} but the season gets worse. No counter is good enough."
+    )
+    late = {"give": [1], "get": [2], "verdict": {"verdict": None, "reason": "out of time"}}
+    assert sv.alert("100001", late, NAMES) == {
+        "title": "Trade offer in league 100001: not judged",
+        "text": f"{offer}Not judged: out of time.",
+    }
+    unread = {"verdict": {"verdict": None, "reason": sv.NO_TERMS}}
+    assert sv.alert("100001", unread, NAMES)["text"].startswith("They made an offer. Not judged: ")
+
+
 def test_the_digest_names_the_offer_and_the_private_leagues_only_by_count(client):  # noqa: F811
     ids = trade_league(client)
     offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
     judge(client)
     md = client.get("/flags/digest").json()["markdown"]
     assert "### Trade offers" in md
-    assert f"- {LEAGUE}: they want Paul Reed for Cooper Flagg: accept" in md
+    # The players and the verdict, and no figure: the digest is public.
+    assert f"- {LEAGUE}: they offer Cooper Flagg for Paul Reed: accept\n" in md
     o = {"trid": 1, "direction": "to_me", "give": [1], "get": [2]}
     private = sv.digest_lines("100002", [o, {**o, "direction": "from_me"}], {1: "A", 2: "B"}, True)
     assert private == ["- 100002: 1 trade offer open, judged in the app"]
