@@ -48,7 +48,7 @@ export const GLOSSARY: Term[] = [
   { id: "gates", term: "The day's gates", def: "The strip under the floor: one lane per agent, what ran, what runs and what is to come. A day on the week strip picks its day; today or the Live chip clears it." },
   { id: "orchestrator", term: "Orchestrator", def: "The routine itself, the floor's hub: starts each run on its timer, checks the API, builds the queue and posts the digest." },
   { id: "scout", term: "Scout", def: "Reads and clicks nothing: saves the projection exports, reads each league's Yahoo pages, and reads them fresh around each pass." },
-  { id: "solver", term: "Solver", def: "Solves each league's recommended moves and lineups; the keep rule and the season guard are its two signs." },
+  { id: "solver", term: "Solver", def: "Solves each league's recommended moves and lineups, and judges each trade offer to me; the keep rule and the season guard are its two signs." },
   { id: "setter", term: "Setter", def: "Sets the day's lineups on each league's team page." },
   { id: "starter", term: "Starter", def: "Presses Start Active Players on a league's team page." },
   { id: "mover", term: "Mover", def: "Places claims, adds and drops, comebacks, cancels and the IL moves a claim needs: opens each page, re-checks it, acts; results to the ledger." },
