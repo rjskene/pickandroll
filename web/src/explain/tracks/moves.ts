@@ -401,12 +401,12 @@ export const moves: Track = {
     },
     {
       id: "trade-offers",
-      title: "Judge each trade offer: accept, counter or reject",
+      title: "Judge each trade offer to me",
       kicker: "trade offers",
       figure: "trade-verdict",
       bullets: [
         {
-          text: "An offer to me is judged on my rest of season and my three weeks",
+          text: "Judged on my rest of season and my three weeks",
           sub: ["this week's change is shown and decides nothing"],
         },
         { text: "Accept: my season goes up, my three weeks no worse" },
@@ -419,24 +419,26 @@ export const moves: Track = {
             "both margins are the user's knobs, one standard error each",
           ],
         },
-        {
-          text: "The search: the players they asked for, then my others; in each, even swaps before uneven deals",
-          sub: ["a later group only when no deal of an earlier one passes"],
-        },
+        { text: "The search: the players they asked for, then my others; in each, even swaps before uneven deals" },
         {
           text: "Reject: everything else",
           sub: ["an offer not judged says why; the next pass tries again"],
         },
         {
-          text: "A trade the user enters is scored too, for both sides",
-          sub: ["both horizons, the season beside; the least costly drop, the best fill and the neutral margin named"],
+          text: "Verdicts: at the foot of the league page's Moves card",
+          sub: [
+            "each deal's figures, and the day it would count from",
+            "a verdict out of date stays, with when it was judged",
+            "the user's phone gets an offer's first verdict, once",
+          ],
         },
         {
-          text: "Verdicts only: the user answers on Yahoo, and nothing here accepts, rejects or sends a trade",
-          sub: ["the user's phone gets an offer's first verdict, once"],
+          text: "A trade the user enters is scored too, for both sides",
+          sub: ["both horizons; the drop, fill and neutral margin named"],
         },
+        { text: "Verdicts only: the user answers on Yahoo, and nothing here accepts, rejects or sends a trade" },
       ],
-      source: ["docs/ADD_DROP.md · the trade evaluator, the verdict on an offer", "season/offers.py · judge, stages", "season/trades.py · error_of"],
+      source: ["docs/ADD_DROP.md · the verdict on an offer", "docs/AUTOPILOT.md · the verdicts", "season/offers.py · judge, stages", "season/trades.py"],
       example: {
         title: "One offer to me, judged: their Player B for my Player A",
         lead: [
@@ -456,6 +458,10 @@ export const moves: Track = {
         },
         read: [
           { text: "The verdict: counter, asking for Player D in place of Player B" },
+          {
+            text: "The league page shows two of these deals: as offered, and the counter",
+            sub: ["a roster, the projections or the day changes: both stay until the next pass judges again"],
+          },
           { text: "An even swap passed, so no uneven deal was tried, nor any other player of mine" },
           { text: "Had my season gone up with my three weeks no worse, the verdict was accept, with no search" },
         ],
