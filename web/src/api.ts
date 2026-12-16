@@ -3231,6 +3231,8 @@ export interface TradeOffer {
   get?: number[];
   /** Offers to me only (#536); absent until a pass judged it. */
   verdict?: TradeVerdict;
+  /** The last verdict, when its inputs changed since: to show, never to act on (#443). */
+  last_verdict?: TradeVerdict;
   /** The last verdict that said something else. */
   was?: Pick<TradeVerdict, "verdict">;
 }

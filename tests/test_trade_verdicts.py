@@ -378,11 +378,33 @@ def test_a_verdict_is_judged_again_when_a_roster_changes(client):  # noqa: F811
     ]
     spots[0]["player"]["status"] = "INJ"
     (folder / "state.json").write_text(json.dumps(state))
-    # The verdict on the old roster is not served; the next call judges it again.
-    v = the_offer(client)["verdict"]
-    assert v["verdict"] is None and v["reason"] == sv.CHANGED
+    # The verdict on the old roster is out of force: shown apart as the last one, with its figures,
+    # and named in the digest. The next call judges the offer again.
+    o = the_offer(client)
+    assert o["verdict"]["verdict"] is None and o["verdict"]["reason"] == sv.CHANGED
+    last = o["last_verdict"]
+    assert last["verdict"] == "accept" and last["offer"]["three"] > 0 and last["at"]
+    line = f"- {LEAGUE}: they offer Cooper Flagg for Paul Reed: accept\n"
+    assert line in client.get("/flags/digest").json()["markdown"]
     assert judge(client)["judged"] == [3]
-    assert the_offer(client)["verdict"]["verdict"] == "accept"
+    o = the_offer(client)
+    assert o["verdict"]["verdict"] == "accept" and "last_verdict" not in o
+
+
+def test_a_new_judging_that_fails_replaces_the_verdict_with_its_reason(client):  # noqa: F811
+    ids = trade_league(client)
+    folder = offered(client, [ids["Paul Reed"]], [ids["Cooper Flagg"]])
+    judge(client)
+    state = json.loads((folder / "state.json").read_text())
+    spots = state["parts"]["roster/4"]["data"]["spots"]
+    spots[:] = [x for x in spots if x["player"]["name"] != "Paul Reed"]
+    (folder / "state.json").write_text(json.dumps(state))
+    assert the_offer(client)["last_verdict"]["verdict"] == "accept"
+    assert judge(client)["unjudged"] == [{"trid": 3, "reason": sv.GONE["yours"]}]
+    o = the_offer(client)
+    assert o["verdict"]["reason"] == sv.GONE["yours"] and "last_verdict" not in o
+    digest = client.get("/flags/digest").json()["markdown"]
+    assert ": not judged; earlier: accept\n" in digest
 
 
 def test_a_changed_verdict_keeps_the_one_before_it_and_a_read_keeps_both(client):  # noqa: F811

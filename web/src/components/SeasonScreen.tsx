@@ -109,6 +109,8 @@ import {
   tradeCountsFrom,
   tradeDeals,
   tradeVerdictView,
+  shownVerdict,
+  staleVerdictLine,
   tradeOffersNote,
   statusTitle,
   statusTone,
@@ -1142,11 +1144,13 @@ function PicksBlock({ m, s, name }: { m: MovesPayload; s: SeasonView; name: Name
 function OfferVerdict({ o, players }: { o: TradeOffer; players?: Record<string, string> }) {
   const v = tradeVerdictView(o, players);
   if (!v) return null;
-  const deals = tradeDeals(o.verdict);
-  const from = tradeCountsFrom(o.verdict);
+  const shown = shownVerdict(o);
+  const deals = tradeDeals(shown);
+  const from = tradeCountsFrom(shown, !!o.last_verdict);
+  const stale = staleVerdictLine(o);
   return (
     <>
-      <p className="small" title={o.verdict?.at ? `judged ${centralDayClock(o.verdict.at)}` : undefined}>
+      <p className="small" title={shown?.at ? `judged ${centralDayClock(shown.at)}` : undefined}>
         <span className={`tag ${v.tone}`}>{v.word}</span> {v.text}
       </p>
       {deals.length > 0 && (
@@ -1182,6 +1186,7 @@ function OfferVerdict({ o, players }: { o: TradeOffer; players?: Record<string, 
         </table>
       )}
       {from && <p className="dim small">{cap(from)}.</p>}
+      {stale && <p className="dim small">{stale}</p>}
     </>
   );
 }

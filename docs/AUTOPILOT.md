@@ -693,8 +693,11 @@ page, from PR 2:
       offer").
       - The verdict is kept beside the offer in `season/trades.json` with what it was judged on:
         the day, the projection exports, both rosters (each player's slot and status), the terms
-        and the two margins. When one of them changes the verdict is no longer served, and the next
-        pass judges the offer again.
+        and the two margins. When one of them changes the verdict is out of force, and the next pass
+        judges the offer again. Until then `GET /seasons/<id>/trades` gives it as `last_verdict`:
+        the page shows it with a line that its inputs changed, and the digest names it. `verdict` is
+        always the one in force, the only one anything may act on. A new judging that fails replaces
+        both with its reason.
       - The counter search tries the players they asked for in even swaps, then in uneven ones, then
         my other players in even swaps, then in uneven ones. The first of these with a deal that
         passes gives the counter, so an even swap wins over an uneven deal that scores higher.

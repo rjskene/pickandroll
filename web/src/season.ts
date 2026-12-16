@@ -1916,11 +1916,11 @@ function offerNames(ids: number[], players: Record<string, string>): string {
 /** What the verdict on an offer to me says to do (#536): its word, its tone and the rest of the
  * line. Null for my own offers, which are not judged. */
 export function tradeVerdictView(
-  o: Pick<TradeOffer, "direction" | "verdict" | "was">,
+  o: Pick<TradeOffer, "direction" | "verdict" | "last_verdict" | "was">,
   players: Record<string, string> = {},
 ): { word: string; tone: "good" | "accent" | "bad" | "under"; text: string } | null {
   if (o.direction !== "to_me") return null;
-  const v = o.verdict;
+  const v = shownVerdict(o);
   const was = o.was?.verdict ? `earlier: ${o.was.verdict}` : "";
   const say = (...parts: string[]) => parts.filter(Boolean).join("; ");
   const drop = (d: WeighedDeal | null | undefined) => (d?.my_drops.length ? `you drop ${offerNames(d.my_drops, players)}` : "");
@@ -1931,14 +1931,28 @@ export function tradeVerdictView(
   return { word: "counter", tone: "accent", text: say(c ? `offer ${offerNames(c.give, players)} for ${offerNames(c.get, players)}` : "", drop(c), was) };
 }
 
+/** The verdict to show: the one in force, else the last one (#443), so that a move of the
+ * projections does not turn what the phone said into "not judged". */
+export function shownVerdict(o: Pick<TradeOffer, "verdict" | "last_verdict">): TradeVerdict | undefined {
+  return o.last_verdict ?? o.verdict;
+}
+
+/** The line under a verdict whose inputs changed since (#443); blank for one in force. */
+export function staleVerdictLine(o: Pick<TradeOffer, "verdict" | "last_verdict">): string {
+  if (!o.last_verdict) return "";
+  const why = o.verdict?.reason;
+  return `Judged ${centralDayClock(o.last_verdict.at)}.${why ? ` ${why[0].toUpperCase()}${why.slice(1)}.` : ""}`;
+}
+
 /** The day the weighed deals count from (#443): "counts from Dec 18 if accepted today", with the
- * counter's own when it differs; blank for a verdict from before the day was kept. */
-export function tradeCountsFrom(v: TradeVerdict | undefined): string {
+ * counter's own when it differs, and "that day" for a verdict out of force; blank for a verdict
+ * from before the day was kept. */
+export function tradeCountsFrom(v: TradeVerdict | undefined, stale = false): string {
   const days = tradeDeals(v).map(({ deal }) => deal.effective);
   const [offer, counter] = days;
   if (!offer) return "";
   const also = counter && counter !== offer ? `, the counter from ${dayLabel(counter)},` : "";
-  return `counts from ${dayLabel(offer)}${also} if accepted today`;
+  return `counts from ${dayLabel(offer)}${also} if accepted ${stale ? "that day" : "today"}`;
 }
 
 /** The deals a verdict weighed, for its figures: the offer, then the counter (#536). */
