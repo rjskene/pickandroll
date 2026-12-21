@@ -145,10 +145,13 @@ export const moves: Track = {
           sub: [
             "among the 30 best adds, then 30 more the season guard admits: greedy swaps, a replacement pass",
             "placed claims count as made, each add on the roster from their clear day",
-            "a heuristic, 90 seconds a solve: the UI says recommended, never a stronger word",
+            "a heuristic, 90 seconds a solve: recommended, no more",
           ],
         },
-        { text: "A flagged add against one of my three marginal players, or no drop, plays on a [lift|lifted line]" },
+        {
+          text: "A flagged add against one of my three marginal players, or no drop, plays on a [lift|lifted line]",
+          sub: ["a player of mine gets the lift too, on the season alone"],
+        },
         { text: "A player I dropped within the league's waiver days is never added back the same stretch" },
       ],
       source: ["docs/ADD_DROP.md · horizons, the search", "season/pool.py, season/lift.py", "api/season_week.py · first_day", "api/season_queue.py · dropped_recently"],
@@ -191,8 +194,16 @@ export const moves: Track = {
           ],
         },
         {
-          text: "Benched: not beaten by the floor, not net positive, back within seven days",
-          sub: ["a replacement-level player out a few days is streamed like any other"],
+          text: "A player of mine on more minutes than projected is judged on a [lift|lifted line]",
+          formula: "minutes-lift",
+          sub: [
+            "wherever a drop is weighed over the season",
+            "minutes only, never down; the two horizons stay as they are",
+          ],
+        },
+        {
+          text: "Benched: fails only net positive, back within seven days",
+          sub: ["a replacement-level player out is streamed like any other"],
         },
         { text: "Yahoo's can't-cut list protects on its own" },
         { text: "A cleared IL player takes an open spot; with none, their drop is chosen on the queue's score" },
@@ -201,9 +212,9 @@ export const moves: Track = {
           sub: ["it says what it held back, and what the guarded set forgoes"],
         },
       ],
-      source: ["docs/ADD_DROP.md · the keep rule, the season guard", "season/moves.py · the keep rule"],
+      source: ["docs/ADD_DROP.md · the keep rule, the season guard, my own players' lift", "season/moves.py, season/lift.py"],
       example: {
-        title: "Five players on my roster, one add on offer",
+        title: "Six players on my roster, one add on offer",
         lead: [
           {
             text: "The best available add is worth 0.3 a game; the floor is 0.5 here, zero by default",
@@ -219,11 +230,14 @@ export const moves: Track = {
             ["Player C", "−0.1", "out 4 days", "benched: kept, back within a week"],
             ["Player D", "−0.4", "healthy", "can go: −0.4 plus the floor is under 0.3"],
             ["Player E", "1.0", "out for the season", "can go: never protected"],
+            ["Player F", "0.4", "healthy, 32 minutes for a projected 24", "protected on the lifted line"],
           ],
         },
         read: [
           { text: "Player A stays though out twelve days: a three-week horizon alone would drop them" },
           { text: "With the floor at zero, neither Player B nor Player C would be kept" },
+          { text: "Player F is worth −0.3 on the projected minutes and could go; on the lifted line, 0.4, they stay" },
+          { text: "A lifted player who does go is marked on the Moves card: at recent minutes, with the factor" },
         ],
       },
     },

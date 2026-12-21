@@ -140,7 +140,7 @@ export function Horizons() {
 /** The keep rule as a decision flow. */
 export function KeepRule() {
   return (
-    <svg viewBox="0 0 420 250" role="img" aria-label="The keep rule as a decision flow: net positive, not beaten by the floor, back this season: protected">
+    <svg viewBox="0 0 420 274" role="img" aria-label="The keep rule as a decision flow: net positive, not beaten by the floor, back this season: protected; the season line is lifted for a player on more minutes than projected">
       <Arrow id="ex-ah-keep" />
       <rect className="node" x="20" y="16" width="230" height="38" rx="7" />
       <text className="lbl" x="135" y="40" textAnchor="middle">
@@ -191,6 +191,9 @@ export function KeepRule() {
       <path className="arrow" d="M250 167h40" markerEnd="url(#ex-ah-keep)" />
       <text className="sm" x="256" y="162">
         no
+      </text>
+      <text className="ac sm" x="20" y="264">
+        their season line: lifted toward their recent minutes when they play more than projected
       </text>
     </svg>
   );

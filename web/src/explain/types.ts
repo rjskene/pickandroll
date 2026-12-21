@@ -142,6 +142,7 @@ export type FormulaId =
   | "bid"
   | "claim-odds"
   | "trade-error"
+  | "minutes-lift"
   | "executes-at";
 
 /** How a sample's number is printed: decimals, a time of day from minutes, or dollars. */
