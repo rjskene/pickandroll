@@ -135,3 +135,15 @@ test("the trade example follows the rule, and its counter is the formula's sampl
   const f = FORMULAS["trade-error"];
   assert.equal(passing[0][2], `+${f.given[0].value}, error ${shown(f.check()[3], f.steps[3].shown)}`);
 });
+
+test("the keep rule's example follows the rule, and its lifted player is the formula's sample (#547)", () => {
+  const best = 0.3;
+  const floor = 0.5;
+  for (const [who, value, status, verdict] of exampleRows("moves", "keep-rule")) {
+    const keeps = num(value) > 0 && num(value) + floor >= best && !status.includes("out for the season");
+    assert.equal(verdict.startsWith("protected"), keeps, who);
+  }
+  const f = exampleRows("moves", "keep-rule").find((r) => r[3].includes("lifted"));
+  const given = FORMULAS["minutes-lift"].given;
+  assert.ok(f && f[2].includes(`${given[1].value} minutes for a projected ${given[0].value}`));
+});

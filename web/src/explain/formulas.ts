@@ -627,6 +627,44 @@ const tradeError: Formula = (() => {
   };
 })();
 
+const minutesLift: Formula = (() => {
+  // The keep rule example's Player F.
+  const I = { p: 24, r: 32, w: 0.75, x: 10.4 };
+  const moved = I.p + I.w * (I.r - I.p);
+  const factor = Math.max(1, moved / I.p);
+  const M = v("M′");
+  return {
+    id: "minutes-lift",
+    name: "The lift toward recent minutes",
+    what: "The projected minutes moved part of the way to the recent ones; the line grows by the same share, never shrinks",
+    lines: [
+      [M, "=", v("p"), "+", v("w"), "·", par([v("r"), "−", v("p")])],
+      [v("f"), "=", "max", par(["1", ",", frac(M, v("p"))]), "    ", v("x′"), "=", v("f"), "·", v("x")],
+    ],
+    vars: [
+      { sym: v("p"), meaning: "the projected minutes a game" },
+      { sym: v("r"), meaning: "the recent minutes a game: the last 7 days, or the last 14 when the 7 hold under two games" },
+      { sym: v("w"), meaning: "the weight, a knob: 0.75 for a player of mine; 0.5, 0.75 or 1 for an add, by its flag" },
+      { sym: M, meaning: "the lifted minutes a game" },
+      { sym: v("f"), meaning: "the factor; no recent games, no lift. An add on a surge gets at least its flag's floor" },
+      { sym: [v("x"), ", ", v("x′")], meaning: "a stat a game, and lifted: makes and attempts grow alike, so percentages stay" },
+    ],
+    given: [
+      { sym: v("p"), value: fmt(I.p), say: "Player F's projected minutes" },
+      { sym: v("r"), value: fmt(I.r), say: "their minutes a game over the last 7 days, three games" },
+      { sym: v("w"), value: fmt(I.w, 2), say: "the weight for a player of mine, the default" },
+      { sym: v("x"), value: fmt(I.x, 1), say: "their projected points a game" },
+    ],
+    steps: [
+      step("the lifted minutes", [fmt(I.p), "+", fmt(I.w, 2), "·", par([fmt(I.r), "−", fmt(I.p)])], 30, dp(0)),
+      step("the factor, above 1", frac(fmt(moved), fmt(I.p)), 1.25, dp(2)),
+      step("their points a game on the lifted line", [fmt(factor, 2), "·", fmt(I.x, 1)], 13, dp(1)),
+    ],
+    check: () => [moved, factor, factor * I.x],
+    source: "season/lift.py · minutes_factor, holds",
+  };
+})();
+
 const executesAt: Formula = (() => {
   const I = { q1: 5 * 60 + 40, q2: 8 * 60 + 30, e: 9 * 60, w: 60 };
   const tx = sub(v("t"), "x");
@@ -674,5 +712,6 @@ export const FORMULAS: Record<FormulaId, Formula> = {
   bid,
   "claim-odds": claimOdds,
   "trade-error": tradeError,
+  "minutes-lift": minutesLift,
   "executes-at": executesAt,
 };

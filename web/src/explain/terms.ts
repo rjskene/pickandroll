@@ -35,7 +35,7 @@ export const GLOSSARY: Term[] = [
   { id: "dry-run", term: "Dry run", def: "The executor logs what it would click, with the page it saw, and clicks nothing." },
   { id: "pick", term: "Pick", def: "A player the user names: made first, with their drop or the cheapest; the keep rule holds, the season guard does not; seven days." },
   { id: "week-plan", term: "Week plan", def: "Moves day by day through this week, scored on the week plus 0.33 times the three weeks, the odds in playoffs; leads if it beats the set by the floor." },
-  { id: "lift", term: "Lift", def: "A flagged add against a marginal player of mine, or no drop, valued with their minutes moved toward their recent ones, more for a stronger flag." },
+  { id: "lift", term: "Lift", def: "A line with the minutes moved toward the recent ones: a flagged add's, more for a stronger flag; a player of mine's, when a drop is weighed over the season." },
   { id: "reserve", term: "Add reserve", def: "Adds kept until Friday: the public leagues' last two from swaps; the private league's last one, for a move over the typical gain, a flag or a pick." },
   { id: "fill", term: "Fill", def: "An add with no drop, into an open spot or one an IL move frees. Public leagues: queued before swaps, any gain above zero, outside the day's cap." },
   { id: "swap", term: "Swap", def: "An add with a drop. Public leagues: it clears the noise floor, leaves the week's last two adds until Friday, bids $0 unless flagged add or must-add." },
