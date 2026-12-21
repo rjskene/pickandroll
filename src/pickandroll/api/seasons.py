@@ -977,6 +977,12 @@ class SeasonService:
                     "moves of league %s solve without the lift: its flags failed: %s", league, exc
                 )
                 flags = {}
+            # My own players' recent minutes lift their lines where a drop is weighed (#547).
+            try:
+                minutes = season_flags.roster_minutes(season, self.data_dir, self.clock())
+            except Exception as exc:  # noqa: BLE001 - the moves solve without the lift
+                LOG.warning("moves of league %s solve without my players' lift: %s", league, exc)
+                minutes = {}
             typical = self._typical(base.scoring, today, knobs)
             # The private league plans from the next matchup once this one's adds are spent
             # (#526): its list is the user's to act on when the adds reset.
@@ -991,6 +997,7 @@ class SeasonService:
                 flags,
                 typical,
                 plan_ahead=private,
+                minutes=minutes,
             )
 
         built = self.moves_cache.get(key, make)

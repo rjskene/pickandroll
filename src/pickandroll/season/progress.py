@@ -42,6 +42,7 @@ LIVE_KNOBS = (*KNOBS, "three_weight")
 #: (#435, ``season.lift.KNOBS``). The lift's stay out of :data:`LIVE_KNOBS` and :data:`DEFAULTS`
 #: (the simulator's arms name every live knob; the lift's are tuned there later, #172): the solve
 #: reads each from the file or else ``season.lift.DEFAULTS``, and the Monday step never steps them.
+#: My own players' lift (#547, ``season.lift.HOLD_KNOBS``) likewise.
 #: The add reserve's and the re-cut rule's (#436, ``season.reserve.KNOBS``) likewise, and the
 #: recent-form blend's (#486, ``season.recent.KNOBS``) and the week's spread (#487,
 #: ``season.spread.KNOBS``), fills first (#515, ``season.fills.KNOBS``) and the trade verdict's
@@ -50,6 +51,7 @@ LIVE_KNOBS = (*KNOBS, "three_weight")
 FILE_KNOBS = (
     *LIVE_KNOBS,
     *lift.KNOBS,
+    *lift.HOLD_KNOBS,
     *reserve.KNOBS,
     *recent.KNOBS,
     *spread.KNOBS,
@@ -110,8 +112,9 @@ HOOKED = frozenset(
 #: The knobs the engine reads at solve time and the Monday step never changes (#373): the stash
 #: threshold, read by the move model (``moves.stash_ok``, ``moves.guarded_pool``), none in every
 #: league until the user rules on a value; fills first (#515, ``season.fills``), on in the public
-#: leagues by the user's ruling of 2026-12-07; the trade verdict's margins (#536).
-READ_UNSTEPPED = frozenset({"stash_threshold", *fills.KNOBS, *offers.KNOBS})
+#: leagues by the user's ruling of 2026-12-07; the trade verdict's margins (#536); my own
+#: players' lift (#547, ``season.lift.holds``).
+READ_UNSTEPPED = frozenset({"stash_threshold", *fills.KNOBS, *offers.KNOBS, *lift.HOLD_KNOBS})
 #: Each knob's value when the knob file sets none: the code's own.
 DEFAULTS: Mapping[str, Any] = {
     "system": "bbm",
@@ -184,7 +187,7 @@ def refused(knob: str, value: Any) -> str | None:
         return fills.refused(knob, value)
     if value is None:
         return None
-    if knob in lift.KNOBS:
+    if knob in lift.KNOBS or knob in lift.HOLD_KNOBS:
         return lift.refused(knob, value)
     if knob in recent.KNOBS:
         return recent.refused(knob, value)

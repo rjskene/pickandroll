@@ -25,6 +25,8 @@ import {
 } from "../api";
 import {
   addsNote,
+  HOLD_LIFT_TITLE,
+  holdLiftText,
   LIFT_TITLE,
   liftText,
   reserveLine,
@@ -1304,7 +1306,14 @@ function Recommended({ h, m, s, name, onPick }: { h: MoveHorizon; m: MovesPayloa
                   )}
                   {refused && <div className="dim small">{checkReason(refused)}</div>}
                 </td>
-                <BasisCell x={x} name={name} />
+                <BasisCell x={x} name={name}>
+                  {x.hold_lift != null && (
+                    <span className="muted small" title={HOLD_LIFT_TITLE}>
+                      {" "}
+                      {holdLiftText(x.hold_lift)}
+                    </span>
+                  )}
+                </BasisCell>
                 <td className="dim">{dayLabel(x.from)}</td>
                 <td className={`num ${gainTone(x.marginal[h], m.search.min_gain)}`}>{moveGain(x.marginal[h], m.measure)}</td>
                 <td className="num dim">{moveGain(x.marginal[o], m.measure)}</td>

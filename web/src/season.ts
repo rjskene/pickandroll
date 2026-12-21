@@ -1593,6 +1593,15 @@ export function reserveLine(held: ReserveHeld | null | undefined, key: MoveHoriz
   return `${rule} held back a set that gains ${gainLabel(held.gain[key])} ${on}; this one forgoes ${Math.abs(held.forgone[key]).toFixed(2)}.`;
 }
 
+/** A lifted drop of mine in words (#547): "at recent minutes (x1.24)". */
+export function holdLiftText(factor: number): string {
+  return `at recent minutes (x${factor.toFixed(2).replace(/0$/, "")})`;
+}
+
+/** What my own players' lift means, for a title (#547). */
+export const HOLD_LIFT_TITLE =
+  "plays more minutes lately than projected: valued over the season on a line lifted toward those minutes, as a flagged add is";
+
 /** What a lift means, for a title (#435). */
 export const LIFT_TITLE =
   "valued on a line lifted by its breakout flag: the minutes moved toward the recent ones by the level's weight, at least the level's floor on an adds surge; only when the drop is one of the marginal players or nobody";

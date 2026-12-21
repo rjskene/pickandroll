@@ -117,7 +117,7 @@ from datetime import date, timedelta
 from typing import Protocol
 
 from . import weekly as wk
-from .lift import Lift
+from .lift import Hold, Lift
 from .state import Player, Transaction
 
 #: By how much the best add's rest-of-season per-game value must beat a player's to take him
@@ -275,6 +275,11 @@ class MoveProblem:
     #: My marginal players (#435, :func:`marginal_of`): a lifted add's drop must be one of them,
     #: or nobody.
     marginal: frozenset[int] = frozenset()
+    #: My players lifted toward their recent minutes (#547, ``season.lift.holds``): where a drop is
+    #: weighed over the season each is valued on this line. ``season_value`` and ``drop_value``
+    #: carry it already; :func:`season_line` and an activation's worth read it here. The week and
+    #: the three weeks play ``rates`` as before. Empty: nobody lifted.
+    holds: Mapping[int, Hold] = field(default_factory=dict)
     #: The lines the rest of the season is valued on (#486): the projection before the recent-form
     #: blend (``season.recent``), which ``rates`` carry. A 7- or 14-day window is no signal for a
     #: season, so the season guard and every rest-of-season figure read these
@@ -1041,7 +1046,8 @@ def line_of(problem: MoveProblem, add: int, drop: int | None) -> wk.Rates | None
 
 def drop_value(problem: MoveProblem, key: int) -> float:
     """Player ``key``'s per-game value as a forced drop weighs it (#486): on the line before the
-    recent-form blend (``drop_value``), else the starters' ``value``; 0 with neither."""
+    recent-form blend, a lifted player of mine's on the lifted one (#547, ``drop_value``), else
+    the starters' ``value``; 0 with neither."""
     values = problem.drop_value if problem.drop_value is not None else problem.value
     return values.get(key, 0.0)
 
@@ -1049,9 +1055,12 @@ def drop_value(problem: MoveProblem, key: int) -> float:
 def season_line(problem: MoveProblem, add: int, drop: int | None, key: int) -> wk.Rates | None:
     """The line player ``key`` of a move adding ``add`` for ``drop`` is valued on over the rest
     of the season (#486): a lifted add's lifted line (the lift is made on the line before the
-    blend), else the line before the recent-form blend (``season_rates``)."""
+    blend), a drop of mine's lifted one (#547, ``holds``), else the line before the recent-form
+    blend (``season_rates``)."""
     if key == add and is_lifted(problem, add, drop):
         return problem.lifted[add].rates
+    if key in problem.holds:
+        return problem.holds[key].rates
     lines = problem.season_rates if problem.season_rates is not None else problem.rates
     return lines.get(key)
 

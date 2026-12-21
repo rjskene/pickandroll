@@ -427,6 +427,25 @@ def inputs_for(
     return inputs, adds, info
 
 
+def roster_minutes(season: Season, data_dir: Path, now: datetime) -> dict[int, dict[str, Any]]:
+    """My players' minutes facts (#547, ``flags.minutes_facts``), active and held: the projected
+    minutes and the recent windows', read from the exports the flags read. A player with no line,
+    or without a window with enough games, is not in it."""
+    mine = season.rosters.get(season.settings.my_team_id or -1, ())
+    path = sw._latest(data_dir, sw.BBM_ROS)
+    if not mine or path is None:
+        return {}
+    players = sw.season_players(season)
+    recent, _ = _recent(data_dir, players, now)
+    ros = sw._frame(path)
+    mapping = sw._match(path, ros, players, data_dir)
+    keys = [sp.player.yahoo_id for sp in mine if sp.player.yahoo_id in mapping]
+    projected = {k: fl.Projection(_per_game_minutes(ros.loc[mapping[k]])) for k in keys}
+    inputs = fl.Inputs(today=now.date(), recent=recent, projected=projected)
+    facts = {k: fl.minutes_facts(k, inputs) for k in keys}
+    return {k: f for k, f in facts.items() if f}
+
+
 def _seen_today(a: Available, today: date) -> bool:
     return a.seen_at is None or a.seen_at.astimezone(sw.NBA_TZ).date() == today
 

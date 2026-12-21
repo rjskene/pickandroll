@@ -16,8 +16,12 @@ my marginal players or nobody, on a line lifted by the flag:
 
 Which moves the lift applies to is the move model's (``season.moves``, ``MoveProblem.lifted`` and
 ``MoveProblem.marginal``). The knobs (:data:`KNOBS`) are the code's first guesses
-(:data:`DEFAULTS`), which the knob file may set per league; all of them 0 lift nothing. Pure: no
-I/O."""
+(:data:`DEFAULTS`), which the knob file may set per league; all of them 0 lift nothing.
+
+A player of mine gets the same lift where a drop is weighed over the season (#547, the user's
+ruling of 2026-12-21, :func:`holds`): the add's formula and windows under one knob of its own,
+:data:`HOLD`, with no level and no floor, since a rostered player has no adds surge to read. It is
+kept apart from :data:`KNOBS`, so the add's lift and its record are as before. Pure: no I/O."""
 
 from __future__ import annotations
 
@@ -61,6 +65,11 @@ MAXIMUMS: Mapping[str, float] = {
     MARGINAL: 10,
 }
 WHOLE = frozenset({MARGINAL})
+#: The weight on a player of mine's minutes gain (#547), the add's own by default so that both
+#: sides of a move are treated alike; 0 lifts nobody.
+HOLD = "hold_lift_weight"
+HOLD_KNOBS = (HOLD,)
+HOLD_DEFAULT = 0.75
 EPS = 1e-9
 
 
@@ -80,6 +89,50 @@ class Lift:
             "level": self.level,
             "signals": {k: round(v, 3) for k, v in self.signals.items() if v > 0},
         }
+
+
+@dataclass(frozen=True)
+class Hold:
+    """A player of mine's lift (#547): the factor on the player's line and the lifted line itself."""
+
+    factor: float
+    rates: Mapping[str, float] = field(default_factory=dict)
+
+
+def hold_weight(knobs: Mapping[str, Any] | None) -> float:
+    """The weight on my own players' minutes gain in force: ``knobs``' or :data:`HOLD_DEFAULT`."""
+    value = (knobs or {}).get(HOLD)
+    return HOLD_DEFAULT if value is None else float(value)
+
+
+def holds(
+    minutes: Mapping[int, Mapping[str, Any]],
+    rates: Mapping[int, Mapping[str, float]],
+    knobs: Mapping[str, Any] | None,
+) -> dict[int, Hold]:
+    """The lift of each player of mine (#547): ``minutes`` are each one's minutes facts, as the
+    flag's minutes signal keeps them, and ``rates`` the lines before the recent-form blend. Only
+    players with a line and recent minutes above the projected ones are in it; none at weight 0."""
+    weight = hold_weight(knobs)
+    if weight <= 0:
+        return {}
+    out = {}
+    for key, facts in minutes.items():
+        line, factor = rates.get(key), minutes_factor(facts, weight)
+        if line is not None and factor > 1.0 + EPS:
+            out[key] = Hold(factor, {stat: v * factor for stat, v in line.items()})
+    return out
+
+
+def minutes_factor(facts: Mapping[str, Any], weight: float) -> float:
+    """The factor ``weight`` gives a line whose minutes facts are ``facts``: the projected
+    minutes moved toward the recent by ``weight``, over the projected; 1 when that is lower, or
+    when either is not known."""
+    projected = facts.get("projected_mpg")
+    recent = recent_mpg(facts.get("windows") or {})
+    if weight <= 0 or not projected or projected <= 0 or recent is None:
+        return 1.0
+    return max(1.0, (projected + weight * (recent - projected)) / projected)
 
 
 def knobs_of(knobs: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -103,15 +156,8 @@ def factor_of(flag: fl.Flag, knobs: Mapping[str, Any]) -> float:
     suffix = LEVEL_KEYS[flag.level]
     weight = float(k[f"lift_weight_{suffix}"])
     floor = float(k[f"lift_floor_{suffix}"])
-    factor = 1.0
     minutes = flag.signals.get("minutes")
-    facts = minutes.facts if minutes is not None else {}
-    projected = facts.get("projected_mpg")
-    windows = facts.get("windows") or {}
-    recent = recent_mpg(windows)
-    if weight > 0 and projected and projected > 0 and recent is not None:
-        lifted = projected + weight * (recent - projected)
-        factor = max(factor, lifted / projected)
+    factor = minutes_factor(minutes.facts if minutes is not None else {}, weight)
     surge = flag.signals.get("surge")
     if floor > 0 and surge is not None and surge.score > 0:
         factor = max(factor, 1.0 + floor)
@@ -181,8 +227,9 @@ def refused(knob: str, value: Any) -> str | None:
         return f"{knob} {value!r} is not a number"
     if knob in WHOLE and not isinstance(value, int):
         return f"{knob} {value!r} is not a whole number"
-    if value < MINIMUMS[knob]:
-        return f"{knob} {value} is below its minimum {MINIMUMS[knob]:g}"
-    if value > MAXIMUMS[knob]:
-        return f"{knob} {value} is above its maximum {MAXIMUMS[knob]:g}"
+    low, high = (0.0, 1.0) if knob in HOLD_KNOBS else (MINIMUMS[knob], MAXIMUMS[knob])
+    if value < low:
+        return f"{knob} {value} is below its minimum {low:g}"
+    if value > high:
+        return f"{knob} {value} is above its maximum {high:g}"
     return None

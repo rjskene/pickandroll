@@ -172,6 +172,7 @@ import {
   queuePoll,
   queueMoveText,
   pickLine,
+  holdLiftText,
   liftText,
   reserveLine,
   reserveText,
@@ -2769,6 +2770,8 @@ test("a lifted move says its flag's factor and level (#435)", () => {
   assert.equal(liftText({ factor: 1.2, level: "add" }), "lifted by its flag (x1.2, add)");
   assert.equal(liftText({ factor: 1.15, level: "must-add" }), "lifted by its flag (x1.15, must-add)");
   assert.equal(liftText({ factor: 1.5, level: "watch" }), "lifted by its flag (x1.5, watch)");
+  assert.equal(holdLiftText(1.241), "at recent minutes (x1.24)");
+  assert.equal(holdLiftText(1.5), "at recent minutes (x1.5)");
 });
 
 test("the add reserve and the re-cut rule say what they hold (#436)", () => {

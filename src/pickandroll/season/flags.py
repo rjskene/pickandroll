@@ -244,27 +244,21 @@ def adds_surge(p: Pickup, inputs: Inputs) -> Signal:
     return Signal(score, text, text, facts)
 
 
-def minutes_trend(p: Pickup, inputs: Inputs) -> Signal:
-    """Minutes a game over the windows with enough games against his projection: the smaller
-    gain, over :data:`MINUTES_FULL`; a usage gain likewise at :data:`USAGE_WEIGHT`."""
-    proj = inputs.projected.get(p.yahoo_id)
-    windows = [
-        w
-        for w in inputs.recent.get(p.yahoo_id, ())
-        if w.games >= MIN_GAMES.get(w.days, 1) and w.games > 0
+def _windows(key: int, inputs: Inputs) -> list[Window]:
+    """A player's recent windows with enough games to read (:data:`MIN_GAMES`)."""
+    return [
+        w for w in inputs.recent.get(key, ()) if w.games >= MIN_GAMES.get(w.days, 1) and w.games > 0
     ]
+
+
+def minutes_facts(key: int, inputs: Inputs) -> dict[str, Any]:
+    """A player's projected minutes and each window's, as the minutes signal keeps them and the
+    lift reads them (``season.lift``, for a flagged add and for a player of mine, #547); empty
+    with no projection or no window with enough games."""
+    proj, windows = inputs.projected.get(key), _windows(key, inputs)
     if proj is None or proj.mpg is None or not windows:
-        return NOTHING
-    gains = {w.days: w.minutes / w.games - proj.mpg for w in windows}
-    minutes = _clip(min(gains.values()) / MINUTES_FULL)
-    usage = {
-        w.days: w.usage - proj.usage
-        for w in windows
-        if w.usage is not None and proj.usage is not None
-    }
-    usage_part = _clip(min(usage.values()) / USAGE_FULL) if usage else 0.0
-    score = max(minutes, USAGE_WEIGHT * usage_part)
-    facts = {
+        return {}
+    return {
         "projected_mpg": round(proj.mpg, 1),
         "windows": {
             w.days: {
@@ -275,6 +269,25 @@ def minutes_trend(p: Pickup, inputs: Inputs) -> Signal:
             for w in windows
         },
     }
+
+
+def minutes_trend(p: Pickup, inputs: Inputs) -> Signal:
+    """Minutes a game over the windows with enough games against his projection: the smaller
+    gain, over :data:`MINUTES_FULL`; a usage gain likewise at :data:`USAGE_WEIGHT`."""
+    proj = inputs.projected.get(p.yahoo_id)
+    windows = _windows(p.yahoo_id, inputs)
+    facts = minutes_facts(p.yahoo_id, inputs)
+    if not facts or proj is None or proj.mpg is None:
+        return NOTHING
+    gains = {w.days: w.minutes / w.games - proj.mpg for w in windows}
+    minutes = _clip(min(gains.values()) / MINUTES_FULL)
+    usage = {
+        w.days: w.usage - proj.usage
+        for w in windows
+        if w.usage is not None and proj.usage is not None
+    }
+    usage_part = _clip(min(usage.values()) / USAGE_FULL) if usage else 0.0
+    score = max(minutes, USAGE_WEIGHT * usage_part)
     if score <= 0:
         return Signal(0.0, facts=facts)
     parts = [
