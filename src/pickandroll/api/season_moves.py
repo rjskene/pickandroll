@@ -422,6 +422,7 @@ def build(
     flags: Mapping[int, fl.Flag] | None = None,
     typical: float | None = None,
     plan_ahead: bool = False,
+    minutes: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> Built | None:
     """The move problem for my team, or None when the season lacks my team or its weeks; the
     solve runs on ``system`` with ``knobs``, the league's knobs as ``api.season_knobs`` reads
@@ -440,7 +441,9 @@ def build(
     floor when None. ``plan_ahead`` (the private league's, #526): when this matchup's adds are
     spent the moves are planned from the next matchup's first day (:func:`plan_ahead_of`), each
     candidate's effective day the later of his own and that day, this matchup's limit kept at
-    zero and the next matchup's adds counted in full."""
+    zero and the next matchup's adds counted in full. ``minutes`` are my players' minutes facts
+    (#547, ``season_flags.roster_minutes``): one playing above the projected minutes is valued on
+    a line lifted toward them wherever a drop is weighed over the season (``season.lift.holds``)."""
     s = season.settings
     mine = s.my_team_id
     if mine is None or not season.calendar or mine not in season.rosters:
@@ -574,6 +577,14 @@ def build(
         drop_value=rated.unblended_value,
         noise=noise,
     )
+    # My own players' lift (#547), on the lines before the blend as the add's is.
+    holds = lf.holds(
+        {k: f for k, f in (minutes or {}).items() if k in on_roster},
+        rated.unblended if rated.unblended is not None else rates,
+        knobs,
+    )
+    if holds:
+        problem = replace(problem, holds=holds, drop_value=lifted_drops(rated, holds, cats, points))
     names = {t.team_id: t.name for t in season.teams}
     horizons = {
         "week": {
@@ -613,7 +624,7 @@ def build(
     weeks_left = sum(1 for w in season.calendar.weeks if w.number > this.number)
     problem = replace(
         problem,
-        **keep_inputs(rated, cats, points, s.num_teams * problem.spots),
+        **keep_inputs(rated, cats, points, s.num_teams * problem.spots, holds),
         season_end=max(w.end for w in season.calendar.weeks),
         floor=float(knobs["protection_floor"]),
         plan_floor=float(knobs["plan_floor_points" if points else "plan_floor_cats"]),
@@ -758,24 +769,47 @@ def stash_threshold(knobs: Mapping[str, Any]) -> float | None:
     return None if value is None else float(value)
 
 
+def lifted_drops(
+    rated: Rated,
+    holds: Mapping[int, lf.Hold],
+    cats: tuple[str, ...],
+    points: dict[str, float] | None,
+) -> dict[int, float]:
+    """The values a forced drop is chosen on (#486) with my lifted players' on their lifted lines
+    (#547), each scored against the table as it stands, so that nobody else's value moves."""
+    table = rated.unblended if rated.unblended is not None else rated.rates
+    plain = rated.unblended_value if rated.unblended_value is not None else rated.value
+    score = wk.line_value(table, cats, points)
+    return {**plain, **{k: score(h.rates) for k, h in holds.items()}}
+
+
 def keep_inputs(
-    rated: Rated, cats: tuple[str, ...], points: dict[str, float] | None, pool: int
+    rated: Rated,
+    cats: tuple[str, ...],
+    points: dict[str, float] | None,
+    pool: int,
+    holds: Mapping[int, lf.Hold] | None = None,
 ) -> dict[str, Any]:
     """The keep rule's values whatever the system: Basketball Monster's per-game line under the
     league's scorer, a dead spot's (an empty line) under the same scorer, and the pool's
     average, all over ``pool``, the players the league rosters (its teams times their active
     spots): the z-scores' pool, whose average is zero, or in a points league the best ``pool``'s
-    mean."""
+    mean. A lifted player of mine (``holds``, #547) is valued on the line times his factor under
+    that same scorer; nobody else's value, nor the average, moves."""
     bbm = rated.bbm.rates
     if not bbm:
         return {"season_value": {}, "dead": 0.0, "average": 0.0}
     pool = max(1, pool)
     values = wk.per_game_values(bbm, cats, points, pool)
-    dead = wk.line_value(bbm, cats, points, pool)({})
+    score = wk.line_value(bbm, cats, points, pool)
+    dead = score({})
     average = 0.0
     if points:
         best = sorted(values.values(), reverse=True)[:pool]
         average = sum(best) / len(best)
+    for k, h in (holds or {}).items():
+        if k in bbm:
+            values[k] = score({stat: v * h.factor for stat, v in bbm[k].items()})
     return {"season_value": values, "dead": dead, "average": average}
 
 
@@ -786,10 +820,26 @@ def _move(m: mv.Move, problem: mv.MoveProblem) -> dict[str, Any]:
 
 def lift_of(problem: mv.MoveProblem, m: mv.Move) -> dict[str, Any]:
     """A lifted move's ``lift`` (#435): the factor on its add's line, the flag's level and its
-    signals' scores; nothing for a move not lifted (``moves.is_lifted``)."""
-    if not mv.is_lifted(problem, m.add, m.drop):
-        return {}
-    return {"lift": problem.lifted[m.add].to_dict()}
+    signals' scores; nothing for a move not lifted (``moves.is_lifted``). Beside it ``hold_lift``
+    (#547), the factor on the season's line of a drop of mine who is lifted."""
+    out: dict[str, Any] = {}
+    if mv.is_lifted(problem, m.add, m.drop):
+        out["lift"] = problem.lifted[m.add].to_dict()
+    if m.drop is not None and m.drop in problem.holds:
+        out["hold_lift"] = round(problem.holds[m.drop].factor, 3)
+    return out
+
+
+def holds_payload(built: Built) -> dict[str, Any] | None:
+    """My own players' lift in force (#547): its weight and each lifted player's factor; None
+    when nobody is lifted."""
+    p = built.problem
+    if not p.holds:
+        return None
+    return {
+        "weight": lf.hold_weight(built.knobs),
+        "players": {str(k): round(h.factor, 3) for k, h in sorted(p.holds.items())},
+    }
 
 
 def lift_payload(built: Built) -> dict[str, Any] | None:
@@ -1048,7 +1098,7 @@ def no_move(problem: mv.MoveProblem, cand: int) -> str:
     return NO_DROP
 
 
-def _kept_row(key: int, k: mv.Kept) -> dict[str, Any]:
+def _kept_row(key: int, k: mv.Kept, p: mv.MoveProblem) -> dict[str, Any]:
     return {
         "player": key,
         "value": None if k.value is None else _r(k.value),
@@ -1059,6 +1109,8 @@ def _kept_row(key: int, k: mv.Kept) -> dict[str, Any]:
         "protected": k.protected,
         "bench": k.bench,
         "cantcut": k.cantcut,
+        # Valued on a lifted line (#547): only on a lifted player's row.
+        **({"hold_lift": round(p.holds[key].factor, 3)} if key in p.holds else {}),
     }
 
 
@@ -1083,8 +1135,10 @@ def keep_payload(built: Built) -> dict[str, Any]:
         "average": _r(p.average),
         "best": best,
         # A claim's add is not mine before Yahoo's run (#360): kept, and not listed as mine.
-        "players": [_kept_row(key, k) for key, k in rule.players.items() if key not in p.pending],
-        "held": [_kept_row(key, k) for key, k in rule.held.items()],
+        "players": [
+            _kept_row(key, k, p) for key, k in rule.players.items() if key not in p.pending
+        ],
+        "held": [_kept_row(key, k, p) for key, k in rule.held.items()],
     }
 
 
@@ -1280,8 +1334,9 @@ def activation_worth(problem: mv.MoveProblem, scorer: Mapping[str, Any] | None) 
     """The season guard's figure for an activation (#360): the cleared player kept for a drop is
     the move "him for the drop", worth his rest of the season less the drop's, each his per-game
     value under the league's scorer net of an empty line times his games from the first day
-    (``decisions.season_games``, as the guard values a move). None without a scorer or a season
-    end, when there is nothing to guard on."""
+    (``decisions.season_games``, as the guard values a move). A lifted player of mine (#547)
+    is valued on the lifted line when it is worth more. None without a scorer or a season end,
+    when there is nothing to guard on."""
     if scorer is None or problem.season_end is None:
         return None
     players = dict(problem.roster) | dict(problem.held)
@@ -1293,7 +1348,13 @@ def activation_worth(problem: mv.MoveProblem, scorer: Mapping[str, Any] | None) 
             games = None
             if line is not None and player is not None:
                 games = dl.season_games(problem, k, player, problem.first_day)
-            seen[k] = None if games is None else games[0] * wk.net_value(scorer, line)
+            if games is None:
+                seen[k] = None
+            else:
+                value = wk.net_value(scorer, line)
+                if k in problem.holds:
+                    value = max(value, wk.net_value(scorer, problem.holds[k].rates))
+                seen[k] = games[0] * value
         return seen[k]
 
     def worth(k: int, d: int) -> float | None:
@@ -1555,6 +1616,8 @@ def _payload(built: Built) -> dict[str, Any]:
         **({"picks": picks} if picks is not None else {}),
         # The breakout lift (#435): only in a league with a lifted candidate.
         **({"lift": lift} if (lift := lift_payload(built)) is not None else {}),
+        # My own players' lift (#547): only with one lifted.
+        **({"hold_lift": h} if (h := holds_payload(built)) is not None else {}),
         # The add reserve and the re-cut rule (#436): only when one applies.
         **({"reserve": r} if (r := reserve_payload(built)) is not None else {}),
     }

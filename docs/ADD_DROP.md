@@ -1470,6 +1470,39 @@ that drops one of my marginal players or nobody:
   carries the flags' inputs, so a new buzz day or past-days export solves again. A flag read that
   fails leaves the solve without the lift.
 
+### My own players' lift (#547)
+
+The user ruled on 2026-12-21 that a player of mine gets the lift a flagged add gets. Before it, an
+add was valued at the minutes played now and the drop at the projected ones.
+
+- **The factor.** The add's formula and windows (`lift.minutes_factor`, `lift.holds`):
+  `M' = projected + hold_lift_weight × (recent − projected)`, the 7-day window with at least 2
+  games, else the 14-day one, the factor `M' / projected` never below 1. No level and no surge
+  floor: a rostered player has no adds to read. Every stat scales alike.
+- **Where.** The four places a drop is weighed over the season:
+  1. the keep rule's value (`MoveProblem.season_value`), so its three tests, my marginal players,
+     the streaming spots and the stash threshold;
+  2. a forced drop's value (`MoveProblem.drop_value`);
+  3. the drop's line over the season (`moves.season_line`): the season guard and every
+     rest-of-season figure of a move;
+  4. an activation's worth over the season (`season_moves.activation_worth`), where the better of
+     the lifted line and the one played counts.
+- **What stays.** The week and three-week lines, the starters' order, the trade search and
+  everyone else's values: a lifted line is scored against the table as it was. The best add in
+  the keep rule stays on its plain line. The per-minute line does not move toward recent form here
+  (#486 stands).
+- **What it does not do.** It counts minutes, not better play per minute, so it can leave a surging
+  player the lowest of mine (the 2026-12-21 case). A player back from injury has no recent games,
+  so no lift, while teammates have one.
+- **The knob.** `hold_lift_weight`, default 0.75 (`lift.HOLD_DEFAULT`, the add's), 0 to 1, in
+  force or per league. Read, never stepped (`progress.READ_UNSTEPPED`), outside `LIVE_KNOBS`.
+  0 lifts nobody: every payload and log entry as before #547.
+- **The record.** `hold_lift`, the factor, on the player's keep rule row and on a move that drops
+  the player, in the payload and the decision log; both also gain `hold_lift: {weight, players}`
+  when someone is lifted. The Moves card says "at recent minutes (x1.24)" beside the drop.
+- **The minutes read.** `season_flags.roster_minutes`, from the exports the flags read. A failed
+  read logs a line and the moves solve without it.
+
 ### The add reserve and the re-cut rule (#436)
 
 The user ruled on 2026-11-19 that adds and recent adds should not go cheaply: six of nine public

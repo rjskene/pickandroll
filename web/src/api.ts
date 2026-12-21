@@ -1886,6 +1886,8 @@ export interface CandidateGain {
   ros?: MoveRos | null;
   /** A lifted move (#435): the factor its add's line was valued on. */
   lift?: MoveLift;
+  /** The drop is a lifted player of mine (#547): the factor on their season's line. */
+  hold_lift?: number;
 }
 
 /** A flagged add's lift (#435): the factor on the player's line, the flag's level and its signals'
@@ -1944,6 +1946,8 @@ export interface RecommendedMove extends MoveRef {
   instead_keep: HeldRef[] | null;
   /** A lifted move (#435). */
   lift?: MoveLift;
+  /** The drop is a lifted player of mine (#547): the factor on their season's line. */
+  hold_lift?: number;
 }
 
 /** A move of a re-solve's set, naming the held-slot move an add without a drop needs (#124). */
@@ -2128,6 +2132,8 @@ export interface KeptPlayer {
   /** On Yahoo's can't-cut list as the moves executor last read it (#220): protected whatever the
    * three tests say. */
   cantcut?: boolean;
+  /** Valued on a line lifted toward the recent minutes (#547): the factor. */
+  hold_lift?: number;
 }
 
 export interface KeepRule {
@@ -2267,6 +2273,9 @@ export interface MovesPayload {
   picks?: MovesPicks;
   /** The breakout lift in force (#435); absent with no lifted candidate. */
   lift?: MovesLift;
+  /** My own players' lift in force (#547): its weight and each lifted player's factor; absent
+   * with nobody lifted. */
+  hold_lift?: { weight: number; players: Record<string, number> };
   /** The add reserve and the re-cut rule in force (#436); absent when neither applies. */
   reserve?: MovesReserve;
   /** ``seconds``: the whole solve's (#221 part 2), absent before. The budget (#306): its

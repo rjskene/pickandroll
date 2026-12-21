@@ -139,6 +139,9 @@ def _logged(move: Mapping[str, Any], built: Built | None = None) -> dict[str, An
     if "lift" in move:
         # A lifted move (#435): the factor its add's line was valued on.
         out["lift"] = move["lift"]
+    if "hold_lift" in move:
+        # The drop is a lifted player of mine (#547): the factor on the season's line.
+        out["hold_lift"] = move["hold_lift"]
     if built is not None:
         drop = None if move.get("drop") is None else int(move["drop"])
         day = None if move.get("from") is None else date.fromisoformat(move["from"])
@@ -224,6 +227,8 @@ def _common(built: Built, at: datetime, source: str) -> dict[str, Any]:
         "scorer": built.scorer,
         # The breakout lift in force (#435): only when a candidate is lifted.
         **({"lift": lift} if (lift := season_moves.lift_payload(built)) is not None else {}),
+        # My own players' lift (#547): only with one lifted.
+        **({"hold_lift": h} if (h := season_moves.holds_payload(built)) is not None else {}),
         # The add reserve and the re-cut rule in force (#436): only when one applies. The queue
         # reads it (``autopilot.reserve_reason``).
         **({"reserve": r} if (r := season_moves.reserve_payload(built)) is not None else {}),

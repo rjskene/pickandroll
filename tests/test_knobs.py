@@ -49,6 +49,8 @@ def test_the_hooked_knobs_are_every_knob_but_the_stash_threshold_and_the_faab_si
         "fills_first",
         "trade_margin",
         "trade_their_loss",
+        # My own players' lift (#547).
+        "hold_lift_weight",
     }
     assert not pg.READ_UNSTEPPED & pg.HOOKED and "fills_first" not in pg.LIVE_KNOBS
     assert pg.DEFAULTS["stash_threshold"] is None
