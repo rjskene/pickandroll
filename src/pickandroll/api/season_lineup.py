@@ -220,6 +220,39 @@ class Recommended:
     sits: Mapping[date, lu.Sit[int]] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Roster:
+    """A roster other than Yahoo's as read, for :func:`recommended` (#550): the moves' problem,
+    its members (held players among them, each playing from the day back), the lines they play on
+    and the days each is there from and gone from."""
+
+    problem: mv.MoveProblem
+    members: Sequence[mv.Member]
+    available: Mapping[int, date]
+    gone: Mapping[int, date]
+    rates: Mapping[int, wk.Rates]
+
+    def playing(self, span: mv.WeekSpan) -> dict[int, list[date]]:
+        """The days of ``span`` each member plays, as the moves are valued
+        (``moves.project_mine``)."""
+        p = self.problem
+        return wk.playing_days(
+            self.members,
+            span.days,
+            p.schedule,
+            span.this_week,
+            games=span.games,
+            no_games=p.no_games,
+            available_from={**p.effective, **p.returns, **self.available},
+            gone_from=self.gone,
+        )
+
+    def there(self, key: int, day: date) -> bool:
+        """Whether ``key`` is on the roster that day: an add from its day, a drop until its."""
+        start, end = self.available.get(key), self.gone.get(key)
+        return (start is None or day >= start) and (end is None or day < end)
+
+
 def recommended(
     built: Built,
     season: Season,
@@ -227,30 +260,40 @@ def recommended(
     span: mv.WeekSpan,
     first: date,
     begun: Collection[str] = (),
+    roster: Roster | None = None,
 ) -> Recommended:
     """``span``'s recommended lineup (#314): on this week's days against a named opponent whose
     roster is read, the most expected categories won (``season.lineup.win_starters``), or the
     best matchup odds in a one-win league (#397), anchored
     on Yahoo's lineup as read and with today's players of the ``begun`` teams where Yahoo has
     them. Any other week, an unread matchup and a points league rank by the general value, and a
-    league whose lineups change weekly keeps its one lineup."""
-    p = built.as_read
+    league whose lineups change weekly keeps its one lineup. ``roster`` is another roster to set
+    the lineup of (#550, the Lineup view with moves made); Yahoo's as read when None."""
+    p = built.as_read if roster is None else roster.problem
     s = season.settings
     mine = s.my_team_id
     ahead = [d for d in span.days if d >= first]
-    active = list(p.roster)
-    playing = wk.playing_days(
-        active,
-        span.days,
-        p.schedule,
-        span.this_week,
-        games=span.games,
-        no_games=p.no_games,
-        available_from=p.returns,
+    active = list(p.roster if roster is None else roster.members)
+    playing = (
+        wk.playing_days(
+            active,
+            span.days,
+            p.schedule,
+            span.this_week,
+            games=span.games,
+            no_games=p.no_games,
+            available_from=p.returns,
+        )
+        if roster is None
+        else roster.playing(span)
     )
     if s.lineup_changes == "weekly":
         fixed = lu.weekly_lineup(active, playing, ahead, p.slots, p.value)
-        return Recommended({d: fixed for d in ahead})
+        if roster is None:
+            return Recommended({d: fixed for d in ahead})
+        return Recommended(
+            {d: {k: slot for k, slot in fixed.items() if roster.there(k, d)} for d in ahead}
+        )
     by_value = wk.daily_starters(active, playing, ahead, p.slots, p.value)
     matchup, _ = sw.matchup_read(season, mine)
     other = matchup.opponent_of(mine) if matchup is not None else None
@@ -277,7 +320,7 @@ def recommended(
         ahead,
         p.slots,
         p.value,
-        p.rates,
+        p.rates if roster is None else roster.rates,
         p.cats,
         span.so_far,
         wk.finals(span.opponents[0], theirs, p.cats),

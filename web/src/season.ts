@@ -8,6 +8,7 @@ import type {
   AllModesAnswer,
   AvailableRow,
   BestMove,
+  BeforeAfter,
   BestSetLine,
   Cat,
   Comeback,
@@ -22,6 +23,10 @@ import type {
   AutopilotView,
   LeagueFunds,
   LineupMode,
+  LineupMovesAnswer,
+  LineupMovesCell,
+  LineupMovesOption,
+  LineupMovesSet,
   LineupAlert,
   LineupDay,
   LineupSits,
@@ -697,6 +702,129 @@ export function lineupAlertText(a: LineupAlert, name: (id: number) => string): s
     return `The held slots are at least ${kinds || "none"}, the most any roster read fills: the league's settings page is not read yet.`;
   }
   return "The lineup rule is not read: the lineups assume daily changes.";
+}
+
+// ---------------------------------------------------------------- the lineup with the moves made (#550)
+export type LineupMoves = Extract<LineupMovesAnswer, { solved: true }>;
+
+/** The answer when it holds lineups; undefined while none is made. */
+export function lineupMovesOf(a: LineupMovesAnswer | undefined): LineupMoves | undefined {
+  return a?.solved ? a : undefined;
+}
+
+/** A selection of the Lineup view: a set's name, one move as "add:drop", or "" for the roster as
+ * it is. */
+export function moveChoice(m: { add: number; drop: number | null }): string {
+  return `${m.add}:${m.drop ?? ""}`;
+}
+
+/** The one move of a selection; null for a set or the roster as it is. */
+export function choiceMove(choice: string): { add: number; drop: number | null } | null {
+  const x = /^(\d+):(\d*)$/.exec(choice);
+  return x ? { add: Number(x[1]), drop: x[2] ? Number(x[2]) : null } : null;
+}
+
+/** An option's selection: its first set, or its one move. */
+export function optionChoice(o: Pick<LineupMovesOption, "sets" | "moves">): string {
+  return o.sets[0] === "move" ? moveChoice(o.moves[0]) : o.sets[0];
+}
+
+/** The option a selection names: a set by any of its names, one move wherever it stands alone. */
+export function optionOf(p: LineupMoves | undefined, choice: string): LineupMovesOption | undefined {
+  const m = choiceMove(choice);
+  if (!m) return p?.options.find((o) => (o.sets as string[]).includes(choice));
+  return p?.options.find((o) => o.moves.length === 1 && moveChoice(o.moves[0]) === choice);
+}
+
+const SET_LABEL: Record<Exclude<LineupMovesSet, "move">, string> = {
+  suggested: "Today's suggestions",
+  plan: "The week plan",
+  three: "The three weeks' set",
+  week: "This week's set",
+};
+
+/** "P9 for P2", "P9 after P5 to IL", "P9 into an open spot"; "P9, no drop" before the move's basis is
+ * read. */
+export function moveWords(m: { add: number; drop: number | null; held?: HeldMove | null }, name: (id: number) => string): string {
+  if (m.drop != null) return `${name(m.add)} for ${name(m.drop)}`;
+  if (m.held) return `${name(m.add)} after ${name(m.held.player)} to ${m.held.slot}`;
+  return m.held === null ? `${name(m.add)} into an open spot` : `${name(m.add)}, no drop`;
+}
+
+/** An option in the selector: "Today's suggestions, the week plan: 2 moves", or its one move. */
+export function optionLabel(o: Pick<LineupMovesOption, "sets" | "moves">, name: (id: number) => string): string {
+  const names = o.sets.flatMap((x) => (x === "move" ? [] : [SET_LABEL[x]]));
+  const what = o.moves.length === 1 ? moveWords(o.moves[0], name) : `${o.moves.length} moves`;
+  if (!names.length) return what;
+  return `${[names[0], ...names.slice(1).map((x) => x[0].toLowerCase() + x.slice(1))].join(", ")}: ${what}`;
+}
+
+/** The two parts of a week's gain as shown, rounded so they add up to the gain as shown. */
+function splitParts(o: Pick<LineupMovesOption, "split">, measure: MoveMeasure | null | undefined): { games: number; perGame: number; gain: number; digits: number } {
+  const [scale, digits] = measure === "matchup" ? [100, 1] : [1, 2];
+  const unit = 10 ** digits;
+  const gain = Math.round(o.split.gain * scale * unit);
+  const games = Math.round(o.split.games * scale * unit);
+  return { games: games / unit, perGame: (gain - games) / unit, gain: gain / unit, digits };
+}
+
+/** Where the week's gain comes from: "all per game", "all from games", "+0.12 from games, −0.03 per
+ * game". With as many games before as after, a change from games is one of the schedule: other
+ * days, or other players on the bench. */
+export function splitText(o: Pick<LineupMovesOption, "split" | "games">, measure: MoveMeasure | null | undefined): string {
+  const x = splitParts(o, measure);
+  const from = o.games.week.before === o.games.week.after ? "from the schedule" : "from games";
+  if (!x.games && !x.perGame) return "no change in the week";
+  if (!x.games) return "all per game";
+  if (!x.perGame) return `all ${from}`;
+  return `${gainLabel(x.games, x.digits)}${measure === "matchup" ? " pts" : ""} ${from}, ${gainLabel(x.perGame, x.digits)} per game`;
+}
+
+/** A move's or a set's short form: "46 to 48 games, +0.12 from games, −0.03 per game". */
+export function gamesLine(o: Pick<LineupMovesOption, "split" | "games">, measure: MoveMeasure | null | undefined): string {
+  const { before, after } = o.games.week;
+  return `${before} to ${after} games, ${splitText(o, measure)}`;
+}
+
+/** "+2", "−1", "0": a change in games. */
+export function gamesChange(x: BeforeAfter): string {
+  const n = x.after - x.before;
+  return n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
+}
+
+/** The week's games in full: "46 → 48 games started this week (+2) · 11 already played, 35 → 37
+ * the rest of the week · 47 → 49 scheduled". */
+export function gamesTotal(o: Pick<LineupMovesOption, "games">): string {
+  const { played, rest, week, scheduled } = o.games;
+  const parts = [`${week.before} → ${week.after} games started this week (${gamesChange(week)})`];
+  if (played) parts.push(`${played} already played, ${rest.before} → ${rest.after} the rest of the week`);
+  parts.push(`${scheduled.before} → ${scheduled.after} scheduled`);
+  return parts.join(" · ");
+}
+
+/** What the view says beside an option: when its moves change nothing this week, the held-slot
+ * moves it makes, who comes back, and what both sides already count. */
+export function lineupMovesNotes(p: LineupMoves, o: LineupMovesOption, name: (id: number) => string): string[] {
+  const out: string[] = [];
+  if (o.moves.every((m) => m.from > p.end)) {
+    const first = o.moves.map((m) => m.from).sort()[0];
+    out.push(`These moves count from ${dayLabel(first)}, after this week: this week's lineup stays as it is.`);
+  }
+  if (o.held.length) out.push(`An add takes the spot freed by moving ${o.held.map((h) => `${name(h.player)} to ${h.slot}`).join(", ")}.`);
+  const back = comebackText([o.back], name);
+  if (back) out.push(`Held players coming back count before and after: ${back[0].toLowerCase()}${back.slice(1)}`);
+  if (p.pending.length) out.push(`Counted before and after: ${p.pending.map((m) => `${moveWords(m, name)} from ${dayLabel(m.from)}`).join("; ")}.`);
+  if (p.unread.length) out.push(`Not read, so not counted: ${p.unread.map(dayLabel).join(", ")}.`);
+  if (p.stale) out.push("The moves are being solved again on newer reads; these are the last solve's.");
+  return out;
+}
+
+/** What a lit cell says: the player added, now starting, or in another slot. */
+export function cellChange(c: LineupMovesCell, name: (id: number) => string): string {
+  if (c.change === "add") return "added by the moves";
+  if (c.change === "start") return "starts with the moves made, not before";
+  if (c.change === "slot") return `starts either way, in another slot${c.was != null && c.was !== c.player ? `: ${name(c.was)} had this one` : ""}`;
+  return "";
 }
 
 // ---------------------------------------------------------------- the lineup executor (#170)

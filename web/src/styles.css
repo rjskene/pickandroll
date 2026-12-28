@@ -49,6 +49,9 @@ button.primary:hover { filter: brightness(1.08); }
 button.small { padding: 2px 8px; font-size: 12px; }
 button.link { border: none; background: none; color: var(--accent); padding: 0; }
 button.link:hover { text-decoration: underline; }
+.season-table tr.games-row td { border-top: 0; padding-top: 0; white-space: normal; }
+.season-table tr:has(+ .games-row) td { border-bottom: 0; }
+button.link.games-link { font-size: 11px; text-align: left; white-space: normal; }
 button.icon { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: transparent; border-color: transparent; color: var(--muted); }
 button.icon:hover { color: var(--text); border-color: var(--line-2); }
 /* A league's Yahoo page (#278): an icon link sized like the icon buttons, its hover theirs. */
@@ -752,6 +755,14 @@ tr.breakdown > td { padding: 0; white-space: normal; background: var(--panel); }
 .lv-grid th, .lv-grid td.num { text-align: left; }
 .lv-grid th.first { color: var(--accent); }
 .lv-grid td.lv-start { background: rgba(245, 185, 66, 0.14); color: var(--accent); font-weight: 600; }
+.lv-grid td.lv-moved { background: rgba(245, 185, 66, 0.06); color: var(--accent); }
+.lv-grid th.lv-past, .lv-grid td.lv-past { color: var(--dim); opacity: 0.6; cursor: not-allowed; }
+.lv-with { min-width: 640px; }
+.lv-with th:first-child, .lv-with td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+.lv-with th:last-child, .lv-with td:last-child { width: 48px; border-left: 1px solid var(--line-2); }
+.lv-players { width: auto; }
+.lv-players td, .lv-players th { padding-right: 16px; }
+.lv-roster { max-width: min(100%, 250px); min-width: 0; text-overflow: ellipsis; }
 .lv-grid td .lv-protect { font-weight: 600; text-decoration: underline dotted; text-underline-offset: 2px; }
 .lv-grid tr.lv-sub td { border-top: 1px solid var(--line); font-size: 11px; }
 .lv-grid tfoot tr:first-child td { border-top: 1px solid var(--line-2); }
