@@ -97,8 +97,15 @@ export const moves: Track = {
           text: "[ecw|Expected categories won] is the sum of the nine",
           sub: ["where a week is one win, moves are valued on the odds of winning the matchup instead"],
         },
+        {
+          text: "A move's week gain is shown in two parts: from games, who plays when; per game, the better lines",
+          sub: [
+            "each add against whose spot it takes; a fill is all games",
+            "display only; the Lineup view shows the week with them made",
+          ],
+        },
       ],
-      source: ["docs/ADD_DROP.md · the weekly projection", "season/weekly.py · team_week", "season/spread.py, season/recent.py"],
+      source: ["docs/ADD_DROP.md · the weekly projection, the moves made", "season/weekly.py, spread.py, recent.py, split.py"],
       example: {
         title: "One matchup week: four of the nine",
         lead: [
