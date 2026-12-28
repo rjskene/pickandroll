@@ -113,6 +113,7 @@ export const daily: Track = {
           sub: [
             "the exports through the signed-in browser; the private league's pages opened read-only",
             "every public league refreshed from Yahoo, paced, with a retry pass before 05:45",
+            "ESPN's injuries, schedule and box scores checked: a stale copy fails the step, and nothing stops",
             "the moves solve per league, 90 seconds each, with its decision-log entry; Start Active where due",
             "lineups for today and tomorrow, a cleared IL player's comeback with its drop first",
             "a league whose roster changed is solved again; then the [queue], my trade offers and the digest",
@@ -126,7 +127,7 @@ export const daily: Track = {
           ],
         },
       ],
-      source: ["routine/routines.py · daily, monday, WINDOWS", "routine/report.py · the run log, the marker", "docs/AUTOPILOT.md · the weekly loop"],
+      source: ["routine/routines.py · daily, monday, WINDOWS", "routine/report.py · the run log, the marker", "docs/AUTOPILOT.md · the inputs check, the weekly loop"],
       example: {
         title: "One day's run log, a line per step",
         lead: [{ text: "The window is 05:00 to 06:20; the times here are made up" }],
@@ -136,8 +137,8 @@ export const daily: Track = {
             ["exports", "05:00", "ok"],
             ["private league's pages", "05:03", "ok, read-only"],
             ["public refresh", "05:04", "ok; one league retried at 05:31"],
-            ["moves solve", "05:36", "ok; a decision-log entry per league"],
-            ["Start Active Players", "05:41", "pressed where due"],
+            ["ESPN's inputs", "05:35", "ok: none stale"],
+            ["moves solve", "05:36", "ok; a decision-log entry per league; Start Active where due"],
             ["lineups", "05:43", "today and tomorrow set; one comeback, its drop first"],
             ["re-solve", "05:46", "the comeback's league, on its new roster"],
             ["queue", "05:48", "four entries"],
@@ -145,7 +146,10 @@ export const daily: Track = {
             ["digest", "05:52", "posted"],
           ],
         },
-        read: [{ text: "A failed line posts an alert; the watchdog reads the marker's eight steps at 06:45" }],
+        read: [
+          { text: "A failed line posts an alert; the watchdog reads the marker's eight steps at 06:45" },
+          { text: "A stale ESPN copy fails its line, once a day; the steps after it run on the copies there are" },
+        ],
       },
     },
     {
