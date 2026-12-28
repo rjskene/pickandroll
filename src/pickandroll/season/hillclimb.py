@@ -276,6 +276,11 @@ def _in(moves: Sequence[Mapping[str, Any]], leagues: Iterable[str]) -> list[Mapp
     return [m for m in moves if str(m.get("league")) in keep]
 
 
+def _unreached(scoring: str | None) -> str:
+    """Why a rule that cleared has no league to change (:func:`scope` found none, #551)."""
+    return f"every {f'{scoring} ' if scoring else ''}league is frozen"
+
+
 def _floor_rule(
     knobs: Mapping[str, Any],
     armed: Mapping[str, str],
@@ -294,6 +299,8 @@ def _floor_rule(
     if not out["clears"]:
         return out
     reach, at = scope(knobs, armed, "protection_floor", scoring)
+    if not reach:
+        return {**out, "blocked": _unreached(scoring)}
     to = round(float(at) + FLOOR_STEP[scoring], 4)
 
     def lag(half: Sequence[str]) -> float | None:
@@ -337,6 +344,8 @@ def _plan_rule(
     if not out["clears"]:
         return out
     reach, at = scope(knobs, armed, knob, scoring)
+    if not reach:
+        return {**out, "blocked": _unreached(scoring)}
     cap = round(PLAN_CAP * PLAN_DEFAULT[scoring], 4)
     at = float(at)
     to = min(round(at * 1.5, 4), cap)
@@ -380,7 +389,12 @@ def _system_rule(
     knobs: Mapping[str, Any], armed: Mapping[str, str], moves: Sequence[Mapping[str, Any]]
 ) -> dict[str, Any]:
     reach, system = scope(knobs, armed, "system", None)
-    n, got = share(m for m in _in(moves, reach) if _system(m) == system)
+    counted = reach
+    if not reach and armed:
+        # Every league is frozen: the sample is still told, over the system most of them run.
+        system = _modal([value(knobs, lg, "system") for lg in armed])
+        counted = [lg for lg in armed if value(knobs, lg, "system") == system]
+    n, got = share(m for m in _in(moves, counted) if _system(m) == system)
     out = {
         "rule": "system",
         "scoring": None,
@@ -390,6 +404,8 @@ def _system_rule(
     }
     if not out["clears"]:
         return out
+    if not reach:
+        return {**out, "blocked": _unreached(None)}
 
     def lag(half: Sequence[str]) -> float | None:
         s = share(m for m in _in(moves, half) if _system(m) == system)[1]

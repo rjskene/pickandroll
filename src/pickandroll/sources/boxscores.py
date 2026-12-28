@@ -135,10 +135,12 @@ def read_days(
     cache_dir: Path,
     now: datetime | None = None,
     limit: int | None = None,
+    errors: dict[str, str] | None = None,
 ) -> dict[str, list[str]]:
     """Read and cache each of ``days`` not cached yet whose games are all over, at most
     ``limit`` of them: ``{"read": [dates cached now], "pending": [dates with a game not over],
-    "failed": [dates a request failed on], "left": [dates past the limit]}``."""
+    "failed": [dates a request failed on], "left": [dates past the limit]}``. ``errors`` is
+    filled with what each failed date's read raised."""
     now = now or datetime.now(UTC)
     cache_dir.mkdir(parents=True, exist_ok=True)
     out: dict[str, list[str]] = {"read": [], "pending": [], "failed": [], "left": []}
@@ -163,8 +165,10 @@ def read_days(
                         raise ValueError(f"a game on {day} without an id")
                     body = json.loads(fetch(summary_url(g["id"])))
                     kept.append({**_kept(g), "players": players_of(body)})
-        except Exception:  # noqa: BLE001 - a date the source cannot give is read again next time
+        except Exception as exc:  # noqa: BLE001 - a date the source cannot give is read again next time
             out["failed"].append(day.isoformat())
+            if errors is not None:
+                errors[day.isoformat()] = f"{type(exc).__name__}: {exc}"
             continue
         _write(path, {"date": day.isoformat(), "fetched_at": now.isoformat(), "games": kept})
         out["read"].append(day.isoformat())

@@ -1189,6 +1189,7 @@ the private league's solve was left out there with `--skip-solve 31822`, `docs/O
 |---|---|---|
 | daily 05:00 | Basketball Monster exports, public refresh, breakout digest on #99 | yes (`pickandroll-routine@daily`, window 05:00-06:20) |
 | daily, after the refresh | the moves solve per league writes its decision-log entry (#125; one entry per routine call, from the kept answer with its `built_at` when a page look solved it first, #240; a page look is never logged); the lineup for today and tomorrow is set; the leagues a comeback dropped a player in (#360), or where a live lineup step moved a player across the IL line (#415: a return from IL or IL+ with no drop fills a spot the solve counted as open, a move to IL opens one), are solved again, and the step's detail names each league's reason; the queue is built from the armed leagues' recommended sets | phase 1, 2 |
+| daily, after the refresh | the inputs check (#551, step `inputs`, `GET /seasons/inputs`): the step fails when ESPN's injury report is over 24 hours old, when a day with games that ended over 24 hours ago has no box-score file, or when the NBA schedule's copy of any of the next seven days is over 24 hours old | yes (the daily only) |
 | daily 09:15 | the moves pass opens the due entries' add pages, less what the user struck (the day's execute time, 07:00 Central unless the user set another, has passed; the user's is 09:00, so the timer fires at 09:15, the Mac's own 09:14 mirrored, and the window opens at 07:45 for a run by hand); the late pass at 15:00 catches the rest | yes (`pickandroll-routine@morning`, fires 09:15 Central, window 07:45 to 14:30, and `pickandroll-routine@late` at 15:00, window to 20:30; a league places its claims once the user switches it live, #171 PR 3; the routine opens, names each opening and closes its pass record, #201) |
 | daily 21:00 | the evening build (#209): refresh, re-solve, the queue rebuilt | yes (`pickandroll-routine@evening-build`, window 21:00-21:30) |
 | daily 22:40 | the evening pass opens the evening's pages, hard stop 22:58 | yes (`pickandroll-routine@evening-pass`, window 22:40-22:58) |
@@ -1197,6 +1198,14 @@ the private league's solve was left out there with `--skip-solve 31822`, `docs/O
 | Monday, after the scorecard | the hill-climb step (section 6): the verdicts due and at most one change applied, the comment posted on #127 | yes (#152, `scripts/season.py monday`); the Monday routine runs it from 2026-10-26 |
 | Monday, then | the week's first queue is built under the new setting, before the first claims | phase 2 |
 | a game day, an hour before the first tip-off (and the late slate's) | the pre-tip pass for the private league (#355): Basketball Monster's rest-of-season and this-week exports, its pages, its solve, its suggestions pushed to the user privately; then the public leagues' same-day lineups (the late pass's lineup step, moved here while the pass is on) | yes (`pickandroll-routine@pretip`, every five minutes 09:00-20:55; off until the user sets `pretip.enabled`) |
+
+**The inputs check (#551).** A refresh that cannot read one of ESPN's inputs goes on with the copy
+it has, so a source that stops answering used to show only as a note. The `inputs` step names each
+stale input, its age and its last error (`HTTP 403`), and the daily exits failed, which alerts as
+any failed step does. It stops nothing: the solves, the lineups, the queue and the digest run after
+it on the copies there are. It asks once for every league, in the daily alone, and it is not one
+of the marker's steps, which the watchdog reads: one alert a day at most. A day without games
+needs no box scores; a past day the schedule has no copy of counts as one with games.
 
 **The pre-tip pass (#355).** The 05:00 copy of the week's games is hours old by the first
 tip-off of the private league's day, and its adds are same-day. A check every five minutes from
@@ -1688,7 +1697,8 @@ they were, and no rollout reaches it.
   streaming floors), `stash_threshold`, `faab_sizing` and `daily_cap`.
 - `leagues`: by league id, the knobs whose value there differs from `in_force`: the half of a
   change that kept the setting, or the user's own value.
-- `frozen`: by league id, the knobs the user set and has not freed.
+- `frozen`: by league id, the knobs the user set and has not freed. A rule that clears while every
+  league it could change is frozen says so and sets nothing (#551).
 - `changes`, one a change: `id` (K1, K2, ...), `monday` (the Monday it started, YYYY-MM-DD),
   `knob`, `from`, `to`, `leagues` (the half that took it, by league id), `source` (`master` or
   `user`), `reason`, `decided_at` (a time), `verdict` (`kept`, `reverted`, or null while it is

@@ -104,7 +104,7 @@ export const routineLabel = (routine: string): string => ROUTINES[routine]?.labe
 /** The orchestrator's own steps at its desk, named in the run reports but not in ``CAST`` (they
  * fall to the orchestrator there): the API check, the read-backs, the posts, the pre-tip's own. */
 export const DESK_STEPS = [
-  "api", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "day_file", "lineups_logged",
+  "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "day_file", "lineups_logged",
 ] as const;
 
 /** Each routine's steps as its run report names them (``scripts/routine.py``), for the gates
@@ -112,7 +112,7 @@ export const DESK_STEPS = [
  * watchdog writes no run report: no steps. */
 export const ROUTINE_AGENTS: Readonly<Record<string, readonly string[]>> = {
   signin: ["browser", "bbm", "yahoo"],
-  daily: ["api", "exports", "private_pages", "lineup_pages", "refresh", "solve", "start_active", "lineup", "check", "resolve_comebacks", "queue_build", "trades", "trade_verdicts", "digest", "post"],
+  daily: ["api", "exports", "private_pages", "lineup_pages", "refresh", "inputs", "solve", "start_active", "lineup", "check", "resolve_comebacks", "queue_build", "trades", "trade_verdicts", "digest", "post"],
   monday: ["api", "record", "private_pages", "scorecard", "monday", "solve", "queue_build"],
   watchdog: [],
   morning: ["api", "due", "moves", "start_active", "check", "fresh_reads", "comebacks"],
