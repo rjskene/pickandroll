@@ -1302,6 +1302,77 @@ export interface LineupPayload {
   players: Record<string, { name: string; nba_team: string | null; positions: string[]; status: string | null }>;
 }
 
+/** Before and after a set of moves (#550). */
+export interface BeforeAfter<T = number> {
+  before: T;
+  after: T;
+}
+
+/** A starting slot's player with the moves made (#550), what changed from the lineup before
+ * (null: nothing), and who held the slot then. */
+export interface LineupMovesCell {
+  slot: string;
+  player: number | null;
+  change: "add" | "start" | "slot" | null;
+  was?: number | null;
+}
+
+/** A day with the moves made (#550). A past day is Yahoo's lineup as read (cells null: not
+ * read); ``out`` are those who started before the moves and do not after. */
+export interface LineupMovesDay {
+  date: string;
+  past: boolean;
+  cells: LineupMovesCell[] | null;
+  out: number[];
+  bench: number[];
+  sits: LineupSits | null;
+  games: BeforeAfter<number | null>;
+}
+
+/** What a set of the solve is (#550): the private league's moves that pass the checks, the week
+ * plan the queue takes, the three weeks' set, the week's, or one move on its own. */
+export type LineupMovesSet = "suggested" | "plan" | "three" | "week" | "move";
+
+export interface LineupMovesOption {
+  /** Every set these moves are. */
+  sets: LineupMovesSet[];
+  moves: (MoveRef & { from: string; held?: HeldMove | null; held_drop?: HeldMove | null })[];
+  held: HeldMove[];
+  back: Comeback[];
+  days: LineupMovesDay[];
+  /** My started games: already played, the rest of the week and the whole week; and every game
+   * my active players have, started or not. */
+  games: { played: number; rest: BeforeAfter; week: BeforeAfter; scheduled: BeforeAfter };
+  /** Whoever's games change, the days played counted on both sides. */
+  players: ({ player: number } & BeforeAfter<{ started: number; games: number }>)[];
+  /** The week's gain and its two parts, which sum to it. */
+  split: { gain: number; games: number; per_game: number };
+}
+
+/** This week's lineup with moves made (#550): a look at the solve already made; ``solved`` false
+ * with none of today kept. */
+export type LineupMovesAnswer =
+  | { league: string; solved: false }
+  | {
+      league: string;
+      solved: true;
+      /** The solve is of today, on inputs since read again. */
+      stale: boolean;
+      week: number;
+      start: string;
+      end: string;
+      first: string;
+      measure: "matchup" | "points" | "categories";
+      slots: string[];
+      /** Days already played whose lineup was not read: their games are not counted. */
+      unread: string[];
+      /** Made on both sides: claims waiting on Yahoo's run, the user's picks. */
+      pending: (MoveRef & { from: string })[];
+      back: Comeback[];
+      options: LineupMovesOption[];
+      players: LineupPayload["players"];
+    };
+
 // ---------------------------------------------------------------- the lineup executor (#170)
 /** The lineup executor's mode in a league: off, a dry run (the extension logs what it would set
  * and clicks nothing), or live (the user's own click, once the dry run has passed: the extension
@@ -3455,6 +3526,11 @@ export const api = {
   /** A week's lineups, recommended against Yahoo's as read, and the held slots (#107). */
   lineup: (league: string, system: ProjectionSystem, week?: number) =>
     request<LineupPayload>(`/seasons/${encodeURIComponent(league)}/lineup?system=${system}${week == null ? "" : `&week=${week}`}`),
+  /** This week's lineup before and after the solve's sets, or one move (#550); reads only. */
+  lineupMoves: (league: string, system: ProjectionSystem, move?: Pick<MoveRef, "add" | "drop">) =>
+    request<LineupMovesAnswer>(
+      `/seasons/${encodeURIComponent(league)}/lineup/moves?system=${system}${move ? `&add=${move.add}${move.drop == null ? "" : `&drop=${move.drop}`}` : ""}`,
+    ),
   /** The lineup executor's mode, STOP, whether live may be switched on, and its runs (#170). */
   autopilot: (league: string) => request<AutopilotView>(`/seasons/${encodeURIComponent(league)}/autopilot`),
   /** The user's own click: the lineup executor's mode; live is refused until the dry run passes. */
