@@ -114,7 +114,10 @@ def payload(
         )
         for kinds, moves in sets
     ]
-    players = {**past.players, **dict(p.held), **dict(p.roster)}
+    # Yahoo's roster too: a pending claim's drop is off the moves' already.
+    read = built.as_read
+    players = {**past.players, **dict(read.held), **dict(read.roster)}
+    players |= {**dict(p.held), **dict(p.roster)}
     players |= {m.add: dict(p.candidates)[m.add] for _, moves in sets for m in moves}
     return {
         "week": number,

@@ -816,8 +816,8 @@ week only, and display only: no score, set, queue entry, threshold or knob reads
   read `lineup`, whose payload it leaves as it was.
 - **Two lineups, one rule.** Both are the Lineup view's recommended lineup
   (`season_lineup.recommended`: win odds on a crowded day, sits to protect close categories) on the
-  roster the moves are valued on: my pending claims and picks made, and my held players back on
-  their day with the drop that sends. So the count before can differ from the default view's,
+  roster the moves are valued on: my pending claims and picks made (a claim's drop gone from now,
+  as the moves have it), and my held players back on their day with the drop that sends. So the count before can differ from the default view's,
   which has the active roster as read only, and the page names whoever comes back. A move counts
   from its own first day; until then its drop plays.
 - **Days already played** show Yahoo's lineup as read, greyed out, with no change in them. The

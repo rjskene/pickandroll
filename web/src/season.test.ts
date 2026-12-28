@@ -1355,7 +1355,7 @@ test("the notes say when the moves count after this week, and what both sides co
   assert.deepEqual(lineupMovesNotes(p, o, nameOf), [
     "An add takes the spot freed by moving P5 to IL.",
     "Held players coming back count before and after: from Oct 23, P3 goes when P6 returns.",
-    "Counted before and after: P7 for P4 from Oct 22.",
+    "Counted before and after, any drop already gone: P7 for P4 from Oct 22.",
     "Not read, so not counted: Oct 19.",
     "The moves are being solved again on newer reads; these are the last solve's.",
   ]);

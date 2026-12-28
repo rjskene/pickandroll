@@ -813,7 +813,7 @@ export function lineupMovesNotes(p: LineupMoves, o: LineupMovesOption, name: (id
   if (o.held.length) out.push(`An add takes the spot freed by moving ${o.held.map((h) => `${name(h.player)} to ${h.slot}`).join(", ")}.`);
   const back = comebackText([o.back], name);
   if (back) out.push(`Held players coming back count before and after: ${back[0].toLowerCase()}${back.slice(1)}`);
-  if (p.pending.length) out.push(`Counted before and after: ${p.pending.map((m) => `${moveWords(m, name)} from ${dayLabel(m.from)}`).join("; ")}.`);
+  if (p.pending.length) out.push(`Counted before and after, any drop already gone: ${p.pending.map((m) => `${moveWords(m, name)} from ${dayLabel(m.from)}`).join("; ")}.`);
   if (p.unread.length) out.push(`Not read, so not counted: ${p.unread.map(dayLabel).join(", ")}.`);
   if (p.stale) out.push("The moves are being solved again on newer reads; these are the last solve's.");
   return out;

@@ -34,6 +34,11 @@ def files(client) -> dict[str, bytes]:
     return {str(f): f.read_bytes() for f in sorted(client.data_dir.rglob("*")) if f.is_file()}
 
 
+def season_of(client) -> Season:
+    base, _ = base_settings(client.data_dir, LEAGUE)
+    return Season.from_parts(base, load_parts(client.data_dir, LEAGUE))
+
+
 def some_move(client) -> mv.Move:
     p = client.app.state.seasons._built(LEAGUE, None).problem
     ev = mv.Evaluator(p)
@@ -139,12 +144,42 @@ def test_a_move_that_cannot_be_made_is_not_found(client):
     assert client.get(WITH, params={"add": m.add, "drop": 999999}).status_code == 404
 
 
+def test_a_pending_claim_counts_on_both_sides_and_its_drop_is_named(client):
+    built = client.app.state.seasons._built(LEAGUE, None)
+    claim = some_move(client)
+    # The league has one available player: a second of the same line, for a move beside the claim.
+    p, other = built.problem, 999
+    twin = replace(dict(p.candidates)[claim.add], yahoo_id=other, name="P999")
+    p = replace(
+        p,
+        candidates=(*p.candidates, (other, twin)),
+        effective={**p.effective, other: TODAY},
+        rates={**p.rates, other: p.rates[claim.add]},
+        value={**p.value, other: p.value[claim.add]},
+    )
+    day = TODAY + timedelta(days=1)
+    pending = mv.Pending(claim.add, dict(p.candidates)[claim.add], claim.drop, day)
+    folded, _ = season_moves.fold(p, (pending,))
+    waiting = replace(built, problem=folded, pending=(pending,), base=p, real=p)
+    ev = mv.Evaluator(folded)
+    singles = [mv.Move(a, d) for a, _ in folded.candidates for d, _ in folded.roster]
+    m = max((m for m in singles if mv.feasible(folded, [m])), key=lambda m: ev.gain("week", [m]))
+    out = slm.payload(waiting, season_of(client), TODAY, [(["move"], (m,))])
+    (o,) = out["options"]
+    checked(out, o)
+    assert out["pending"] == [{"add": claim.add, "drop": claim.drop, "from": day.isoformat()}]
+    assert {str(claim.add), str(claim.drop)} <= set(out["players"])
+    # The claim is no change of the move's: the added player is not marked, the drop starts nowhere.
+    ahead = [c for d in o["days"] if not d["past"] for c in d["cells"]]
+    assert all(c["player"] != claim.drop for c in ahead)
+    assert all(c["change"] != "add" for c in ahead if c["player"] == claim.add)
+
+
 def test_a_weekly_league_keeps_its_one_lineup(client):
     service = client.app.state.seasons
     m = some_move(client)
     built = service._built(LEAGUE, None)
-    base, _ = base_settings(client.data_dir, LEAGUE)
-    season = Season.from_parts(base, load_parts(client.data_dir, LEAGUE))
+    season = season_of(client)
     season = replace(season, settings=replace(season.settings, lineup_changes="weekly"))
     out = slm.payload(built, season, TODAY, [(["move"], (m,))])
     (o,) = out["options"]
