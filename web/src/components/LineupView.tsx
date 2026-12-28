@@ -1,16 +1,22 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type LineupDay, type LineupMode, type LineupPayload, type ProjectionSystem, type SeasonView } from "../api";
+import { api, type LineupDay, type LineupMode, type LineupMovesAnswer, type LineupPayload, type ProjectionSystem, type SeasonView } from "../api";
 import { shortName } from "../format";
 import {
   benchPlaying,
+  choiceMove,
   dayLabel,
   executorText,
   heldEligibleText,
   lineupAlertText,
   lineupGrid,
+  lineupMovesOf,
   lineupSummary,
   liveText,
+  moveWords,
+  optionChoice,
+  optionLabel,
+  optionOf,
   playersById,
   ruleText,
   runLine,
@@ -20,6 +26,7 @@ import {
   weekdayLabel,
   type LineupCell,
 } from "../season";
+import LineupMovesView from "./LineupMoves";
 
 /** The Lineup view (#107): a week's recommended lineup against Yahoo's as read, days across and
  * the starting slots down. A starter Yahoo's lineup has on the bench is lit, Yahoo's starters to
@@ -27,17 +34,27 @@ import {
  * each lineup starts and those Yahoo's loses. Then the held slots: who sits in each (a cleared
  * occupant flagged: he blocks every add) and who could go there. Last, the executor (#170): its
  * mode in this league, STOP, and its runs today; the extension sets the lineup on the team page,
- * never this view. */
+ * never this view.
+ *
+ * ``choice`` shows this week with moves made instead (#550): a set of the solve, or one move, picked
+ * in the head's selector or opened from the Moves card; "" is the roster as it is. */
 export default function LineupView({
   league,
   s,
   system,
   setSystem,
+  sets,
+  choice,
+  setChoice,
 }: {
   league: string;
   s: SeasonView;
   system: ProjectionSystem;
   setSystem: (x: ProjectionSystem) => void;
+  /** The solve's sets with their lineups; undefined while none is read. */
+  sets: LineupMovesAnswer | undefined;
+  choice: string;
+  setChoice: (choice: string) => void;
 }) {
   // Null: this week, until a week is picked.
   const [week, setWeek] = useState<number | null>(null);
@@ -51,6 +68,10 @@ export default function LineupView({
     refetchInterval: 60_000,
     retry: false,
   });
+  // One move the sets do not hold (opened from the drawer) is read on its own.
+  const listed = optionOf(lineupMovesOf(sets), choice);
+  const move = listed ? null : choiceMove(choice);
+  const one = useLineupMove(league, s, system, move);
   const byId = useMemo(() => playersById(s), [s]);
   if (!s.my_team) return <p className="muted">No team of mine in this league: the Lineup view needs my team id in its settings.</p>;
   if (q.error) return <p className="error">{q.error.message}</p>;
@@ -58,12 +79,16 @@ export default function LineupView({
   if (!p) return <p className="muted">Setting the lineups…</p>;
   const name = (id: number) => p.players[String(id)]?.name ?? byId.get(id)?.name ?? `player ${id}`;
   const weeks = p.weeks ?? [p.week];
+  const made = listed ? lineupMovesOf(sets) : lineupMovesOf(one.data);
+  const shown = listed ?? made?.options[0];
+  const offered = lineupMovesOf(sets)?.options ?? [];
+  const movesName = (id: number) => made?.players[String(id)]?.name ?? name(id);
   const w = s.week_projection;
   return (
     <div className="lineup-view">
       <div className="sv-head">
         <div className="sv-title">
-          <span className="k">Lineup · week {p.week}</span>
+          <span className="k">Lineup · week {p.week}{choice ? " · moves made" : ""}</span>
           <span className="muted">
             {dayLabel(p.start)} – {dayLabel(p.end)}
           </span>
@@ -71,12 +96,43 @@ export default function LineupView({
         {weeks.length > 1 && (
           <div className="seg small" role="tablist" aria-label="Week">
             {weeks.map((n, i) => (
-              <button key={n} role="tab" aria-selected={n === p.week} className={n === p.week ? "on" : undefined} onClick={() => setWeek(i === 0 ? null : n)}>
+              <button key={n} role="tab" aria-selected={n === p.week} className={n === p.week ? "on" : undefined} disabled={i > 0 && choice !== ""} title={i > 0 && choice ? "the moves are shown for this week only" : undefined} onClick={() => setWeek(i === 0 ? null : n)}>
                 {i === 0 ? "this week" : `week ${n}`}
               </button>
             ))}
           </div>
         )}
+        <select
+          className="lv-roster"
+          value={listed ? optionChoice(listed) : choice}
+          onChange={(e) => {
+            setWeek(null);
+            setChoice(e.target.value);
+          }}
+          aria-label="Roster"
+          title={offered.length ? "this week's lineup with the roster as it is, or with recommended moves made" : "no recommended move to show: none is recommended, or the moves are not solved yet"}
+        >
+          <option value="">Roster as it is</option>
+          {offered.some((o) => o.sets[0] !== "move") && (
+            <optgroup label="With the recommended moves">
+              {offered.filter((o) => o.sets[0] !== "move").map((o) => (
+                <option key={optionChoice(o)} value={optionChoice(o)}>
+                  {optionLabel(o, (id) => lineupMovesOf(sets)?.players[String(id)]?.name ?? name(id))}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {(offered.some((o) => o.sets[0] === "move") || (choice !== "" && !listed)) && (
+            <optgroup label="With one move">
+              {choice !== "" && !listed && <option value={choice}>{shown ? optionLabel(shown, movesName) : move ? moveWords(move, movesName) : "the moves"}</option>}
+              {offered.filter((o) => o.sets[0] === "move").map((o) => (
+                <option key={optionChoice(o)} value={optionChoice(o)}>
+                  {optionLabel(o, (id) => lineupMovesOf(sets)?.players[String(id)]?.name ?? name(id))}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
         <span className="grow" />
         <select value={system} onChange={(e) => setSystem(e.target.value as ProjectionSystem)} aria-label="Projection" title={p.system.fallback ?? p.system.label}>
           {(["bbm", "yahoo"] as const).map((x) => (
@@ -87,6 +143,35 @@ export default function LineupView({
           ))}
         </select>
       </div>
+      {choice !== "" ? (
+        made && shown ? (
+          <LineupMovesView p={made} o={shown} name={movesName} />
+        ) : one.error ? (
+          <p className="error">{one.error.message}</p>
+        ) : (
+          <p className="muted">{move ? "Setting the lineups with the move made…" : "These moves are not in the last solve: pick another."}</p>
+        )
+      ) : (
+        <AsItIs league={league} p={p} name={name} />
+      )}
+    </div>
+  );
+}
+
+/** One move's lineups (#550), read alone; idle with none. */
+export function useLineupMove(league: string, s: SeasonView, system: ProjectionSystem, move: { add: number; drop: number | null } | null) {
+  return useQuery({
+    queryKey: ["lineup-move", league, system, move?.add, move?.drop, s.updated_at],
+    queryFn: () => api.lineupMoves(league, system, move!),
+    enabled: move != null && Boolean(s.my_team),
+    retry: false,
+  });
+}
+
+/** The week with the roster as it is: recommended against Yahoo's, the held slots, the executor. */
+function AsItIs({ league, p, name }: { league: string; p: LineupPayload; name: (id: number) => string }) {
+  return (
+    <>
       <p className="muted lv-note">
         {ruleText(p.rule)} · {lineupSummary(p)}
       </p>
@@ -116,7 +201,7 @@ export default function LineupView({
         that start the same players in other slots are the same. Nothing here changes a lineup in Yahoo: the extension does, on the team page, in the mode set
         above.
       </p>
-    </div>
+    </>
   );
 }
 

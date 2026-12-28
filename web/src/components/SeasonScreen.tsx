@@ -131,6 +131,11 @@ import {
   centralWhen,
   exportsLine,
   movesOf,
+  gamesLine,
+  lineupMovesOf,
+  moveChoice,
+  optionOf,
+  type LineupMoves,
   movesPending,
   movesPoll,
   solvingLine,
@@ -155,7 +160,8 @@ import { useLandingOrder } from "./landingOrder";
 import { LeagueStatus, StatusSheet, useSeasonStatus } from "./StatusLight";
 import Halves, { type Face } from "./Halves";
 import KeySheet from "./KeySheet";
-import LineupView from "./LineupView";
+import LineupView, { useLineupMove } from "./LineupView";
+import { SPLIT_TITLE } from "./LineupMoves";
 import MatchupView from "./MatchupView";
 import OutlookView from "./OutlookView";
 import Rail from "./Rail";
@@ -249,6 +255,8 @@ export default function SeasonScreen({
   useEffect(() => {
     if (askedView.current) setView(askedView.current);
   }, [setView]);
+  // The Lineup view's roster (#550): "" as it is, a set of the solve, or one move.
+  const [lineupChoice, setLineupChoice] = useState("");
   const [leagueTab, setLeagueTab] = useState<LeagueTab>("standings");
   const [sheetOpen, setSheetOpen] = useState(false);
   // The freshness light's sheet (#153).
@@ -281,6 +289,12 @@ export default function SeasonScreen({
   };
   // 1 Waivers shows the Waivers view; there it gives the board the full width, and brings the
   // panel back.
+  const openLineup = (choice: string) => {
+    setLineupChoice(choice);
+    setView("lineup");
+    // On a phone the views stand above the cards, in one scrolling column.
+    boardRef.current?.parentElement?.scrollTo({ top: 0 });
+  };
   const openCard = (id: SeasonCardId, half: Half) => {
     if (id !== "waivers") return panel.openCard(id, half);
     if (views.view !== "waivers") views.setView("waivers");
@@ -305,6 +319,16 @@ export default function SeasonScreen({
   });
   // The answer; none while the API solves with none of today kept (#306).
   const m = movesOf(moves.data);
+  // This week's lineups with the solve's sets made (#550), read once the solve is there and again
+  // when a stale one is replaced.
+  const lineups = useQuery({
+    queryKey: ["lineup-moves", league, system, s?.updated_at, Boolean(m?.stale)],
+    queryFn: () => api.lineupMoves(league, system),
+    enabled: Boolean(m && !moves.isPlaceholderData),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === league && prevQuery?.queryKey[2] === system ? prev : undefined),
+    refetchInterval: 60_000,
+    retry: false,
+  });
   const solving = moves.data && "solving" in moves.data ? moves.data.solving : undefined;
   const stale = moves.isPlaceholderData ? undefined : m?.stale;
   const pending = Boolean(stale || solving);
@@ -378,7 +402,7 @@ export default function SeasonScreen({
               trade
             </button>
           ),
-          body: picked ? <MoveDrawer league={league} s={s} system={system} m={m} picked={picked} onPick={pick} /> : <Moves m={m} error={moves.error} s={s} onPick={pick} staleText={staleText} />,
+          body: picked ? <MoveDrawer league={league} s={s} system={system} m={m} picked={picked} onPick={pick} onLineup={openLineup} /> : <Moves m={m} error={moves.error} s={s} onPick={pick} staleText={staleText} lineups={lineupMovesOf(lineups.data)} onLineup={openLineup} />,
         };
       case "trade":
         return {
@@ -502,7 +526,7 @@ export default function SeasonScreen({
               )}
               {views.view === "lineup" && (
                 <div className="board-col view-col">
-                  <LineupView league={league} s={s} system={system} setSystem={setSystem} />
+                  <LineupView league={league} s={s} system={system} setSystem={setSystem} sets={lineups.data} choice={lineupChoice} setChoice={setLineupChoice} />
                 </div>
               )}
               {/* Kept mounted in another view, so its sort, filters and highlight stay. */}
@@ -1006,12 +1030,17 @@ function Moves({
   s,
   onPick,
   staleText,
+  lineups,
+  onLineup,
 }: {
   m: MovesPayload | undefined;
   error: Error | null;
   s: SeasonView;
   onPick: (m: MoveKey) => void;
   staleText: string | null;
+  /** This week's lineups with the sets made (#550); undefined while none is read. */
+  lineups: LineupMoves | undefined;
+  onLineup: (choice: string) => void;
 }) {
   const name = useNamer(s);
   if (!s.my_team) return <p className="muted">The moves need my team: none is set for this league.</p>;
@@ -1065,10 +1094,10 @@ function Moves({
       ))}
       <PicksBlock m={m} s={s} name={name} />
       {(["three", "week"] as const).map((h) => (
-        <Recommended key={h} h={h} m={m} s={s} name={name} onPick={onPick} />
+        <Recommended key={h} h={h} m={m} s={s} name={name} onPick={onPick} lineups={lineups} onLineup={onLineup} />
       ))}
       <PlanBlock m={m} s={s} name={name} />
-      <WeekPlansBlock m={m} s={s} name={name} />
+      <WeekPlansBlock m={m} s={s} name={name} lineups={lineups} onLineup={onLineup} />
       <KeepRuleBlock m={m} name={name} />
       <TradeOffers s={s} />
       {(m.stash ?? []).length > 0 && (
@@ -1254,7 +1283,33 @@ function KeepRuleBlock({ m, name }: { m: MovesPayload; name: Namer }) {
   );
 }
 
-function Recommended({ h, m, s, name, onPick }: { h: MoveHorizon; m: MovesPayload; s: SeasonView; name: Namer; onPick: (m: MoveKey) => void }) {
+interface LineupLinks {
+  lineups: LineupMoves | undefined;
+  onLineup: (choice: string) => void;
+}
+
+/** The short form of what a set or a move does to this week's games (#550), "46 to 48 games, all
+ * from games", opening the Lineup view with it made; nothing while it is not read. */
+function GamesLink({ p, choice, onLineup }: { p: LineupMoves | undefined; choice: string; onLineup: (choice: string) => void }) {
+  const o = optionOf(p, choice);
+  if (!p || !o) return null;
+  return (
+    <div className="small">
+      <button
+        className="link games-link"
+        title={`my games started this week, before and after, and where the week's gain comes from; opens the Lineup view with ${o.moves.length === 1 ? "this move" : "these moves"} made\n${SPLIT_TITLE}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onLineup(choice);
+        }}
+      >
+        {gamesLine(o, p.measure)}
+      </button>
+    </div>
+  );
+}
+
+function Recommended({ h, m, s, name, onPick, lineups, onLineup }: { h: MoveHorizon; m: MovesPayload; s: SeasonView; name: Namer; onPick: (m: MoveKey) => void } & LineupLinks) {
   const set = m.recommended[h];
   const info = m.horizons[h];
   const o = OTHER_HORIZON[h];
@@ -1265,6 +1320,7 @@ function Recommended({ h, m, s, name, onPick }: { h: MoveHorizon; m: MovesPayloa
         Recommended for {horizonName(m, h)}
         {set.moves.length > 0 && ` · ${moveGain(set.gain[h], m.measure)} (${GAIN_SHORT[o]} ${moveGain(set.gain[o], m.measure)}${set.ros ? ` · ROS ${rosLabel(set.ros, s.scoring)}` : ""})`}
       </span>
+      {set.moves.length > 1 && <GamesLink p={lineups} choice={h} onLineup={onLineup} />}
       {set.moves.length === 0 ? (
         <p className="muted small">{minGainText(m.search.min_gain, m.measure)}</p>
       ) : (
@@ -1294,8 +1350,10 @@ function Recommended({ h, m, s, name, onPick }: { h: MoveHorizon; m: MovesPayloa
           <tbody>
             {set.moves.map((x) => {
               const refused = refusedOf(m.checks, h, x.add, x.drop);
+              const games = optionOf(lineups, moveChoice(x));
               return (
-              <tr key={x.add} className={`pick${refused ? " refused" : ""}`} onClick={() => onPick(x)} title={refused ? `not suggested: ${checkReason(refused)}` : undefined}>
+              <Fragment key={x.add}>
+              <tr className={`pick${refused ? " refused" : ""}`} onClick={() => onPick(x)} title={refused ? `not suggested: ${checkReason(refused)}` : undefined}>
                 <td className="strong">
                   {name(x.add)} <FlagTag f={flagOf(s, x.add)} cfg={s.flag_config} />
                   {x.lift && (
@@ -1334,6 +1392,14 @@ function Recommended({ h, m, s, name, onPick }: { h: MoveHorizon; m: MovesPayloa
                   {x.price_keep == null ? "" : x.price_keep.toFixed(2)}
                 </td>
               </tr>
+              {games && (
+                <tr className={`games-row${refused ? " refused" : ""}`}>
+                  <td colSpan={8}>
+                    <GamesLink p={lineups} choice={moveChoice(x)} onLineup={onLineup} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
               );
             })}
           </tbody>
@@ -1435,7 +1501,7 @@ function PlanBlock({ m, s, name }: { m: MovesPayload; s: SeasonView; name: Namer
 /** The week plans (#221 part 2): a few dated sequences of moves over the rest of the week, each
  * step with what it adds to the plan before it, the roster's own changes on their day, and each
  * plan's total; the plan the queue takes is marked. Plan 1 opens; the others fold. */
-function WeekPlansBlock({ m, s, name }: { m: MovesPayload; s: SeasonView; name: Namer }) {
+function WeekPlansBlock({ m, s, name, lineups, onLineup }: { m: MovesPayload; s: SeasonView; name: Namer } & LineupLinks) {
   const wp = m.week_plans;
   const plans = shownWeekPlans(wp);
   if (!wp || !plans.length) return null;
@@ -1458,6 +1524,7 @@ function WeekPlansBlock({ m, s, name }: { m: MovesPayload; s: SeasonView; name: 
               {head}
               {ros}
             </p>
+            {wp.queue === wp.plans.indexOf(w) && <GamesLink p={lineups} choice="plan" onLineup={onLineup} />}
             {body}
           </Fragment>
         ) : (
@@ -1466,6 +1533,7 @@ function WeekPlansBlock({ m, s, name }: { m: MovesPayload; s: SeasonView; name: 
               {head}
               {ros}
             </summary>
+            {wp.queue === wp.plans.indexOf(w) && <GamesLink p={lineups} choice="plan" onLineup={onLineup} />}
             {body}
           </details>
         );
@@ -1631,6 +1699,7 @@ function MoveDrawer({
   m,
   picked,
   onPick,
+  onLineup,
 }: {
   league: string;
   s: SeasonView;
@@ -1638,6 +1707,7 @@ function MoveDrawer({
   m: MovesPayload | undefined;
   picked: MoveKey;
   onPick: (m: MoveKey) => void;
+  onLineup: (choice: string) => void;
 }) {
   const name = useNamer(s);
   const q = useQuery({
@@ -1646,6 +1716,7 @@ function MoveDrawer({
     retry: false,
   });
   const d = q.data;
+  const lineup = useLineupMove(league, s, system, d ? picked : null);
   const p = playersById(s).get(picked.add);
   const row = s.available.find((r) => r.player.yahoo_id === picked.add);
   const cats = s.settings.cats;
@@ -1691,6 +1762,7 @@ function MoveDrawer({
             >
               {cap(horizonName(m, "week"))} · {valueMove(d.horizons.week.before, d.horizons.week.after, m?.measure)} ({moveGain(d.horizons.week.gain, m?.measure)})
             </span>
+            <GamesLink p={lineupMovesOf(lineup.data)} choice={moveChoice(picked)} onLineup={onLineup} />
             <WeekCats cats={cats} before={d.horizons.week.cats.before} after={d.horizons.week.cats.after} />
             {d.horizons.week.matchup?.before != null && (
               <p className="small" title={MATCHUP_TITLE}>

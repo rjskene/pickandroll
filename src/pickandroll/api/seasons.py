@@ -186,6 +186,7 @@ from . import (
     season_inputs,
     season_knobs,
     season_lineup,
+    season_lineup_moves,
     season_matchup,
     season_moves,
     season_offers,
@@ -3051,6 +3052,65 @@ class SeasonService:
                 LOG.warning("league %s: today's sits not recorded: %s", league, exc)
         return {"league": league, **out}
 
+    def lineup_moves(
+        self, league: str, system: str | None, add: int | None = None, drop: int | None = None
+    ) -> dict[str, Any]:
+        """The Lineup view with moves made (#550, ``season_lineup_moves``): the sets of the
+        league's solve already made, or the one move named. It never starts a solve: with none of
+        today kept, ``solved`` is False and there is nothing else. It records nothing and is no
+        lineup to set: the executor, the digest and the pre-tip run read :meth:`lineup`."""
+        system = self._system(league, system)
+        base, _ = self._base(league)
+        today = nba_today(self.clock())
+        stamp = self._moves_stamp(league)
+        begun = self._begun(today)
+        sets: list[tuple[list[str], tuple[mv.Move, ...]]]
+        if add is not None:
+            built = self._built(league, system)
+            move = mv.Move(add, drop)
+            p = built.problem
+            mine = {k for k, _ in (*p.roster, *p.held)}
+            known = add in p.effective and (drop is None or drop in mine)
+            if not known or not mv.feasible(p, [move]):
+                raise HTTPException(404, f"no move adds {add} for {drop or 'nobody'} in {league}")
+            sets = [([season_lineup_moves.MOVE], (move,))]
+            key = (league, system, "lineup_move", add, drop, today, stamp, begun)
+        else:
+            kept = self._kept_solve(league, system, today, stamp)
+            if kept is None:
+                return {"league": league, "solved": False}
+            solve, built, out = kept
+            sets = season_lineup_moves.sets_of(built, out)
+            key = (league, system, "lineup_moves", solve, today, stamp, begun)
+
+        def make() -> dict[str, Any] | None:
+            season = Season.from_parts(base, load_parts(self.data_dir, league))
+            return season_lineup_moves.payload(built, season, today, sets, begun)
+
+        made = self.moves_cache.get(key, make)
+        if made is None:
+            raise HTTPException(404, f"this week of league {league} has no lineup to show")
+        # A solve of today on inputs since read again: the Moves card is solving the new ones.
+        stale = add is None and solve != (league, system, "moves", today, stamp)
+        return {"league": league, "solved": True, "stale": stale, **made}
+
+    def _kept_solve(
+        self, league: str, system: str, today: date, stamp: tuple[Any, ...]
+    ) -> tuple[tuple[Any, ...], season_moves.Built, dict[str, Any]] | None:
+        """Today's solve as the Moves card shows it (:meth:`_moves` for the page): the one on the
+        current inputs, else the last one made today, with the problem it was solved on; None when
+        none is kept. Nothing is solved."""
+        key: tuple[Any, ...] = (league, system, "moves", today, stamp)
+        out = self.moves_cache.peek(key)
+        if out is None:
+            older = self.moves_cache.latest(key[:3])
+            if older is None or older[0][3] != today:
+                return None
+            key, out = older
+        with self._page_lock:
+            built = self._solved_on.get(key)
+        return None if built is None else (key, built, out)
+
     def _day_activation(self, league: str, today: date) -> dict[int, int]:
         """Today's activations as the league's last solve chose them (#360): kept from the
         solve, else its decision entry's (a restart since), else none."""
@@ -4637,7 +4697,7 @@ def register(
     async def get_move(
         player: int,
         league: str = league_id,
-        drop: int | None = Query(None, description="the player dropped for him; none: a free spot"),
+        drop: int | None = Query(None, description="the player dropped for it; none: a free spot"),
         system: str | None = system_q,
     ) -> dict[str, Any]:
         """The move drawer for adding ``player``."""
@@ -4667,6 +4727,17 @@ def register(
     ) -> dict[str, Any]:
         """My recommended lineup for each day of the week against Yahoo's as read (#107)."""
         return await asyncio.to_thread(service.lineup, league, system, week)
+
+    @app.get("/seasons/{league}/lineup/moves")
+    async def get_lineup_moves(
+        league: str = league_id,
+        system: str | None = system_q,
+        add: int | None = Query(None, description="one move's add; none: the solve's sets"),
+        drop: int | None = Query(None, description="the player dropped for it; none: a free spot"),
+    ) -> dict[str, Any]:
+        """This week's lineup before and after the recommended moves, or one move (#550): a look
+        at the solve already made, nothing to set."""
+        return await asyncio.to_thread(service.lineup_moves, league, system, add, drop)
 
     steps_day_q = Query(None, alias="date", description="the day; today by default")
 
