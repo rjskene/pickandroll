@@ -183,6 +183,7 @@ from . import (
     season_flags,
     season_hillclimb,
     season_history,
+    season_inputs,
     season_knobs,
     season_lineup,
     season_lineup_moves,
@@ -599,6 +600,9 @@ class SeasonService:
         self._guard = threading.Lock()
         #: One reader of ESPN's box scores at a time: two refreshes read a date once (#126).
         self._box_lock = threading.Lock()
+        #: What the last read of each ESPN input raised, by its day (#551, ``season_inputs``):
+        #: a refresh goes on without an input, so the daily's ``inputs`` step names it.
+        self.input_errors: dict[str, dict[str, str]] = {}
         #: One writer of the ESPN ids the scorecards match.
         self._ids_lock = threading.Lock()
         self.moves_cache = season_moves.MovesCache()
@@ -855,7 +859,10 @@ class SeasonService:
     def _flag_inputs(self, job: RefreshJob, fetch: public.Fetch, today: date) -> None:
         """Read the flag's network inputs; a failure is a warning on the job, never its end."""
         try:
-            job.warnings |= season_flags.read_inputs(self.data_dir, fetch, today, self.clock())
+            failed = season_flags.read_inputs(self.data_dir, fetch, today, self.clock())
+            job.warnings |= failed
+            injuries = failed.get(season_inputs.INJURIES)
+            self.input_errors[season_inputs.INJURIES] = {"": injuries} if injuries else {}
         except Exception as exc:  # noqa: BLE001 - a flag input is not worth a failed refresh
             job.warnings["flag inputs"] = f"{type(exc).__name__}: {exc}"
 
@@ -865,12 +872,8 @@ class SeasonService:
         """Cache the final box scores the scorecard's realized values read (#126): each day of
         the season to yesterday not cached yet, oldest first, at most :data:`BOX_DAYS` a
         refresh. What is not read is a warning on the job, never its end."""
-        if calendar is not None and calendar.weeks:
-            first, end = calendar.weeks[0].start, calendar.weeks[-1].end
-        else:
-            first, end = today - timedelta(BOX_DAYS), today
-        last = min(end, today - timedelta(1))
-        days = [first + timedelta(n) for n in range((last - first).days + 1)]
+        days = _played_days(calendar, today)
+        errors: dict[str, str] = {}
         try:
             with self._box_lock:
                 read = boxscores.read_days(
@@ -879,10 +882,13 @@ class SeasonService:
                     self.data_dir / season_scorecard.BOXSCORES_DIR,
                     self.clock(),
                     BOX_DAYS,
+                    errors,
                 )
         except Exception as exc:  # noqa: BLE001 - the box scores are not worth a failed refresh
             job.warnings["box scores"] = f"{type(exc).__name__}: {exc}"
+            self.input_errors[season_inputs.BOX_SCORES] = {"": job.warnings["box scores"]}
             return
+        self.input_errors[season_inputs.BOX_SCORES] = errors
         left = [
             f"{len(read[k])} {words}"
             for k, words in (("failed", "failed"), ("left", "left for the next refresh"))
@@ -890,6 +896,21 @@ class SeasonService:
         ]
         if left:
             job.warnings["box scores"] = "days " + ", ".join(left)
+
+    def inputs(self) -> dict[str, Any]:
+        """Whether ESPN's three inputs are fresh (#551, ``season_inputs``); reads files only."""
+        now = self.clock()
+        today = nba_today(now)
+        calendar = self._cached_calendar()
+        return season_inputs.payload(
+            self.data_dir,
+            self.data_dir / season_scorecard.BOXSCORES_DIR,
+            self.data_dir / SCHEDULE_DIR,
+            _played_days(calendar, today),
+            _schedule_days(calendar, today)[: season_inputs.DAYS_AHEAD],
+            now,
+            self.input_errors,
+        )
 
     def _record_adds(self, league: str, today: date) -> None:
         """Keep the pool's Yahoo-wide adds read today, the adds history every league shares."""
@@ -3710,13 +3731,16 @@ class SeasonService:
             received.append(Part("calendar", self.clock(), PUBLIC, calendar.to_dict()))
         # Read before the league's lock: a snapshot posted meanwhile does not wait on ESPN.
         days = _schedule_days(calendar, today)
+        errors: dict[str, str] = {}
         read = nba_schedule.schedule_days(
             days,
             fetch,
             self.data_dir / SCHEDULE_DIR,
             now=self.clock(),
             far_from=today + timedelta(weeks=WEEKS_AHEAD),
+            errors=errors,
         )
+        self.input_errors[season_inputs.SCHEDULE] = errors
         with self.lock(league):
             parts = load_parts(self.data_dir, league)
             old = (parts.get("schedule").data if "schedule" in parts else {}).get("days", {})
@@ -4218,6 +4242,17 @@ def _page_part(
     raise pages.PageError(f"no parser for a {kind} page")
 
 
+def _played_days(calendar: Calendar | None, today: date) -> list[date]:
+    """The season's days to yesterday, whose box scores are kept; the last :data:`BOX_DAYS` when
+    the calendar is not known."""
+    if calendar is not None and calendar.weeks:
+        first, end = calendar.weeks[0].start, calendar.weeks[-1].end
+    else:
+        first, end = today - timedelta(BOX_DAYS), today
+    last = min(end, today - timedelta(1))
+    return [first + timedelta(n) for n in range((last - first).days + 1)]
+
+
 def _schedule_days(calendar: Calendar | None, today: date) -> list[date]:
     """The dates the season view counts games on: the rest of the season, for the Season view
     (#116; four weeks of days when the calendar is not known). The dates past the Moves card's
@@ -4481,6 +4516,12 @@ def register(
         """The freshness light (#153): the daily exports, every league's Yahoo reads and when
         its recommendations were built against their inputs; reads only."""
         return await asyncio.to_thread(service.status)
+
+    @app.get("/seasons/inputs")
+    async def get_inputs() -> dict[str, Any]:
+        """Whether ESPN's injury report, box scores and schedule are fresh (#551), each stale
+        one with its age and last error; reads only."""
+        return await asyncio.to_thread(service.inputs)
 
     runs_day_q = Query(None, alias="date", description="the last day; today (Central) by default")
     runs_days_q = Query(

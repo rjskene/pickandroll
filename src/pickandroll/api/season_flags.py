@@ -85,6 +85,11 @@ def injuries_path(data_dir: Path) -> Path:
     return shared_dir(data_dir) / INJURIES
 
 
+def injuries_read_at(data_dir: Path) -> datetime | None:
+    """When the kept injury report was read; None when none was."""
+    return _when((_read(injuries_path(data_dir)) or {}).get("read_at"))
+
+
 def _read(path: Path) -> Any | None:
     try:
         return json.loads(path.read_text())

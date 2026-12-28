@@ -303,6 +303,38 @@ def test_a_knob_changed_in_the_last_four_weeks_or_frozen_is_not_changed_again():
     ) in out["note"]
 
 
+def test_a_rule_that_clears_with_every_league_frozen_is_out_of_reach_and_sets_nothing():
+    """#551: every league frozen, each rule's sample over its threshold, the step finishes."""
+    knobs = ["protection_floor", "plan_floor_cats", "plan_floor_points", "system", "blend"]
+    every = {lg: knobs for lg in EVERY}
+    scored = {lg: s for lg, s in ARMED.items() if s == "categories"}
+    floor = costly_moves({lg: (3, 3) for lg in ARMED})
+    plans = [move(lg, 1, 1.0, 0.2, set="plan") for lg in ARMED for _ in range(12)]
+    raw = {"in_force": {"system": "bbm"}, "frozen": every}
+    out = step(raw, payload(floor + plans))
+    assert [(r["rule"], r["scoring"], r["clears"], r.get("blocked")) for r in out["rules"]] == [
+        ("season_check", "categories", True, "every categories league is frozen"),
+        ("season_check", "points", True, "every points league is frozen"),
+        ("plan_floor", "categories", True, "every categories league is frozen"),
+        ("plan_floor", "points", True, "every points league is frozen"),
+        ("system", None, True, "every league is frozen"),
+    ]
+    assert out["change"] is None and out["knobs"] == raw
+    assert (
+        "the season check (categories) cleared but every categories league is frozen"
+        in (out["note"])
+    )
+    assert "yes, blocked: every points league is frozen" in out["comment"]
+    # Only one scoring frozen: the other's rule still makes its change.
+    half = {"frozen": {lg: every[lg] for lg in scored}}
+    c = step(half, payload(floor))["change"]
+    assert (c["rule"], c["scoring"]) == ("season_check", "points")
+    # The system's sample is told while every league is frozen, over the system in force.
+    few = step(raw, payload(plans[:5]))
+    assert few["rules"][4]["numbers"] == {"system": "bbm", "moves": 5, "share": 0.2}
+    assert "None" not in few["comment"].split("### Verdicts")[0]
+
+
 def test_the_step_never_changes_a_knob_without_a_hook():
     knobs, _ = pg.knob_file(None)
     assert "faab_sizing" not in pg.HOOKED

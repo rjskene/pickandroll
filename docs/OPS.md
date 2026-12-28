@@ -340,6 +340,9 @@ droplet keeps its profile for the next attempt.
   posts the unit, the host, the time and the newest run log's failed steps and alerts to the
   ntfy topic and as a comment on the ops issue (#225 until the user rules another). The journal
   stays on the host: `journalctl --user -u pickandroll-routine@daily -n 40`.
+- The daily's `inputs` step (#551, `docs/AUTOPILOT.md` §3) fails, and so alerts, each day that
+  ESPN's injury report, box scores or NBA schedule are stale. It is not in `daily.json`, so the
+  watchdog does not alert on it a second time.
 - The watchdog (06:45 Central) fails, and so alerts, when `data/routine/daily.json` is
   missing, not today's or has a failed step, when `GET /seasons` is not 200, or when the Mac's
   copy stamp is older than 72 h (once it exists).
