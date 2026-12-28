@@ -799,6 +799,60 @@ out, any of the Moves card's four weeks.
 - **Script.** `scripts/season.py lineup [league ...] --all [--days 2] [--json]` prints the same
   line per league for the terminal.
 
+### The lineup with the moves made (#550)
+
+`season/split.py` (core, no I/O) and `api/season_lineup_moves.py`;
+`GET /seasons/{league}/lineup/moves?system=bbm|yahoo`, with `add` and `drop` for one move. This
+week only, and display only: no score, set, queue entry, threshold or knob reads any of it.
+
+- **What it shows.** The rest of this week's lineup with moves made, beside the same lineup
+  without them. The sets are those of the solve already made: the private league's moves that
+  pass the queue's checks (`suggested`), the week plan the queue takes (`plan`), the three weeks'
+  set, the week's, and each of their moves alone; or the one move the page names. The same set
+  under two names is listed once. It never starts a solve: with none of today kept the answer is
+  `{"solved": false}`; one made before the latest read is shown and says `stale`.
+- **Kept apart from the lineup to set.** The route, its service method and its cache are its own.
+  It records no sit, writes no file and logs nothing. The executor, the digest and the pre-tip run
+  read `lineup`, whose payload it leaves as it was.
+- **Two lineups, one rule.** Both are the Lineup view's recommended lineup
+  (`season_lineup.recommended`: win odds on a crowded day, sits to protect close categories) on the
+  roster the moves are valued on: my pending claims and picks made (a claim's drop gone from now,
+  as the moves have it), and my held players back on their day with the drop that sends. So the count before can differ from the default view's,
+  which has the active roster as read only, and the page names whoever comes back. A move counts
+  from its own first day; until then its drop plays.
+- **Days already played** show Yahoo's lineup as read, greyed out, with no change in them. The
+  week's total counts their started games on both sides, with the rest of the week beside it; a
+  day not read is named and not counted.
+- **Cells.** Slot by slot in the league's order, marked `add` (the added player), `start` (started
+  only after the moves) or `slot` (starts either way, in another slot). As many starters as can
+  keep the slot they had before (`lineup.target_lineup`), so that a cell is lit for the moves and
+  not for the order of the slots. `out` lists who started that day before and does not after.
+- **Games.** Per day, for the rest of the week and for the whole week, started before and after;
+  the games scheduled; and per player whose games change, started and scheduled. The totals are
+  the cells'.
+- **The split.** The week's gain in two parts that sum to it: **games**, the change in who plays
+  when, and **per game**, the added players' better lines. Each add is paired with the player whose
+  spot it takes: its drop, or through a chain of steps the player the chain began with. Two more
+  teams are scored: the added player's schedule and positions with the other's line, and the
+  other's schedule and positions with the added player's line. The order by value that fills the
+  slots goes with the line. Each part is its mean over the two orders, so neither gets the credit
+  for the two together. A set changes every pair at once.
+  - An add into an open spot, or one a held-slot move or a churn frees, has nobody's line to
+    replace: all games.
+  - A swap can move the value with neither the schedule nor the line changed. That goes to games
+    when it changes how many games I start (the drop would have gone for a returning player
+    anyway), else to per game (the spread over two players in place of one).
+  - With as many games before as after, the games part is one of the schedule: other days, or
+    another player left on the bench. The page says "from the schedule" then.
+- **Whose starters.** The counts and the cells use the Lineup view's starters; the gain and its
+  parts are the Moves card's, which starts the better player by value. On a crowded day the two
+  can start different players.
+- **In the dashboard.** The Lineup view's head has a selector: the roster as it is (the default, the
+  view as it was), the recommended sets, each move alone. The short form, "46 to 48 games, +0.12
+  from games, +0.06 per game", stands on each recommended set and move, on the queue's week plan and
+  in the move drawer; a click opens the Lineup view with it made, for a move that is not
+  recommended too.
+
 ### The executor's steps (#170)
 
 `season/lineup.py`'s `target_lineup`, `lineup_steps` and `apply_steps` (core, no I/O), served by

@@ -14,6 +14,7 @@ import type {
   KeepRule,
   KeptPlayer,
   LineupDay,
+  LineupMovesOption,
   LineupRunLog,
   MoveCandidate,
   MoveRos,
@@ -219,6 +220,16 @@ import {
   stepText,
   lineupAlertText,
   lineupGrid,
+  choiceMove,
+  gamesLine,
+  gamesTotal,
+  lineupMovesNotes,
+  moveWords,
+  optionChoice,
+  optionLabel,
+  optionOf,
+  splitText,
+  type LineupMoves,
   lineupSummary,
   ruleText,
   weekdayLabel,
@@ -1261,6 +1272,94 @@ test("a player who is out reads as a stash, a full slot's leaver, bench or dropp
   );
   assert.equal(stashText(stash({ status: "GTD", back: "2026-10-24", protected: false, bench: true }), name), "P1 (GTD, back Oct 24): bench, back Oct 24.");
   assert.equal(stashText(stash({ status: "OFS", back: null, protected: false, advice: "droppable" }), name), "P1 (OFS, no return date): droppable, the moves may take him.");
+});
+
+// ---------------------------------------------------------------- the lineup with the moves made (#550)
+const nameOf = (id: number) => `P${id}`;
+const movesOption = (x: Partial<LineupMovesOption> = {}): LineupMovesOption => ({
+  sets: ["week"],
+  moves: [{ add: 9, drop: 2, from: "2026-10-22" }],
+  held: [],
+  back: [],
+  days: [],
+  games: { played: 11, rest: { before: 35, after: 37 }, week: { before: 46, after: 48 }, scheduled: { before: 47, after: 50 } },
+  players: [],
+  split: { gain: 0.18, games: 0.12, per_game: 0.06 },
+  ...x,
+});
+const movesAnswer = (options: LineupMovesOption[], x: Partial<LineupMoves> = {}): LineupMoves => ({
+  league: "7",
+  solved: true,
+  stale: false,
+  week: 1,
+  start: "2026-10-19",
+  end: "2026-10-25",
+  first: "2026-10-21",
+  measure: "categories",
+  slots: ["PG", "C"],
+  unread: [],
+  pending: [],
+  back: [],
+  options,
+  players: {},
+  ...x,
+});
+const even = { played: 0, rest: { before: 46, after: 46 }, week: { before: 46, after: 46 }, scheduled: { before: 46, after: 46 } };
+
+test("a move's short form gives its games before and after and where the gain comes from", () => {
+  assert.equal(gamesLine(movesOption(), "categories"), "46 to 48 games, +0.12 from games, +0.06 per game");
+  assert.equal(gamesLine(movesOption({ games: even, split: { gain: 0.04, games: 0, per_game: 0.04 } }), "categories"), "46 to 46 games, all per game");
+  assert.equal(gamesLine(movesOption({ split: { gain: 0.1, games: 0.1, per_game: 0 } }), "categories"), "46 to 48 games, all from games");
+  assert.equal(gamesLine(movesOption({ split: { gain: 0.05, games: 0.08, per_game: -0.03 } }), "matchup"), "46 to 48 games, +8.0 pts from games, −3.0 per game");
+  // As many games on other days: the schedule, not more games.
+  assert.equal(gamesLine(movesOption({ games: even, split: { gain: 0.04, games: 0.04, per_game: 0 } }), "categories"), "46 to 46 games, all from the schedule");
+  assert.equal(gamesLine(movesOption({ games: even, split: { gain: 0, games: 0, per_game: 0 } }), "categories"), "46 to 46 games, no change in the week");
+});
+
+test("the parts as shown add up to the gain as shown", () => {
+  // 0.124 + 0.054 = 0.178: the parts round to 0.12 and 0.05, the gain to 0.18.
+  assert.equal(splitText(movesOption({ split: { gain: 0.178, games: 0.124, per_game: 0.054 } }), "categories"), "+0.12 from games, +0.06 per game");
+});
+
+test("the week's games in full count the days already played", () => {
+  assert.equal(gamesTotal(movesOption()), "46 → 48 games started this week (+2) · 11 already played, 35 → 37 the rest of the week · 47 → 50 scheduled");
+  assert.equal(gamesTotal(movesOption({ games: even })), "46 → 46 games started this week (0) · 46 → 46 scheduled");
+});
+
+test("a selection of the Lineup view names a set by any of its names, or one move", () => {
+  const set = movesOption({ sets: ["plan", "week"], moves: [{ add: 9, drop: 2, from: "2026-10-22" }, { add: 8, drop: null, from: "2026-10-22", held: { player: 5, slot: "IL" } }] });
+  const alone = movesOption({ sets: ["move"], moves: [{ add: 8, drop: null, from: "2026-10-22", held: { player: 5, slot: "IL" } }] });
+  const p = movesAnswer([set, alone]);
+  assert.equal(optionOf(p, "plan"), set);
+  assert.equal(optionOf(p, "week"), set);
+  assert.equal(optionOf(p, "three"), undefined);
+  assert.equal(optionOf(p, "8:"), alone);
+  assert.equal(optionOf(p, "9:2"), undefined);
+  assert.equal(optionOf(p, ""), undefined);
+  assert.equal(optionChoice(set), "plan");
+  assert.equal(optionChoice(alone), "8:");
+  assert.deepEqual(choiceMove("8:"), { add: 8, drop: null });
+  assert.deepEqual(choiceMove("9:2"), { add: 9, drop: 2 });
+  assert.equal(choiceMove("week"), null);
+  assert.equal(optionLabel(set, nameOf), "The week plan, this week's set: 2 moves");
+  assert.equal(optionLabel(alone, nameOf), "P8 after P5 to IL");
+  assert.equal(optionLabel(movesOption({ sets: ["three"] }), nameOf), "The three weeks' set: P9 for P2");
+  assert.equal(moveWords({ add: 8, drop: null, held: null }, nameOf), "P8 into an open spot");
+});
+
+test("the notes say when the moves count after this week, and what both sides count", () => {
+  const next = movesOption({ moves: [{ add: 9, drop: 2, from: "2026-10-26" }] });
+  assert.deepEqual(lineupMovesNotes(movesAnswer([next]), next, nameOf), ["These moves count from Oct 26, after this week: this week's lineup stays as it is."]);
+  const o = movesOption({ held: [{ player: 5, slot: "IL" }], back: [{ player: 6, slot: "IL", from: "2026-10-23", drop: 3 }] });
+  const p = movesAnswer([o], { pending: [{ add: 7, drop: 4, from: "2026-10-22" }], unread: ["2026-10-19"], stale: true });
+  assert.deepEqual(lineupMovesNotes(p, o, nameOf), [
+    "An add takes the spot freed by moving P5 to IL.",
+    "Held players coming back count before and after: from Oct 23, P3 goes when P6 returns.",
+    "Counted before and after, any drop already gone: P7 for P4 from Oct 22.",
+    "Not read, so not counted: Oct 19.",
+    "The moves are being solved again on newer reads; these are the last solve's.",
+  ]);
+  assert.deepEqual(lineupMovesNotes(movesAnswer([movesOption()]), movesOption(), nameOf), []);
 });
 
 // ---------------------------------------------------------------- lineup view (#107)

@@ -1243,6 +1243,13 @@ class Evaluator:
         adds = [(m.add, self._by_id[m.add]) for m in moves]
         return [*p.held, *p.roster, *adds], available, gone
 
+    def roster_with(
+        self, key: str, moves: Iterable[Move]
+    ) -> tuple[list[Member], dict[int, date], dict[int, date]]:
+        """My roster as horizon ``key`` is valued with ``moves`` made, held players included: the
+        members, the day each add is available from and the day each player is gone from (#550)."""
+        return self._after(key, frozenset(moves))
+
     def odds(self, key: str, moves: Iterable[Move]) -> list[list[list[wk.CategoryOdds]]]:
         """Each week's category odds over horizon ``key`` with ``moves`` made, one list per
         opponent."""
