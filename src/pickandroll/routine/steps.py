@@ -203,6 +203,30 @@ def refresh_all(
         ctx.report.ok(name, detail, codes=codes)
 
 
+def inputs_check(ctx: Context, name: str = "inputs") -> None:
+    """``GET /seasons/inputs`` (#551): a stale injury report, box score or NBA schedule fails this
+    step, which names each with its age and last error. It stops nothing: the steps after it run.
+    One step for every league, in the daily alone and not in its marker (``MARKER_STEPS``), which
+    the watchdog reads: so one alert a day."""
+    try:
+        code, body, _ = ctx.get("/seasons/inputs", 60)
+    except Unreachable as exc:
+        ctx.report.failed(name, f"unreachable: {exc}")
+        return
+    if code != 200 or not isinstance(body, dict):
+        ctx.report.failed(name, f"answered {code}")
+        return
+    stale = [r for r in body.get("inputs") or [] if r.get("stale")]
+    if stale:
+        ctx.report.failed(
+            name,
+            "stale: " + "; ".join(str(r.get("text")) for r in stale),
+            stale=[r.get("input") for r in stale],
+        )
+    else:
+        ctx.report.ok(name, "injury report, box scores and NBA schedule fresh")
+
+
 def _refresh(ctx: Context, league: str) -> tuple[int, float]:
     try:
         code, _, headers = ctx.post_json(

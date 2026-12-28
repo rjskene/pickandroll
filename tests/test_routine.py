@@ -129,6 +129,7 @@ def base_answers(over=None):
             },
         ),
         ("GET", "/autopilot/start-active/due"): (200, {"stop": False, "leagues": []}),
+        ("GET", "/seasons/inputs"): (200, {"stale": False, "inputs": []}),
     }
     for k in PUBLIC + ["31822"]:
         # Points leagues to the trades step unless a test says otherwise (#535): nothing opens.
@@ -175,6 +176,47 @@ def test_daily_refreshes_public_leagues_paced_and_solves_every_league(tmp_path):
     assert "4 pages would open" in by_name["lineup"].detail  # today and tomorrow, two leagues
     assert by_name["start_active"].detail == "nothing to open"  # no league needs it today
     assert not report.refused and report.finished is not None
+
+
+INJURIES = "injury report 26 days old (HTTP 403)"
+BOX = "box scores missing for 25 game days, the first 2026-12-02 (HTTP 403)"
+SCHEDULE = "NBA schedule 26 days old for 7 of the next 7 days (HTTP 403)"
+
+
+@pytest.mark.parametrize("stale", [[INJURIES], [BOX], [SCHEDULE], [INJURIES, BOX, SCHEDULE]])
+def test_a_stale_input_fails_the_dailys_step_once_and_the_later_steps_run(tmp_path, stale):
+    """#551: one failed step for every league, named with its age and last error."""
+    rows = [
+        {"input": t.split(" old")[0], "stale": t in stale, "text": t if t in stale else None}
+        for t in (INJURIES, BOX, SCHEDULE)
+    ]
+    body = {"stale": True, "inputs": rows}
+    api = FakeAPI(base_answers({("GET", "/seasons/inputs"): (200, body)}))
+    ctx = make_ctx(api, Clock("2026-10-29 05:01"), tmp_path)
+    report = run("daily", ctx, "http://api")
+    failed = [s for s in report.steps if s.status == "failed"]
+    assert [(s.name, s.detail) for s in failed] == [("inputs", "stale: " + "; ".join(stale))]
+    # The alert cuts a step's detail at 200 characters (ops/vm/alert.sh): the three fit.
+    assert len(failed[0].detail) <= 200 and not report.alerts
+    assert api.paths().count("/seasons/inputs") == 1
+    names = [s.name for s in report.steps]
+    assert names.index("refresh") < names.index("inputs") < names.index("solve")
+    for name in ("solve", "queue_build", "digest", "post"):
+        assert report.find(name).status == "ok"
+    # The watchdog reads the marker and would alert again: the step is not in it.
+    assert "failed" not in {s["status"] for s in marker(report)["steps"].values()}
+
+
+def test_the_dailys_inputs_step_passes_fresh_inputs_and_fails_without_an_answer(tmp_path):
+    ctx = make_ctx(FakeAPI(base_answers()), Clock("2026-10-29 05:01"), tmp_path)
+    assert run("daily", ctx, "http://api").find("inputs").status == "ok"
+    api = FakeAPI(base_answers({("GET", "/seasons/inputs"): (500, None)}))
+    report = run("daily", make_ctx(api, Clock("2026-10-29 05:01"), tmp_path), "http://api")
+    assert (report.find("inputs").status, report.find("inputs").detail) == (
+        "failed",
+        "answered 500",
+    )
+    assert report.find("solve").status == "ok"
 
 
 def test_steps_are_timed_from_the_previous_step_and_the_summary_says_how_long(tmp_path):

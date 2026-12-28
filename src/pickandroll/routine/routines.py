@@ -33,6 +33,7 @@ from .steps import (
     comeback_plan,
     digest,
     export_all,
+    inputs_check,
     league_page_ok,
     lineup_pages,
     lineup_plan,
@@ -602,6 +603,7 @@ def daily(ctx: Context, api: str) -> None:
     rows = seasons(ctx)
     pub = public_leagues(rows)
     refresh_all(ctx, pub, DAILY_RETRY_BEFORE)
+    inputs_check(ctx)
     solve_all(ctx, all_leagues(rows))
     passes_from = ctx.now()
     sa = start_active_plan(ctx, "pickandroll-start-active-daily")

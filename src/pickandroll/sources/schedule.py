@@ -72,6 +72,15 @@ def load_tips(day: date, cache_dir: Path) -> dict[str, str] | None:
     return dict(tips) if isinstance(tips, dict) else None
 
 
+def load_day(day: date, cache_dir: Path) -> tuple[datetime, list[str]] | None:
+    """When ``day``'s copy was read and the teams it says play; None without a readable copy."""
+    cached = _read(cache_dir / f"{day.isoformat()}.json")
+    try:
+        return datetime.fromisoformat(cached["fetched_at"]), list(cached["teams"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def schedule_days(
     days: Iterable[date],
     fetch: Callable[[str], str],
@@ -80,12 +89,14 @@ def schedule_days(
     max_age: timedelta = MAX_AGE,
     far_from: date | None = None,
     far_max_age: timedelta = FAR_MAX_AGE,
+    errors: dict[str, str] | None = None,
 ) -> dict[str, list[str]]:
     """``{"YYYY-MM-DD": [teams playing]}`` for ``days``, from the cache where it is fresh: within
     ``max_age``, or ``far_max_age`` for a date from ``far_from`` on.
 
     A date already over when its copy was read is final. A date that cannot be read is left
-    out (the season's games count then says the schedule does not cover it)."""
+    out (the season's games count then says the schedule does not cover it); a date with a copy
+    keeps it. ``errors`` is filled with what each such date's read raised."""
     now = now or datetime.now(UTC)
     cache_dir.mkdir(parents=True, exist_ok=True)
     out: dict[str, list[str]] = {}
@@ -102,7 +113,9 @@ def schedule_days(
         try:
             body = json.loads(fetch(scoreboard_url(day)))
             teams, tips = teams_playing(body), tips_of(body)
-        except Exception:  # noqa: BLE001 - a date the source cannot give is reported missing
+        except Exception as exc:  # noqa: BLE001 - a date the source cannot give is reported missing
+            if errors is not None:
+                errors[day.isoformat()] = f"{type(exc).__name__}: {exc}"
             if cached is not None:
                 out[day.isoformat()] = cached["teams"]
             continue
