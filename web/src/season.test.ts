@@ -896,7 +896,7 @@ test("the flags card says what its inputs were read from, and what is missing", 
     },
     now,
   );
-  assert.equal(note, "buzz index read 5 min ago · 81 on the injury report · past 7 days 2026-10-21 · no past 14 days · no rest-of-season export");
+  assert.equal(note, "buzz index read 5 min ago · 81 on the injury list · past 7 days 2026-10-21 · no past 14 days · no rest-of-season export");
   assert.equal(flagInputsNote({ error: "KeyError: x" }, now), "no flags: KeyError: x");
   assert.equal(flagInputsNote(undefined, now), "no flag inputs yet");
 });

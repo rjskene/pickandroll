@@ -53,7 +53,7 @@ included.
 
 A held-slot move defers a drop; it does not avoid one (#97). The player moved comes back on
 the first day of the first week the out rule lets him play (next Monday for an O), or on his
-return date (``returns``, ESPN's) when later, and plays from then; an INJ with a return date
+return date (``returns``, Basketball Monster's) when later, and plays from then; an INJ with a return date
 comes back on it (#485); OFS, SUSP, NA and an INJ with none stay out of every horizon and cost
 nothing. From the day he comes back the set drops its least
 valuable active player by per-game value, him included, never one the keep rule keeps
@@ -220,7 +220,7 @@ class MoveProblem:
     #: The weekly add limits, this week's net of the adds already made.
     limits: tuple[AddLimit, ...] = ()
     held_accepts: Mapping[str, frozenset[str]] = field(default_factory=lambda: HELD_ACCEPTS)
-    #: My players held out until a day: an O's or INJ's return date (ESPN's, #485), and a pending
+    #: My players held out until a day: an O's or INJ's return date (#485), and a pending
     #: claim's add until his clear day (:func:`with_pending`).
     returns: Mapping[int, date] = field(default_factory=dict)
     #: The slot each of my held players sits in (``held``'s keys).
@@ -635,7 +635,7 @@ class Comeback:
 
 
 def dated(problem: MoveProblem, key: int) -> bool:
-    """Whether ``key``'s ``returns`` entry is his return date (ESPN's, #485), not a pending
+    """Whether ``key``'s ``returns`` entry is his return date (#485), not a pending
     claim's clear day (:func:`with_pending`): a later week then plays a dated O or INJ from it."""
     return key in problem.returns and key not in problem.pending
 
@@ -802,8 +802,9 @@ def back_from(problem: MoveProblem, key: int, player: Player) -> date | None:
     """The day ``player`` is back, as the keep rule reads it, never before his own first day (a
     candidate's move's): the day the move model brings him back inside the horizons
     (:func:`comes_back`: an O next Monday, a weekly export's games, a later return date); else
-    his return date; else None when he does not return this season (OFS, or INJ, SUSP or NA with
-    no return date), and the day after the horizons for one out through them all."""
+    his return date; else None when he does not return this season (OFS, a return date past the
+    season's last day, or INJ, SUSP or NA with no return date), and the day after the horizons for
+    one out through them all."""
     if player.status == "OFS":
         return None
     start = problem.effective.get(key, problem.first_day)
@@ -813,7 +814,8 @@ def back_from(problem: MoveProblem, key: int, player: Player) -> date | None:
         return max(start, day)
     ret = problem.returns.get(key)
     if ret is not None:
-        return max(start, ret)
+        over = problem.season_end is not None and ret > problem.season_end
+        return None if over else max(start, ret)
     if player.status in wk.OUT_ALL:
         return None
     last = max((d for span in spans for d in span.days), default=start)

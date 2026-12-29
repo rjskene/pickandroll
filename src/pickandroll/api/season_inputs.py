@@ -1,18 +1,20 @@
-"""Whether ESPN's three inputs are fresh (#551): the injury report, the box scores and the NBA
-schedule. A refresh that cannot read one goes on with the copy it has, so a source that stops
-answering is seen only here: the daily routine asks after its refreshes and fails its ``inputs``
-step on a stale one (docs/AUTOPILOT.md §3).
+"""Whether three inputs a refresh takes for granted are fresh (#551, #556): the return dates, the
+box scores and the NBA schedule. A refresh without one goes on with the copy it has, so a source
+that stops answering is seen only here: the daily routine asks after its refreshes and fails its
+``inputs`` step on a stale one (docs/AUTOPILOT.md §3).
 
 Stale is:
 
-* the injury report last read more than :data:`MAX_AGE` ago, or never;
-* a day of the season with games that ended more than :data:`MAX_AGE` ago (US Eastern) with no
-  box-score file. The schedule's copy says whether the day had games; a day it has no copy of
-  counts as one, since the box scores keep a file for a day without games too;
-* a day of the next :data:`DAYS_AHEAD` whose schedule copy is older than :data:`MAX_AGE`, or
-  that has none.
+* the return dates: the newest Basketball Monster weekly export (``season_injuries``) pulled more
+  than :data:`MAX_AGE` ago, or none;
+* the box scores: a day of the season with games that ended more than :data:`MAX_AGE` ago (US
+  Eastern) with no box-score file. The schedule's copy says whether the day had games; a day it
+  has no copy of counts as one, since the box scores keep a file for a day without games too;
+* the NBA schedule: its last good check against Hashtag Basketball (``season_schedule``) made more
+  than :data:`MAX_AGE` ago, or never. What a check of the last :data:`MAX_AGE` changed is told
+  too, stale or not.
 
-Reads files only; nothing here asks ESPN.
+Reads files only; nothing here asks a site.
 """
 
 from __future__ import annotations
@@ -24,14 +26,14 @@ from pathlib import Path
 from typing import Any
 
 from ..sources import schedule as nba_schedule
-from . import season_flags
+from . import season_injuries, season_schedule
 from . import season_week as sw
 
 MAX_AGE = timedelta(hours=24)
 #: The schedule's days checked, today the first.
 DAYS_AHEAD = 7
-INJURIES, BOX_SCORES, SCHEDULE = "injury report", "box scores", "NBA schedule"
-#: What each input's last read raised, by the day it was for (the injury report's under "").
+RETURNS, BOX_SCORES, SCHEDULE = "return dates", "box scores", "NBA schedule"
+#: What the box scores' last read raised, by the day it was for.
 Errors = Mapping[str, Mapping[str, str]]
 #: An error's text is cut here: the alert has room for the three inputs.
 ERROR_CHARS = 60
@@ -64,19 +66,14 @@ def _row(name: str, words: str | None, error: str | None, **data: Any) -> dict[s
     return {"input": name, "stale": words is not None, "text": words, "error": error, **data}
 
 
-def injuries(data_dir: Path, now: datetime, errors: Errors) -> dict[str, Any]:
-    read_at = season_flags.injuries_read_at(data_dir)
-    words = None
-    if read_at is None:
-        words = "never read"
-    elif now - read_at > MAX_AGE:
-        words = f"{age(now - read_at)} old"
-    return _row(
-        INJURIES,
-        words,
-        _last(errors, INJURIES, [""]) if words else None,
-        read_at=read_at.isoformat() if read_at else None,
-    )
+def returns(data_dir: Path, now: datetime) -> dict[str, Any]:
+    path = season_injuries.weekly_path(data_dir)
+    if path is None:
+        return _row(RETURNS, "missing", "no weekly export", read_at=None)
+    read_at = season_injuries.read_at(path)
+    old = now - read_at > MAX_AGE
+    words = f"{age(now - read_at)} old" if old else None
+    return _row(RETURNS, words, path.name if old else None, read_at=read_at.isoformat())
 
 
 def box_scores(
@@ -88,8 +85,8 @@ def box_scores(
         ended = datetime.combine(day + timedelta(days=1), time(), sw.NBA_TZ)
         if now - ended <= MAX_AGE or (cache_dir / f"{day.isoformat()}.json").exists():
             continue
-        copy = nba_schedule.load_day(day, schedule_dir)
-        if copy is None or copy[1]:
+        teams = nba_schedule.load_teams(day, schedule_dir)
+        if teams is None or teams:
             missing.append(day.isoformat())
     words = None
     if missing:
@@ -99,24 +96,22 @@ def box_scores(
     return _row(BOX_SCORES, words, error, days=missing)
 
 
-def schedule(
-    schedule_dir: Path, days: Sequence[date], now: datetime, errors: Errors
-) -> dict[str, Any]:
-    """The schedule's copies of ``days``, the next ones."""
-    old: list[str] = []
-    ages: list[timedelta] = []
-    for day in days:
-        copy = nba_schedule.load_day(day, schedule_dir)
-        if copy is None:
-            old.append(day.isoformat())
-        elif now - copy[0] > MAX_AGE:
-            old.append(day.isoformat())
-            ages.append(now - copy[0])
-    words = None
-    if old:
-        words = f"{age(max(ages))} old" if ages else "without a copy"
-        words += f" for {len(old)} of the next {len(days)} days"
-    return _row(SCHEDULE, words, _last(errors, SCHEDULE, old) if old else None, days=old)
+def schedule(data_dir: Path, now: datetime) -> dict[str, Any]:
+    """The schedule's last good check, and what it changed while it is fresh."""
+    kept = season_schedule.record(data_dir)
+    error = short(kept["error"]) if kept.get("error") else None
+    try:
+        checked = datetime.fromisoformat(kept["checked_at"])
+    except (KeyError, TypeError, ValueError):
+        return _row(SCHEDULE, "never checked", error, checked_at=None, changed=None)
+    old = now - checked > MAX_AGE
+    return _row(
+        SCHEDULE,
+        f"last checked {age(now - checked)} ago" if old else None,
+        error if old else None,
+        checked_at=checked.isoformat(),
+        changed=None if old else season_schedule.changes_text(kept.get("changes") or []),
+    )
 
 
 def payload(
@@ -124,16 +119,15 @@ def payload(
     box_dir: Path,
     schedule_dir: Path,
     played: Sequence[date],
-    ahead: Sequence[date],
     now: datetime,
     errors: Errors,
 ) -> dict[str, Any]:
     """The three inputs, each with whether it is stale and, when it is, a line naming it, its
     age and its last error; ``stale`` when any is."""
     rows = [
-        injuries(data_dir, now, errors),
+        returns(data_dir, now),
         box_scores(box_dir, schedule_dir, played, now, errors),
-        schedule(schedule_dir, ahead, now, errors),
+        schedule(data_dir, now),
     ]
     return {
         "checked_at": now.isoformat(timespec="seconds"),

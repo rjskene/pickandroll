@@ -365,7 +365,7 @@ def week_projection(
     noise: wk.Noise | None = None,
 ) -> dict[str, Any]:
     """The Week view: each week's games of every player, my roster's starts and this week's
-    matchup. ``returns`` are ESPN's return dates (``season_moves.espn_returns``, #485): a later
+    matchup. ``returns`` are the return dates (``season_moves.return_dates``, #485): a later
     week plays my roster on its legal active spots with each dated O or INJ held until his date
     (:func:`project_team`); this week is as before. ``played`` turns Basketball Monster's line
     into the one the weeks play (``season_moves.played_bbm``, the recent-form blend, #486); the

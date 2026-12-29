@@ -222,6 +222,7 @@ def due(
     day: date,
     tips: Mapping[str, str] | None,
     stopped: bool,
+    games: bool = False,
 ) -> dict[str, Any]:
     """Whether a slate's pass is due now, and which: ``{date, due, slate, tip, start_at, until,
     push_only, reason, slates, first_moves, knobs}``. ``push_only``: the slate's last attempt
@@ -229,7 +230,9 @@ def due(
     ran its public lineup step (at ``lineups_at``), so a retry skips it. ``first_moves``: the first slate's set as
     last pushed, None when none was pushed. ``missed``: the slates whose window passed without
     them done and not yet logged missed, each ``{slate, tip, attempts}``, for the check to alert
-    on once. Nothing here opens a page."""
+    on once. A slate is timed on the tip-offs known (#556): a day with ``games`` and none known
+    has no slate, so nothing is due and the late pass sets the day's lineups. Nothing here opens
+    a page."""
     knobs = settings(data_dir)
     body = read_day(data_dir, day)
     out: dict[str, Any] = {
@@ -263,7 +266,8 @@ def due(
         return {**out, "reason": "no schedule copy for today"}
     found = slates(tips, knobs)
     if not found:
-        return {**out, "reason": "no game today"}
+        why = "no tip-off is known for today's games" if games else "no game today"
+        return {**out, "reason": why}
     latest = time.fromisoformat(knobs["latest_start"])
     reasons = []
     for s in found:

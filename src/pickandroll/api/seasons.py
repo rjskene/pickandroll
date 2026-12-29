@@ -199,6 +199,7 @@ from . import (
     season_queue,
     season_reads,
     season_record,
+    season_schedule,
     season_scorecard,
     season_status,
     season_strategy,
@@ -600,9 +601,11 @@ class SeasonService:
         self._guard = threading.Lock()
         #: One reader of ESPN's box scores at a time: two refreshes read a date once (#126).
         self._box_lock = threading.Lock()
-        #: What the last read of each ESPN input raised, by its day (#551, ``season_inputs``):
-        #: a refresh goes on without an input, so the daily's ``inputs`` step names it.
+        #: What the box scores' last read raised, by its day (#551, ``season_inputs``): a refresh
+        #: goes on without an input, so the daily's ``inputs`` step names it.
         self.input_errors: dict[str, dict[str, str]] = {}
+        #: One check of the schedule at a time: two refreshes make a day's one check once (#556).
+        self._schedule_lock = threading.Lock()
         #: One writer of the ESPN ids the scorecards match.
         self._ids_lock = threading.Lock()
         self.moves_cache = season_moves.MovesCache()
@@ -729,11 +732,11 @@ class SeasonService:
         return played
 
     def _returns(self, season: Season) -> dict[int, date]:
-        """ESPN's return dates for every rostered player of ``season`` listed O or INJ (#485)."""
+        """The return dates of every rostered player of ``season`` listed O or INJ (#485)."""
         members = [
             (sp.player.yahoo_id, sp.player) for spots in season.rosters.values() for sp in spots
         ]
-        return season_moves.espn_returns(self.data_dir, members)
+        return season_moves.return_dates(self.data_dir, members)
 
     # ------------------------------------------------------------------ breakout flags
     def _flags(
@@ -859,10 +862,7 @@ class SeasonService:
     def _flag_inputs(self, job: RefreshJob, fetch: public.Fetch, today: date) -> None:
         """Read the flag's network inputs; a failure is a warning on the job, never its end."""
         try:
-            failed = season_flags.read_inputs(self.data_dir, fetch, today, self.clock())
-            job.warnings |= failed
-            injuries = failed.get(season_inputs.INJURIES)
-            self.input_errors[season_inputs.INJURIES] = {"": injuries} if injuries else {}
+            job.warnings |= season_flags.read_inputs(self.data_dir, fetch, today, self.clock())
         except Exception as exc:  # noqa: BLE001 - a flag input is not worth a failed refresh
             job.warnings["flag inputs"] = f"{type(exc).__name__}: {exc}"
 
@@ -898,16 +898,15 @@ class SeasonService:
             job.warnings["box scores"] = "days " + ", ".join(left)
 
     def inputs(self) -> dict[str, Any]:
-        """Whether ESPN's three inputs are fresh (#551, ``season_inputs``); reads files only."""
+        """Whether the return dates, the box scores and the schedule are fresh (#551, #556,
+        ``season_inputs``); reads files only."""
         now = self.clock()
         today = nba_today(now)
-        calendar = self._cached_calendar()
         return season_inputs.payload(
             self.data_dir,
             self.data_dir / season_scorecard.BOXSCORES_DIR,
             self.data_dir / SCHEDULE_DIR,
-            _played_days(calendar, today),
-            _schedule_days(calendar, today)[: season_inputs.DAYS_AHEAD],
+            _played_days(self._cached_calendar(), today),
             now,
             self.input_errors,
         )
@@ -925,12 +924,11 @@ class SeasonService:
     # ------------------------------------------------------------------ moves
     def _moves_stamp(self, league: str) -> tuple[Any, ...]:
         """What the moves of a league depend on beyond the day: the state file, the projection
-        exports, the injury report (an O's return date), the knob file (#152) and Yahoo's
+        exports (an O's return date is the weekly one's), the knob file (#152) and Yahoo's
         can't-cut list (#220)."""
         files = [
             season_dir(self.data_dir, league) / STATE,
             self.data_dir / "aliases.json",
-            season_flags.injuries_path(self.data_dir),
             season_knobs.autopilot_dir(self.data_dir) / season_knobs.KNOBS_FILE,
             season_cantcut.path_of(self.data_dir, league),
             # The user's picks (#434): a pick set or removed solves again.
@@ -1328,6 +1326,7 @@ class SeasonService:
                 if exc.status_code != 404:
                     raise
         tips = nba_schedule.load_tips(day, self.data_dir / SCHEDULE_DIR)
+        untimed = nba_schedule.without_tip(day, self.data_dir / SCHEDULE_DIR)
         stop = season_autopilot.stopped(self.data_dir)
         live = (
             season_autopilot.live_check(self.data_dir, league, mode)
@@ -1339,7 +1338,18 @@ class SeasonService:
         )
         comeback = None if stop else self._comeback_gate(league, today, wanted)
         return season_autopilot.steps_payload(
-            league, base.my_team_id, day, today, now, lineup, tips, mode, stop, live, comeback
+            league,
+            base.my_team_id,
+            day,
+            today,
+            now,
+            lineup,
+            tips,
+            mode,
+            stop,
+            live,
+            comeback,
+            untimed,
         )
 
     def _protected_now(self, league: str, row: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -2501,6 +2511,7 @@ class SeasonService:
         now = self.clock()
         today = nba_today(now)
         stop = season_autopilot.stopped(self.data_dir)
+        no_tip = nba_schedule.without_tip(today, self.data_dir / SCHEDULE_DIR)
         rows = []
         for league, moves in self._modes(leagues.MOVES).items():
             if moves.get("private") or moves["mode"] == "off":
@@ -2515,8 +2526,10 @@ class SeasonService:
             week = season.calendar.week_of(today) if season and season.calendar else None
             start = week.start if week is not None else today - timedelta(days=today.weekday())
             slots = wk.starting_slots(season.settings.roster) if season is not None else None
+            mine = season.rosters.get(base.my_team_id or -1, ()) if season is not None else ()
+            untimed = {sp.player.yahoo_id for sp in mine if sp.player.nba_team in no_tip}
             need = season_autopilot.start_active_need(
-                self.data_dir, league, mode, start, roster, today, now, slots
+                self.data_dir, league, mode, start, roster, today, now, slots, untimed
             )
             if stop:
                 need = {**need, "need": False}
@@ -2560,8 +2573,9 @@ class SeasonService:
         now = self.clock()
         today = nba_today(now)
         tips = nba_schedule.load_tips(today, self.data_dir / SCHEDULE_DIR)
+        games = bool(nba_schedule.load_teams(today, self.data_dir / SCHEDULE_DIR))
         stopped = season_autopilot.stopped(self.data_dir)
-        out = season_pretip.due(self.data_dir, now, today, tips, stopped)
+        out = season_pretip.due(self.data_dir, now, today, tips, stopped, games)
         return {**out, "league": self.private_league()}
 
     def pretip(self, league: str) -> dict[str, Any]:
@@ -3632,7 +3646,7 @@ class SeasonService:
                 else []
             )
             job.at("schedule")
-            self._save_with_schedule(league, received, calendar, fetch, today)
+            self._save_with_schedule(league, received, calendar, today)
             job.at("box scores")
             self._box_scores(job, fetch, today, calendar)
             job.at("flag inputs")
@@ -3722,25 +3736,17 @@ class SeasonService:
         league: str,
         received: list[Part],
         calendar: Calendar | None,
-        fetch: public.Fetch,
         today: date,
     ) -> None:
         """Merge ``received`` with the calendar and the NBA schedule for the days the view counts
-        games on into the league's season, and save it."""
+        games on into the league's season, and save it. The day's first call checks the next
+        days' copies first (:meth:`_check_schedule`)."""
         if calendar is not None:
             received.append(Part("calendar", self.clock(), PUBLIC, calendar.to_dict()))
-        # Read before the league's lock: a snapshot posted meanwhile does not wait on ESPN.
+        # Before the league's lock: a snapshot posted meanwhile does not wait on the check.
         days = _schedule_days(calendar, today)
-        errors: dict[str, str] = {}
-        read = nba_schedule.schedule_days(
-            days,
-            fetch,
-            self.data_dir / SCHEDULE_DIR,
-            now=self.clock(),
-            far_from=today + timedelta(weeks=WEEKS_AHEAD),
-            errors=errors,
-        )
-        self.input_errors[season_inputs.SCHEDULE] = errors
+        self._check_schedule(days[: season_inputs.DAYS_AHEAD], today)
+        read = nba_schedule.saved_days(days, self.data_dir / SCHEDULE_DIR)
         with self.lock(league):
             parts = load_parts(self.data_dir, league)
             old = (parts.get("schedule").data if "schedule" in parts else {}).get("days", {})
@@ -3748,6 +3754,20 @@ class SeasonService:
             for part in received:
                 parts = merge_part(parts, part)
             save(self.data_dir, league, parts, received, PUBLIC, self.clock())
+
+    def _check_schedule(self, days: list[date], today: date) -> None:
+        """The day's one check of ``days``' copies against Hashtag Basketball's grid (#556,
+        ``season_schedule``), by whichever refresh comes first; never paced with Yahoo's."""
+        with self._schedule_lock:
+            if not season_schedule.due(self.data_dir, today):
+                return
+            fetch = public.unpaced(self.fetch_factory())
+            folder = self.data_dir / SCHEDULE_DIR
+            body = season_schedule.check(self.data_dir, folder, days, fetch, self.clock(), today)
+        if body["error"]:
+            LOG.warning("the schedule check failed, the copies stand: %s", body["error"])
+        elif body["changes"]:
+            LOG.warning("schedule: %s", season_schedule.changes_text(body["changes"]))
 
     # ------------------------------------------------------------------ a private league's extras
     def start_extras(self, league: str) -> RefreshJob | None:
@@ -3778,7 +3798,7 @@ class SeasonService:
             # the public refreshes' Yahoo limit (#180).
             fetch = public.unpaced(self.fetch_factory())
             calendar = self._cached_calendar()
-            self._save_with_schedule(job.league, [], calendar, fetch, today)
+            self._save_with_schedule(job.league, [], calendar, today)
             job.step = "box scores"
             self._box_scores(job, fetch, today, calendar)
             job.step = "flag inputs"
@@ -4255,8 +4275,7 @@ def _played_days(calendar: Calendar | None, today: date) -> list[date]:
 
 def _schedule_days(calendar: Calendar | None, today: date) -> list[date]:
     """The dates the season view counts games on: the rest of the season, for the Season view
-    (#116; four weeks of days when the calendar is not known). The dates past the Moves card's
-    four weeks are read again only weekly (``nba_schedule.schedule_days``' ``far_from``)."""
+    (#116; four weeks of days when the calendar is not known)."""
     if calendar is not None:
         weeks = [w for w in calendar.weeks if w.end >= today]
         if weeks:
@@ -4519,7 +4538,7 @@ def register(
 
     @app.get("/seasons/inputs")
     async def get_inputs() -> dict[str, Any]:
-        """Whether ESPN's injury report, box scores and schedule are fresh (#551), each stale
+        """Whether the return dates, box scores and schedule are fresh (#551, #556), each stale
         one with its age and last error; reads only."""
         return await asyncio.to_thread(service.inputs)
 

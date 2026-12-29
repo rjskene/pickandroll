@@ -20,7 +20,7 @@ export const RAIL_Y = 374;
 /** The stations of the Sources room: a pellet a report, a league or a read. */
 export const SITES = [
   { key: "bbm", name: "Basketball Monster", sub: "projections: five exports a day", x0: 56, px: (i: number) => 76 + i * 26 },
-  { key: "espn", name: "ESPN", sub: "schedule, injuries, box scores", x0: 232, px: (i: number) => 252 + i * 36 },
+  { key: "espn", name: "ESPN", sub: "box scores", x0: 232, px: (i: number) => 252 + i * 36 },
   { key: "yahoo", name: "Yahoo Fantasy", sub: "league pages, team pages, claims", x0: 374, px: (i: number) => 384 + i * 15 },
 ] as const;
 export type SiteKey = (typeof SITES)[number]["key"];

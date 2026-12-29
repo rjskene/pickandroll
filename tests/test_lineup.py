@@ -384,7 +384,7 @@ def lineup_league(client, **pages_by_day) -> None:
     projection_csv(
         client.data_dir / "bbm_projections_2026-10-21.csv", fixture_names(), star="Kevin Durant"
     )
-    client.fake.every_day = True
+    client.fake.every_day()
     for day, html in pages_by_day.items():
         client.fake.lineups[4, date.fromisoformat(day)] = html
     r = client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})

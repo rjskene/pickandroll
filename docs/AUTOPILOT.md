@@ -1039,8 +1039,8 @@ page, from PR 2:
   (off, STOP, private, another day, no queue). Each item is `{entry, player, slot, accepts, date,
   tip, page}`: `accepts` the statuses the slot takes (`season.moves.HELD_ACCEPTS`: IL O and OFS,
   IL+ also INJ and GTD, #342), `date` the team page's day, today unless his NBA team's tip-off today has passed
-  (today's page is locked: tomorrow's), `tip` that tip-off (null when the day's schedule copy has
-  none) and `page` the team page of that day. The routine opens each item's team page before the
+  (today's page is locked: tomorrow's), `tip` that tip-off (null when the day's schedule copy does
+  not know it) and `page` the team page of that day. The routine opens each item's team page before the
   league's add pages, in the moves executor's mode. The run is `POST /seasons/{league}/autopilot/il`
   (`ILRun`: `day`, `mode`, `trigger`, `outcome` of `would_move`, `moved`, `skipped`, `failed` or
   `stopped`, `reason`, `entry`, `player`, `from_slot`, `to_slot`, `dated`, `page`, `controls`,
@@ -1189,7 +1189,7 @@ the private league's solve was left out there with `--skip-solve 31822`, `docs/O
 |---|---|---|
 | daily 05:00 | Basketball Monster exports, public refresh, breakout digest on #99 | yes (`pickandroll-routine@daily`, window 05:00-06:20) |
 | daily, after the refresh | the moves solve per league writes its decision-log entry (#125; one entry per routine call, from the kept answer with its `built_at` when a page look solved it first, #240; a page look is never logged); the lineup for today and tomorrow is set; the leagues a comeback dropped a player in (#360), or where a live lineup step moved a player across the IL line (#415: a return from IL or IL+ with no drop fills a spot the solve counted as open, a move to IL opens one), are solved again, and the step's detail names each league's reason; the queue is built from the armed leagues' recommended sets | phase 1, 2 |
-| daily, after the refresh | the inputs check (#551, step `inputs`, `GET /seasons/inputs`): the step fails when ESPN's injury report is over 24 hours old, when a day with games that ended over 24 hours ago has no box-score file, or when the NBA schedule's copy of any of the next seven days is over 24 hours old | yes (the daily only) |
+| daily, after the refresh | the inputs check (#551, step `inputs`, `GET /seasons/inputs`): the step fails when the return dates' weekly export is over 24 hours old, when a day with games that ended over 24 hours ago has no box-score file, or when the NBA schedule's last good check is over 24 hours old (#556); its detail also names what the day's schedule check changed | yes (the daily only) |
 | daily 09:15 | the moves pass opens the due entries' add pages, less what the user struck (the day's execute time, 07:00 Central unless the user set another, has passed; the user's is 09:00, so the timer fires at 09:15, the Mac's own 09:14 mirrored, and the window opens at 07:45 for a run by hand); the late pass at 15:00 catches the rest | yes (`pickandroll-routine@morning`, fires 09:15 Central, window 07:45 to 14:30, and `pickandroll-routine@late` at 15:00, window to 20:30; a league places its claims once the user switches it live, #171 PR 3; the routine opens, names each opening and closes its pass record, #201) |
 | daily 21:00 | the evening build (#209): refresh, re-solve, the queue rebuilt | yes (`pickandroll-routine@evening-build`, window 21:00-21:30) |
 | daily 22:40 | the evening pass opens the evening's pages, hard stop 22:58 | yes (`pickandroll-routine@evening-pass`, window 22:40-22:58) |
@@ -1199,13 +1199,33 @@ the private league's solve was left out there with `--skip-solve 31822`, `docs/O
 | Monday, then | the week's first queue is built under the new setting, before the first claims | phase 2 |
 | a game day, an hour before the first tip-off (and the late slate's) | the pre-tip pass for the private league (#355): Basketball Monster's rest-of-season and this-week exports, its pages, its solve, its suggestions pushed to the user privately; then the public leagues' same-day lineups (the late pass's lineup step, moved here while the pass is on) | yes (`pickandroll-routine@pretip`, every five minutes 09:00-20:55; off until the user sets `pretip.enabled`) |
 
-**The inputs check (#551).** A refresh that cannot read one of ESPN's inputs goes on with the copy
-it has, so a source that stops answering used to show only as a note. The `inputs` step names each
+**The inputs check (#551, #556).** A refresh that cannot read an input goes on with the copy it
+has, so a source that stops answering used to show only as a note. The `inputs` step names each
 stale input, its age and its last error (`HTTP 403`), and the daily exits failed, which alerts as
-any failed step does. It stops nothing: the solves, the lineups, the queue and the digest run after
+any failed step does. The three inputs: the return dates (Basketball Monster's newest weekly
+export, pulled within 24 hours), the box scores (still ESPN's, refused to the host since
+2026-12-02) and the NBA schedule (checked against Hashtag Basketball within 24 hours;
+`docs/ADD_DROP.md`, "The schedule check"). When that check changed a day, the step's detail names
+the day and the teams, whether or not an input is stale. It stops nothing: the solves, the lineups, the queue and the digest run after
 it on the copies there are. It asks once for every league, in the daily alone, and it is not one
 of the marker's steps, which the watchdog reads: one alert a day at most. A day without games
 needs no box scores; a past day the schedule has no copy of counts as one with games.
+
+**A tip-off nobody knows (#556).** The schedule check adds a team to a day without a tip-off time,
+since its source has none. Until the day is over:
+- *The lineup steps* treat its players like any other: recommended, moved and started, `tip` null,
+  never skipped for a game begun. The page's own lock is the last word: a player whose game began is
+  locked there, and the extension leaves that group as a skip.
+- *A comeback that needs a drop* waits when the player's or the drop's team is one, because a drop
+  cannot be taken back. It is under `skipped` with its reason and `waits`, which the run's report
+  names in the league's line, the moves pass in its `comebacks` step and the digest in its comeback
+  line. A comeback that needs no drop does not wait, nor does the move after a drop already made.
+- *The IL moves* go to today's page, as for a day whose copy has no tip-offs.
+- *Start Active* stays held all day by a sit of its player (`sits` with a null `tip`), since that game
+  may not have begun.
+- *The pre-tip pass* times its slates on the tip-offs known. A day with games and none known has no
+  slate: the check answers "no tip-off is known for today's games", the private league gets no
+  pre-tip push that day, and the late pass sets the public lineups.
 
 **The pre-tip pass (#355).** The 05:00 copy of the week's games is hours old by the first
 tip-off of the private league's day, and its adds are same-day. A check every five minutes from
@@ -1270,7 +1290,7 @@ In the model's terms, carried by #124:
   is above the pool's average under the league's scorer), the best available add's value does
   not beat his by the protection floor or more (section 6; a higher floor protects more, #164),
   and he returns this season (an Out For Season player,
-  or one listed INJ, SUSP or NA with no return date, is not protected; an O without a date returns
+  one whose return date is after the league's last day (#556), or one listed INJ, SUSP or NA with no return date, is not protected; an O without a date returns
   next Monday). Both values are Basketball Monster's rest-of-season line whatever system the solve
   runs on: Yahoo's values are week projections. A protected player is never a drop candidate on
   any horizon or strategy weight, whatever his games this week and whatever his absence. The
@@ -1322,7 +1342,7 @@ In the model's terms, carried by #124:
 - Every gate of the drop holds on the steps, before its first click: the moves switch and its guard,
   STOP, the private league, the lineup live under its own guard, the keep rule read (an unreadable
   one runs no comeback and logs no drop), the drop not protected ("no legal drop"; the engine's keep
-  rule and the day's queue row), the day's tip-offs read, and neither his game nor the drop's begun
+  rule and the day's queue row), the day's tip-offs read, both teams' known (#556), and neither his game nor the drop's begun
   ("waits for the next day his page allows"). The reason goes under `skipped`.
 - A step that does not land ends the chain: the pass's lineup run goes on from a fresh load with the
   `-chain` fragment, which starts no comeback and goes to no drop page, so the chain always ends. A

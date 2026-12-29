@@ -29,6 +29,7 @@ from pickandroll.api.seasons import save, season_dir
 from pickandroll.season import EXTENSION, Part, SeasonSettings, Week
 from pickandroll.season import record as rec
 from pickandroll.sources.yahoo import pages
+from tests.schedule_copies import write_season
 
 FIXTURES = Path(__file__).parent / "fixtures" / "season" / "record"
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "season.py"
@@ -528,7 +529,8 @@ def client(tmp_path, monkeypatch):
     (shared / "calendar.json").write_text(
         json.dumps({"weeks": [w.to_dict() for w in WEEKS], "estimated": False})
     )
-    fake = FakeYahoo()
+    write_season(tmp_path / "schedule")
+    fake = FakeYahoo(tmp_path / "schedule")
     app = create_app(SessionStore(), data_dir=tmp_path, season_fetch=lambda: fake)
     clock = {"now": AFTER_1}
     app.state.seasons.clock = lambda: clock["now"]

@@ -575,6 +575,28 @@ def test_the_keep_rule_reads_a_return_from_the_status_and_the_return_date():
     assert mv.back_from(late, 10, dict(p.candidates)[10]) == first + timedelta(2)
 
 
+def test_a_return_past_the_seasons_last_day_is_no_return():
+    """#556: a date after the league's last day does not come back; one on it does."""
+    p = keep_league(cantcut=frozenset())
+    # Player 1, protected while healthy, out with a date.
+    hurt = replace(dict(p.roster)[1], status="INJ")
+    p = replace(p, roster=[(k, hurt if k == 1 else x) for k, x in p.roster])
+    last = p.season_end
+
+    def back(q):
+        rule = mv.keep_rule(q).players[1]
+        assert rule.back == mv.back_from(q, 1, hurt)
+        return rule.back, rule.returns, rule.protected
+
+    assert back(replace(p, returns={1: last})) == (last, True, True)
+    after = replace(p, returns={1: last + timedelta(days=1)})
+    assert back(after) == (None, False, False)
+    # Yahoo's can't-cut list protects such a player all the same.
+    assert back(replace(after, cantcut=frozenset({1}))) == (None, False, True)
+    # Without the season's last day the date stands, as before.
+    assert back(replace(after, season_end=None)) == (last + timedelta(days=1), True, True)
+
+
 def test_games_to_the_seasons_end_count_the_schedule_read_and_the_teams_rate_after():
     p = keep_league()
     # MIN plays 10 of the 28 days read: 6 from the second Monday, and 14 unread days at 10/28.

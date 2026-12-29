@@ -204,8 +204,9 @@ def refresh_all(
 
 
 def inputs_check(ctx: Context, name: str = "inputs") -> None:
-    """``GET /seasons/inputs`` (#551): a stale injury report, box score or NBA schedule fails this
-    step, which names each with its age and last error. It stops nothing: the steps after it run.
+    """``GET /seasons/inputs`` (#551): stale return dates, box scores or NBA schedule fail this
+    step, which names each with its age and last error. It also names what the day's schedule check
+    changed (#556), stale or not. It stops nothing: the steps after it run.
     One step for every league, in the daily alone and not in its marker (``MARKER_STEPS``), which
     the watchdog reads: so one alert a day."""
     try:
@@ -216,15 +217,18 @@ def inputs_check(ctx: Context, name: str = "inputs") -> None:
     if code != 200 or not isinstance(body, dict):
         ctx.report.failed(name, f"answered {code}")
         return
-    stale = [r for r in body.get("inputs") or [] if r.get("stale")]
+    rows = body.get("inputs") or []
+    stale = [r for r in rows if r.get("stale")]
+    changed = [f"{r.get('input')} changed: {r['changed']}" for r in rows if r.get("changed")]
     if stale:
         ctx.report.failed(
             name,
-            "stale: " + "; ".join(str(r.get("text")) for r in stale),
+            "; ".join(["stale: " + "; ".join(str(r.get("text")) for r in stale), *changed]),
             stale=[r.get("input") for r in stale],
         )
     else:
-        ctx.report.ok(name, "injury report, box scores and NBA schedule fresh")
+        fresh = "return dates, box scores and NBA schedule fresh"
+        ctx.report.ok(name, "; ".join([fresh, *changed]))
 
 
 def _refresh(ctx: Context, league: str) -> tuple[int, float]:
@@ -559,18 +563,29 @@ def add_page_ok(league: str, page: Any) -> bool:
     return isinstance(page, str) and page.startswith(f"/nba/{league}/addplayer?apid=")
 
 
+def comeback_waits(steps: Mapping[str, Any]) -> str | None:
+    """The comebacks of a league's ``lineup/steps`` that wait for a tip-off nobody knows (#556),
+    each with its reason; None for none."""
+    groups = [g for g in steps.get("skipped") or [] if g.get("waits")]
+    said = [f"comeback of {', '.join(map(str, g['players']))} waits: {g['reason']}" for g in groups]
+    return "; ".join(said) or None
+
+
 def lineup_plan(
     ctx: Context, leagues: Sequence[str], tomorrow: bool, fragment: str
 ) -> list[Opening]:
     """The lineup executor's pages: each league's own team page for today (and tomorrow in the
-    daily), from ``lineup/steps``, when the mode is not off and the day is open."""
+    daily), from ``lineup/steps``, when the mode is not off and the day is open. A comeback that
+    waits today for a tip-off nobody knows is noted for :func:`~.routines.pass_check` (#556)."""
     out: list[Opening] = []
     skipped: list[str] = []
+    waits = ctx.notes["comeback_waits"] = {}
     for league in leagues:
         code, body, _ = ctx.get(f"/seasons/{league}/lineup/steps", 120)
         if code != 200 or not isinstance(body, dict):
             skipped.append(f"{league} ({code})")
             continue
+        waits.update({league: w} if (w := comeback_waits(body)) else {})
         days = [body]
         if tomorrow and body.get("date"):
             day = datetime.fromisoformat(str(body["date"])).date() + timedelta(days=1)
@@ -821,7 +836,8 @@ def comeback_plan(ctx: Context, leagues: Sequence[str], fragment: str) -> list[O
             continue
         chains = len(body.get("comebacks") or ())
         if not chains and not body.get("returns"):
-            skipped.append(f"{league}: no comeback or return in today's steps")
+            why = comeback_waits(body) or "no comeback or return in today's steps"
+            skipped.append(f"{league}: {why}")
             continue
         page = body.get("page")
         if not league_page_ok(league, page):

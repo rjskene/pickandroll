@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from pickandroll.season import flags as fl
-from pickandroll.sources.injuries import parse_injuries
 from pickandroll.sources.yahoo import pages, public
 
 FIXTURES = Path(__file__).parent / "fixtures" / "season"
@@ -136,21 +135,33 @@ def test_the_value_gap_falls_with_rank_and_ownership(rank, pct, score):
 
 
 # --------------------------------------------------------------------------- opportunity
-def injury(name, team="DET", groups=("G",), status="Out", days=20, mpg=None) -> fl.Injury:
+def injury(
+    name, team="DET", groups=("G",), out=True, days=20, mpg=None, season_out=False
+) -> fl.Injury:
     returns = TODAY + timedelta(days=days) if days is not None else None
-    return fl.Injury(name, team, frozenset(groups), status, returns, mpg)
+    return fl.Injury(name, team, frozenset(groups), out, returns, mpg, season_out)
 
 
 def test_opportunity_counts_teammates_at_his_position_out_for_weeks():
     out = [injury("Cade Cunningham", mpg=34.0)]
     s = fl.opportunity(pickup(), inputs(injuries=out))
     assert s.score == pytest.approx(1.0)
-    assert "34 projected min" in s.reason and "projected" not in s.public
-    assert "Cade Cunningham (G) out, est. return Nov 10" in s.public
+    assert "34 projected min" in s.reason
+    assert "Cade Cunningham (G) out, est. return Nov 10" in s.reason
+    # Who is out and until when stays out of the public digest: the signal's name alone.
+    assert s.public == fl.SIGNAL_NAMES["opportunity"]
     # Without a projection a teammate counts 15 minutes.
     assert fl.opportunity(
         pickup(), inputs(injuries=[injury("Cade Cunningham")])
     ).score == pytest.approx(0.5)
+
+
+def test_a_teammate_out_for_the_season_is_said_so_without_a_date():
+    out = [injury("Cade Cunningham", mpg=34.0, days=260, season_out=True)]
+    s = fl.opportunity(pickup(), inputs(injuries=out))
+    assert s.score == pytest.approx(1.0)
+    assert "Cade Cunningham (G) out, for the season" in s.reason
+    assert s.facts["out"] == [{"name": "Cade Cunningham", "returns": None}]
 
 
 @pytest.mark.parametrize(
@@ -158,7 +169,7 @@ def test_opportunity_counts_teammates_at_his_position_out_for_weeks():
     [
         injury("Cade Cunningham", days=13),  # back inside two weeks
         injury("Cade Cunningham", days=None),  # no return date
-        injury("Cade Cunningham", status="Day-To-Day"),
+        injury("Cade Cunningham", out=False),
         injury("Jalen Duren", groups=("C",)),  # another position
         injury("Devin Vassell", team="SAS"),  # another team
         injury("Duncan Robinson", groups=("G", "F")),  # himself
@@ -172,16 +183,16 @@ def test_a_player_out_himself_takes_no_opportunity():
     out = [injury("Cade Cunningham", mpg=34.0)]
     assert fl.opportunity(pickup(status="O"), inputs(injuries=out)).score == 0.0
     assert fl.opportunity(pickup(status="INJ"), inputs(injuries=out)).score == 0.0
-    # On ESPN's report as out, whatever Yahoo says.
+    # Out on the weekly export, whatever Yahoo says.
     hurt = [*out, injury("Duncan Robinson", groups=("G", "F"), days=30)]
     assert fl.opportunity(pickup(), inputs(injuries=hurt)).score == 0.0
     # A doubt is not out.
     assert fl.opportunity(pickup(status="GTD"), inputs(injuries=out)).score == pytest.approx(1.0)
 
 
-def test_position_groups_read_yahoo_and_espn_positions():
+def test_position_groups_read_yahoos_and_the_exports_positions():
     assert fl.position_groups(["PG", "SG"]) == {"G"}
-    assert fl.position_groups(["G-F"]) == {"G", "F"}
+    assert fl.position_groups(["G/F"]) == {"G", "F"}
     assert fl.position_groups(["PF", "C"]) == {"F", "C"}
     assert fl.position_groups(["Util"]) == frozenset()
 
@@ -242,7 +253,10 @@ def test_the_digest_names_leagues_by_id_and_prints_no_basketball_monster_number(
     assert text.startswith("## Breakout flags, Wed Oct 21")
     assert "### League 100001" in text and "### League 100002" in text
     assert "- **must-add** Duncan Robinson (DET, SG/SF): adds surge (900 adds today" in text
-    assert "minutes up; value gap; opportunity (Cade Cunningham (G) out" in text
+    assert "minutes up; value gap; opportunity" in text
+    # Nor who is out and until when: Basketball Monster's too (#556).
+    for hurt in ("Cade Cunningham", "Devin Vassell", "est. return", "Nov 10"):
+        assert hurt not in text, hurt
     assert "Inputs: no x." in text
     # The watch level is a line of names.
     assert "- watch (1): Pelle Larsson (MIA)\n" in text and "**watch**" not in text
@@ -273,14 +287,3 @@ def test_the_buzz_index_parses_in_page_order():
 def test_the_buzz_url_names_the_day():
     url = public.buzz_url(TODAY)
     assert "/buzzindex?date=2026-10-21&" in url and "sort=BI_A" in url
-
-
-def test_the_injury_report_parses_with_yahoo_teams_and_return_dates():
-    listed = parse_injuries((FIXTURES / "espn_injuries.json").read_text())
-    assert [x.name for x in listed][:2] == ["Cade Cunningham", "Jalen Duren"]
-    vassell = next(x for x in listed if x.name == "Devin Vassell")
-    assert vassell.team == "SAS" and vassell.position == "G-F"  # ESPN's SA
-    assert vassell.returns == date(2026, 11, 20) and vassell.key == "espn:204"
-    duren = next(x for x in listed if x.name == "Jalen Duren")
-    assert duren.status == "Day-To-Day"
-    assert listed[0].from_dict(listed[0].to_dict()) == listed[0]

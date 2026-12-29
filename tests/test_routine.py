@@ -178,17 +178,17 @@ def test_daily_refreshes_public_leagues_paced_and_solves_every_league(tmp_path):
     assert not report.refused and report.finished is not None
 
 
-INJURIES = "injury report 26 days old (HTTP 403)"
+RETURNS = "return dates 26 hours old (bbm_week_this_20261028-1101.xls)"
 BOX = "box scores missing for 25 game days, the first 2026-12-02 (HTTP 403)"
-SCHEDULE = "NBA schedule 26 days old for 7 of the next 7 days (HTTP 403)"
+SCHEDULE = "NBA schedule last checked 26 days ago (HTTP 403)"
 
 
-@pytest.mark.parametrize("stale", [[INJURIES], [BOX], [SCHEDULE], [INJURIES, BOX, SCHEDULE]])
+@pytest.mark.parametrize("stale", [[RETURNS], [BOX], [SCHEDULE], [RETURNS, BOX, SCHEDULE]])
 def test_a_stale_input_fails_the_dailys_step_once_and_the_later_steps_run(tmp_path, stale):
     """#551: one failed step for every league, named with its age and last error."""
     rows = [
         {"input": t.split(" old")[0], "stale": t in stale, "text": t if t in stale else None}
-        for t in (INJURIES, BOX, SCHEDULE)
+        for t in (RETURNS, BOX, SCHEDULE)
     ]
     body = {"stale": True, "inputs": rows}
     api = FakeAPI(base_answers({("GET", "/seasons/inputs"): (200, body)}))
@@ -205,6 +205,32 @@ def test_a_stale_input_fails_the_dailys_step_once_and_the_later_steps_run(tmp_pa
         assert report.find(name).status == "ok"
     # The watchdog reads the marker and would alert again: the step is not in it.
     assert "failed" not in {s["status"] for s in marker(report)["steps"].values()}
+
+
+def test_the_dailys_inputs_step_names_the_days_the_schedule_check_changed(tmp_path):
+    """#556: the change is in the report whether or not an input is stale."""
+    changed = "2026-10-31 adds BOS, NYK (no tip-off)"
+    row = {"input": "NBA schedule", "stale": False, "text": None, "changed": changed}
+    ok = {"stale": False, "inputs": [row]}
+    api = FakeAPI(base_answers({("GET", "/seasons/inputs"): (200, ok)}))
+    step = run(
+        "daily", make_ctx(api, Clock("2026-10-29 05:01"), tmp_path / "a"), "http://api"
+    ).find("inputs")
+    assert (step.status, step.detail) == (
+        "ok",
+        f"return dates, box scores and NBA schedule fresh; NBA schedule changed: {changed}",
+    )
+    box = {"input": "box scores", "stale": True, "text": BOX}
+    api = FakeAPI(
+        base_answers({("GET", "/seasons/inputs"): (200, {"stale": True, "inputs": [box, row]})})
+    )
+    step = run(
+        "daily", make_ctx(api, Clock("2026-10-29 05:01"), tmp_path / "b"), "http://api"
+    ).find("inputs")
+    assert (step.status, step.detail) == (
+        "failed",
+        f"stale: {BOX}; NBA schedule changed: {changed}",
+    )
 
 
 def test_the_dailys_inputs_step_passes_fresh_inputs_and_fails_without_an_answer(tmp_path):
@@ -1330,6 +1356,27 @@ def test_a_return_needing_no_drop_gets_a_lineup_wait_and_a_league_not_live_none(
         assert step.status == "skipped" and step.detail.startswith(why), step.detail
         assert not any("#pickandroll-lineup-moves" in u for u, _ in browser.opened)
         assert len(asked) == 2  # nothing opened: the plan on the fresh read stands
+
+
+WAITING = {
+    "reason": "the tip-off of NYK's game today is not known: a comeback that needs a drop waits",
+    "players": [5],
+    "steps": [],
+    "comeback": True,
+    "waits": True,
+}
+
+
+def test_a_comeback_waiting_for_a_tip_off_is_named_in_every_passs_report(tmp_path):
+    """#556: it would wait all day in silence: the moves pass says so and why, and so does the
+    line of the league in the lineup run's check."""
+    said = f"comeback of 5 waits: {WAITING['reason']}"
+    clock = Clock("2026-11-16 09:15")
+    answers, _, _ = cleared_answers(clock, {**STEPS_LIVE, "comebacks": [], "skipped": [WAITING]})
+    browser = FakeBrowser(clock=clock)
+    ctx = make_ctx(FakeAPI(answers), clock, tmp_path, routine="morning", browser=browser)
+    step = run("morning", ctx, "http://api").find("comebacks")
+    assert (step.status, step.detail) == ("skipped", f"252098: {said}")
 
 
 def test_no_cleared_player_asks_for_no_lineup_steps(tmp_path):

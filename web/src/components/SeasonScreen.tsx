@@ -625,7 +625,7 @@ const OWN_COLUMNS: { key: AvailableSortKey; label: string; num?: boolean; title?
     key: "games",
     label: "G",
     num: true,
-    title: "games he plays in the rest of this week, from today: ESPN's schedule less the out rule (O, INJ, OFS, SUSP, NA), or a Basketball Monster weekly export when one covers the week",
+    title: "games he plays in the rest of this week, from today: the NBA schedule less the out rule (O, INJ, OFS, SUSP, NA), or a Basketball Monster weekly export when one covers the week",
   },
   { key: "games_next3", label: "G 3wk", num: true, title: "games he plays in the three weeks after this one" },
 ];
@@ -2275,7 +2275,7 @@ function SeasonFooter({ s, now }: { s: SeasonView; now: number }) {
       <span title={s.calendar_estimated ? "no week dates read from Yahoo: Monday-to-Sunday weeks assumed" : "the week dates read from the league's team page"}>
         {s.calendar_estimated == null ? "no calendar" : `${s.end_week ?? "?"} weeks${s.calendar_estimated ? " (estimated)" : ""}`}
       </span>
-      <span title="the NBA schedule behind the games-left counts (ESPN)">{s.schedule.last ? `schedule to ${s.schedule.last}` : "no schedule"}</span>
+      <span title="the NBA schedule behind the games-left counts, its next seven days checked daily against Hashtag Basketball">{s.schedule.last ? `schedule to ${s.schedule.last}` : "no schedule"}</span>
       {waivers.length > 0 && <span>{waivers.join(" · ")}</span>}
       <span className="grow" />
       <span>
