@@ -9,6 +9,12 @@ lineup only. Yahoo's lineup for a day is the team page shown for it (``lineup/<t
 or for today the team page read today. A day with neither is listed as not read, and a private
 league's payload names the pages for the user's Chrome to open (``needs``).
 
+The roster is the team page's, and so is each player's status, unless a page of mine for today or
+a later day was read after it (#560): a lineup run opens today's dated page, which is kept as the
+day's lineup and never as the roster, so its statuses are laid over the roster's here
+(:func:`page_statuses`, :func:`on_page`). For the lineup alone: the moves, the queue and a
+comeback that needs a drop stay on the roster as read.
+
 Every recommended day is slot by slot with player ids, for whatever applies it later; nothing
 here applies a lineup. The first alerts are the held players whose status cleared: each blocks
 every add until he is activated (Yahoo's rule).
@@ -24,7 +30,7 @@ import os
 import threading
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -34,7 +40,7 @@ from ..season import lineup as lu
 from ..season import moves as mv
 from ..season import weekly as wk
 from ..season.calendar import Week
-from ..season.state import SLOTS_PAGE, RosterSpot, SeasonSettings, lineup_key, roster_key
+from ..season.state import SLOTS_PAGE, Part, RosterSpot, SeasonSettings, lineup_key, roster_key
 from ..sources.yahoo import public
 from . import season_week as sw
 from .season_moves import Built, cleared_payload
@@ -72,6 +78,99 @@ def yahoo_reads(season: Season, team: int, today: date) -> dict[date, Read]:
     if today not in out and read is not None and _local(read[0]) == today:
         out[today] = (season.rosters.get(team, ()), read[0], "team page")
     return out
+
+
+def page_statuses(
+    parts: Mapping[str, Part], team: int | None, today: date
+) -> dict[int, str | None]:
+    """My players' statuses on the newest of ``team``'s pages for today or a later day, when it
+    was read after the roster (#560); empty when none was. Every dated page shows the status of
+    the moment it is read, whatever its day. As the page printed them, so one with no status is
+    None: the pool, which may be older, never fills it in."""
+    roster = parts.get(roster_key(team)) if team is not None else None
+    if roster is None:
+        return {}
+    newer = [
+        part
+        for key, part in parts.items()
+        if key.startswith(f"lineup/{team}/")
+        and date.fromisoformat(key[-10:]) >= today
+        and part.fetched_at > roster.fetched_at
+    ]
+    if not newer:
+        return {}
+    spots = max(newer, key=lambda part: part.fetched_at).data.get("spots", [])
+    return {sp.player.yahoo_id: sp.player.status for sp in (RosterSpot.from_dict(x) for x in spots)}
+
+
+def on_page(built: Built, statuses: Mapping[int, str | None]) -> Built:
+    """``built`` with my players' ``statuses`` (:func:`page_statuses`) laid over the roster as
+    read, for the lineup alone (#560). Who is on the roster and in which slot stays as read.
+
+    A player whose status now says otherwise about whether they play loses the weekly export's
+    count of their games this week, and one who plays again their return date: both were made for
+    the status before. A held player takes the new status only when no comeback's drop changes
+    with it: one cleared with an active spot open is activated, and one cleared on a full roster
+    waits for the next roster read, as does everything else about a comeback that needs a drop."""
+    p = built.as_read
+    week = p.horizons["week"][0]
+    games = dict(week.games) if week.games is not None else None
+    returns = dict(p.returns)
+
+    def fresh(k: int, player: Player) -> Player:
+        return replace(player, status=statuses[k]) if k in statuses else player
+
+    def out(k: int, player: Player) -> bool:
+        return wk.is_out(player, True, k in p.no_games)
+
+    def take(k: int, player: Player) -> None:
+        now = out(k, fresh(k, player))
+        if now == out(k, player):
+            return
+        if games is not None:
+            games.pop(k, None)
+        if not now:
+            returns.pop(k, None)
+
+    for k, player in p.roster:
+        take(k, player)
+    # Whom a player cleared on the roster read drops is that read's choice: the stash threshold
+    # reads the active players' statuses, so it is named here before they change.
+    sends = _sends(p)
+    problem = replace(
+        p,
+        roster=tuple((k, fresh(k, player)) for k, player in p.roster),
+        activation={**p.activation, **{k: sends[k][0] for k, _ in mv.cleared(p) if k in sends}},
+    )
+    sends = _sends(problem)
+    held = dict(p.held)
+    for k in sorted(held, key=lambda k: -p.value.get(k, 0.0)):
+        if fresh(k, held[k]) == held[k]:
+            continue
+        trial = replace(
+            problem,
+            held=tuple((j, fresh(j, x) if j == k else x) for j, x in problem.held),
+            returns={j: d for j, d in problem.returns.items() if j != k}
+            if out(k, held[k]) and not out(k, fresh(k, held[k]))
+            else problem.returns,
+        )
+        if _sends(trial) == sends:
+            problem = trial
+            take(k, held[k])
+    return replace(
+        built,
+        real=replace(
+            problem,
+            returns=returns,
+            horizons={**p.horizons, "week": (replace(week, games=games), *p.horizons["week"][1:])},
+        ),
+    )
+
+
+def _sends(p: mv.MoveProblem) -> dict[int, tuple[int, bool]]:
+    """Whom each comeback of this week drops, moves or none, and whether it is a return still to
+    come: a player due back this week who is cleared today may send the same one, only sooner."""
+    return {c.player: (c.drop, c.returning) for c in mv.comebacks(p, "week", ())}
 
 
 def final_reads(
