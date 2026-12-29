@@ -266,6 +266,11 @@ class HttpFetch:
             opener=self._opener,
         )
 
+    def once(self) -> Fetch:
+        """This fetch in its turn on the pacer, one try and no cool-off started (:func:`once`)."""
+        pacer = self.pacer
+        return self if pacer is None else lambda url: pacer.read(url, lambda: self._get(url))
+
     def __call__(self, url: str, form: Mapping[str, str] | None = None) -> str:
         if self.pacer is None or not is_yahoo(url):
             wait = self._last + self.interval - time.monotonic()
@@ -331,6 +336,13 @@ def unpaced(fetch: Fetch) -> Fetch:
     page posts start (a private league's extras) never wait on, nor are refused by, the daily
     refresh's limit."""
     return fetch.unpaced() if isinstance(fetch, HttpFetch) else fetch
+
+
+def once(fetch: Fetch) -> Fetch:
+    """``fetch`` for a read that gives way to every other (#560): it takes its turn on the Yahoo
+    pacer and is refused during the cool-off like any read, but tries once, and a rate limit it
+    meets starts no cool-off that would stop a refresh."""
+    return fetch.once() if isinstance(fetch, HttpFetch) else fetch
 
 
 # --------------------------------------------------------------------------- urls
@@ -457,7 +469,8 @@ def players_from_v3(body: Any) -> list[dict[str, Any]]:
     return out
 
 
-def _json(fetch: Fetch, url: str) -> Any:
+def read_json(fetch: Fetch, url: str) -> Any:
+    """``url`` read and parsed; :class:`FetchError` when it is not JSON."""
     text = fetch(url)
     try:
         return json.loads(text)
@@ -503,7 +516,7 @@ def refresh_parts(
         return Part(key, clock(), PUBLIC, data)
 
     out: list[Part] = []
-    read = settings_from_v3(_json(fetch, settings_url(league)))
+    read = settings_from_v3(read_json(fetch, settings_url(league)))
     if read is None:
         raise PrivateLeague(
             f"Yahoo serves no public league {league}: open its pages in Chrome with the extension"
@@ -521,7 +534,7 @@ def refresh_parts(
     except (FetchError, pages.PageError):
         pass
     step("settings page")
-    out.append(part("players", players_from_v3(_json(fetch, players_url(league)))))
+    out.append(part("players", players_from_v3(read_json(fetch, players_url(league)))))
     step("player pool")
     league_page = pages.parse_league_page(fetch(league_url(league)))
     out.append(part("league", {k: league_page[k] for k in ("name", "teams", "matchups")}))

@@ -855,6 +855,7 @@ const TRIGGER: Record<LineupRunLog["trigger"] | StartActiveRunLog["trigger"], st
   routine: "routine",
   routine_late: "late routine",
   routine_moves: "moves pass's comeback",
+  routine_tip: "tip-off check",
   routine_evening: "evening routine",
   routine_daily: "daily routine",
   panel: "side panel",
@@ -1217,7 +1218,7 @@ const PASS_RESULT_WORDS: Record<string, string> = {
   set: "set",
   nothing_to_do: "nothing to do",
 };
-const PASS_TRIGGER_WORDS: Record<RoutinePass["trigger"], string> = { routine: "Morning", routine_late: "Late", routine_evening: "Evening" };
+const PASS_TRIGGER_WORDS: Record<RoutinePass["trigger"], string> = { routine: "Morning", routine_late: "Late", routine_evening: "Evening", routine_tip: "Tip-off" };
 /** How long a closed pass's line stays on the Queue screen. */
 export const PASS_END_SHOWN_MS = 10 * 60_000;
 

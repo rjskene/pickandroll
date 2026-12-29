@@ -203,6 +203,7 @@ from . import (
     season_scorecard,
     season_status,
     season_strategy,
+    season_tipcheck,
     season_trades,
     season_verdicts,
     sim_bids,
@@ -623,6 +624,8 @@ class SeasonService:
         self._activations: dict[tuple[str, date], dict[int, int]] = {}
         #: Where a page's solve runs (tests run it at once).
         self.page_solves: Executor = _PAGE_SOLVES
+        #: The player pool the last tip-off check read, and when (#560): the pickup's, never saved.
+        self.tip_pool: tuple[datetime, dict[int, str | None]] | None = None
         self.flags_cache = season_moves.MovesCache()
         self.strategy_runs = season_strategy.Runs()
         #: The strategy engine's programs run in the background process pool; 1: in process.
@@ -1306,10 +1309,12 @@ class SeasonService:
         return {"league": league, **out}
 
     # ------------------------------------------------------------------ the lineup executor
-    def lineup_steps(self, league: str, day: date | None) -> dict[str, Any]:
+    def lineup_steps(
+        self, league: str, day: date | None, statuses: Mapping[int, str | None] | None = None
+    ) -> dict[str, Any]:
         """The lineup executor's steps for ``day``, today by default (#170): the Lineup view's
         day of its week, never solved again; in a live league with the live guard now
-        (``live``, #170 PR 3)."""
+        (``live``, #170 PR 3). ``statuses``: as :meth:`lineup`."""
         base, _ = self._base(league)
         now = self.clock()
         today = nba_today(now)
@@ -1321,7 +1326,7 @@ class SeasonService:
         lineup = None
         if week is not None and base.my_team_id is not None:
             try:
-                lineup = self.lineup(league, None, week)
+                lineup = self.lineup(league, None, week, statuses)
             except HTTPException as exc:
                 if exc.status_code != 404:
                     raise
@@ -2616,6 +2621,35 @@ class SeasonService:
         ``season_pretip.done_of``."""
         return season_pretip.record(self.data_dir, nba_today(self.clock()), run)
 
+    # ------------------------------------------------------------------ the tip-off check (#560)
+    def tipcheck_due(self) -> dict[str, Any]:
+        """Whether a tip-off's status check is due now (``season_tipcheck.due``), with the private
+        league. Nothing here reads Yahoo."""
+        now = self.clock()
+        today = nba_today(now)
+        folder = self.data_dir / SCHEDULE_DIR
+        tips = nba_schedule.load_tips(today, folder)
+        games = bool(nba_schedule.load_teams(today, folder))
+        stopped = season_autopilot.stopped(self.data_dir)
+        out = season_tipcheck.due(self.data_dir, now, today, tips, stopped, games)
+        return {**out, "league": self.private_league()}
+
+    def tipcheck_read(self) -> dict[str, Any]:
+        """One check: the pool read once, and what each league asks for."""
+        from . import season_tipcheck_run  # it reads this module: imported when used
+
+        return season_tipcheck_run.read(self)
+
+    def tipcheck_pickup(self, league: str) -> dict[str, Any]:
+        """The private league's same-day pickup after a check."""
+        from . import season_tipcheck_run
+
+        return season_tipcheck_run.pickup(self, league)
+
+    def log_tipcheck_run(self, run: season_tipcheck.TipcheckRun) -> dict[str, Any]:
+        """One check on today's day file."""
+        return season_tipcheck.record(self.data_dir, nba_today(self.clock()), run)
+
     def claim_page_due(self) -> dict[str, Any]:
         """The one read of Yahoo's page of a pending claim (#345 step 0): due until a read is on
         file, then never again. The league is the first public league by id whose moves
@@ -3034,9 +3068,16 @@ class SeasonService:
             out["reason"] = qa.SWITCHED_ON
         return out
 
-    def lineup(self, league: str, system: str | None, week: int | None) -> dict[str, Any]:
+    def lineup(
+        self,
+        league: str,
+        system: str | None,
+        week: int | None,
+        statuses: Mapping[int, str | None] | None = None,
+    ) -> dict[str, Any]:
         """The Lineup view (#107): my recommended starters for each day of ``week`` (this one
-        by default) against Yahoo's lineup as read."""
+        by default) against Yahoo's lineup as read. ``statuses`` are my players' as the tip-off
+        check just read them (#560), over every page's: a look in memory, nothing recorded."""
         system = self._system(league, system)
         base, is_public = self._base(league)
         today = nba_today(self.clock())
@@ -3046,19 +3087,22 @@ class SeasonService:
         begun = self._begun(today)
         chosen = tuple(sorted(built.as_read.activation.items()))
         key = (league, system, "lineup", week, today, self._moves_stamp(league), begun, chosen)
+        if statuses is not None:
+            key = (*key, tuple(sorted((k, v or "") for k, v in statuses.items())))
 
         def make() -> dict[str, Any] | None:
             parts = load_parts(self.data_dir, league)
             season = Season.from_parts(base, parts)
             # A dated page of mine read after the roster: its statuses, for the lineup (#560).
-            statuses = season_lineup.page_statuses(parts, season.settings.my_team_id, today)
-            fresh = season_lineup.on_page(built, statuses) if statuses else built
+            newer = season_lineup.page_statuses(parts, season.settings.my_team_id, today)
+            newer |= statuses or {}
+            fresh = season_lineup.on_page(built, newer) if newer else built
             return season_lineup.payload(fresh, season, today, week, is_public, begun)
 
         out = self.moves_cache.get(key, make)
         if out is None:
             raise HTTPException(404, f"week {week} of league {league} has no lineup to show")
-        if out.get("this_week"):
+        if out.get("this_week") and statuses is None:
             # The day's sits on record, for the weekly record to tell from games lost (#482). A
             # record that fails is logged and the lineup still answers: the executor and the
             # digest read it, and a lost record only counts those games as lost again.
@@ -4448,7 +4492,8 @@ class PassOpen(BaseModel):
     #: for a moves pass, the entries it will check.
     kind: Literal["moves", "lineup"]
     #: ``routine_evening`` opens a moves pass only (#209): the evening has no lineup pass.
-    trigger: Literal["routine", "routine_late", "routine_evening"]
+    #: ``routine_tip`` opens a lineup pass only: a tip-off's status check (#560).
+    trigger: Literal["routine", "routine_late", "routine_evening", "routine_tip"]
     leagues: list[str] = Field(min_length=1)
     entries: list[str] | None = None
 
@@ -4861,6 +4906,27 @@ def register(
     def post_pretip_run(run: season_pretip.PretipRun) -> dict[str, Any]:
         """One attempt of a slate's pre-tip pass, for the day file (#355)."""
         return service.log_pretip_run(run)
+
+    @app.get("/autopilot/tipcheck/due")
+    def get_tipcheck_due() -> dict[str, Any]:
+        """Whether a status check before a tip-off is due now, and for which (#560)."""
+        return service.tipcheck_due()
+
+    @app.post("/autopilot/tipcheck/read")
+    async def post_tipcheck_read() -> dict[str, Any]:
+        """One status check: Yahoo's player pool read once, the leagues whose page to open and the
+        private league's push (#560). Refused while the check is off."""
+        return await asyncio.to_thread(service.tipcheck_read)
+
+    @app.get("/seasons/{league}/tipcheck/pickup")
+    async def get_tipcheck_pickup(league: str = league_id) -> dict[str, Any]:
+        """The private league's same-day pickup and its push text (#560)."""
+        return await asyncio.to_thread(service.tipcheck_pickup, league)
+
+    @app.post("/autopilot/tipcheck/runs")
+    def post_tipcheck_run(run: season_tipcheck.TipcheckRun) -> dict[str, Any]:
+        """One status check, for the day file (#560)."""
+        return service.log_tipcheck_run(run)
 
     @app.get("/autopilot/claim-page/due")
     def get_claim_page_due() -> dict[str, Any]:

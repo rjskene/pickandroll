@@ -27,6 +27,8 @@
     // claims. Its own trigger, since the daily's run (``routine``) and the pre-tip pass's
     // (``routine_late``) own the day's lineup and the worker sets a day once a pass.
     "pickandroll-lineup-moves": "routine_moves",
+    // The status check before a tip-off (#560): the day's starters only, no comeback.
+    "pickandroll-lineup-tip": "routine_tip",
     "pickandroll-lineup-moves-chain": "routine_moves",
   };
   /** The slot codes the API's steps use. */
@@ -837,7 +839,7 @@
     failed: "failed",
     stopped: "stopped by STOP",
   };
-  const TRIGGER_WORDS = { routine: "routine", routine_late: "late routine", routine_moves: "moves pass's comeback", panel: "side panel" };
+  const TRIGGER_WORDS = { routine: "routine", routine_late: "late routine", routine_moves: "moves pass's comeback", routine_tip: "tip-off check", panel: "side panel" };
 
   /** The panel's line for the league's last run from this browser (the worker keeps it): "2026-10-24
    * · side panel: would set 2 moves, 3 min ago". ``when`` is its age in words. */

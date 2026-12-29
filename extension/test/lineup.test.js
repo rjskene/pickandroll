@@ -99,6 +99,10 @@ const keys = (value, out = []) => {
 test("a run starts only from the routine's fragments; any other visit only shows the strip", () => {
   assert.equal(X.triggerOf("#pickandroll-lineup"), "routine");
   assert.equal(X.triggerOf("#pickandroll-lineup-late"), "routine_late");
+  // A status check before a tip-off (#560) names when it started, and runs no comeback's drop.
+  assert.equal(X.triggerOf("#pickandroll-lineup-tip@1735"), "routine_tip");
+  assert.equal(X.slateOf("#pickandroll-lineup-tip@1735"), "1735");
+  assert.equal(X.comebackMoveOf("routine_tip"), null);
   for (const h of ["", "#", "#top", "#pickandroll", "#pickandroll-moves", null, undefined]) assert.equal(X.triggerOf(h), null);
 });
 
