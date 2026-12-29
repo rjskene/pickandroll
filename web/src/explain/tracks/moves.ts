@@ -142,7 +142,7 @@ export const moves: Track = {
         },
         {
           text: "Three weeks: weeks 2 to 4 against the field",
-          sub: ["the mean of per-opponent odds; every roster legal, an O or INJ out until ESPN's return date"],
+          sub: ["the mean of per-opponent odds; every roster legal, an O or INJ out until their [return-date|return date]"],
         },
         {
           text: "[season-first|Season first]: the rest of the season sits beside both, in value units",
@@ -197,7 +197,7 @@ export const moves: Track = {
           sub: [
             "net positive: above the pool's average",
             "not beaten by the best available add by the [floor|protection floor]",
-            "back this season, an INJ from their ESPN return date; out, they go to an open IL slot",
+            "back by the league's last day, an INJ from their [return-date|return date]; out, they go to an open IL slot",
           ],
         },
         {
@@ -219,7 +219,7 @@ export const moves: Track = {
           sub: ["it says what it held back, and what the guarded set forgoes"],
         },
       ],
-      source: ["docs/ADD_DROP.md · the keep rule, the season guard, my own players' lift", "season/moves.py, season/lift.py"],
+      source: ["docs/ADD_DROP.md · the keep rule, the season guard, my own players' lift, return dates", "season/moves.py, season/lift.py"],
       example: {
         title: "Six players on my roster, one add on offer",
         lead: [
