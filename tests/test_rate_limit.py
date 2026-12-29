@@ -126,6 +126,67 @@ def test_a_wait_the_caller_refuses_gives_up_at_once():
     assert clock.slept == [] and answers.urls == [PAGE] and pacer.left() == 900.0
 
 
+# ---------------------------------------------------------------- the read that gives way (#560)
+def test_after_the_check_meets_the_limit_the_next_read_waits_the_first_backoff():
+    fetch, answers, clock, pacer = reader(999, 200)
+    with pytest.raises(public.RateLimited) as caught:
+        public.once(fetch)(PAGE)
+    assert not caught.value.cooling and answers.urls == [PAGE] and clock.slept == []
+    clock.t += 10.0
+    # A refresh's read right after goes out once the minute is over, and not refused.
+    assert pacer.left() is None and fetch(PAGE) == "<html>2</html>"
+    assert clock.slept == [50.0] and pacer.held() is None
+
+
+def test_the_checks_hold_lasts_yahoos_retry_after():
+    fetch, answers, clock, _ = reader(429, 200, retry_after=100)
+    with pytest.raises(public.RateLimited):
+        public.once(fetch)(PAGE)
+    assert fetch(PAGE) == "<html>2</html>" and clock.slept == [100.0]
+    # Too long to wait out: refused, nothing sent, until it ends.
+    fetch, answers, clock, _ = reader(429, 200, retry_after=600)
+    with pytest.raises(public.RateLimited):
+        public.once(fetch)(PAGE)
+    with pytest.raises(public.RateLimited) as caught:
+        fetch(PAGE)
+    assert caught.value.cooling and caught.value.retry_after == 600.0
+    assert answers.urls == [PAGE] and clock.slept == []
+    clock.t += 600.0
+    assert fetch(PAGE) == "<html>2</html>"
+
+
+def test_a_job_with_no_time_for_the_hold_sends_nothing():
+    fetch, answers, clock, pacer = reader(999, 200)
+    with pytest.raises(public.RateLimited):
+        public.once(fetch)(PAGE)
+    fetch.may_wait = lambda seconds: False
+    with pytest.raises(public.RateLimited) as caught:
+        fetch(PAGE)
+    assert caught.value.cooling and caught.value.retry_after == 60.0
+    assert answers.urls == [PAGE] and clock.slept == [] and pacer.left() is None
+
+
+@pytest.mark.parametrize("met_by", ["the check", "a refresh"])
+def test_the_check_reads_nothing_for_a_cool_off_after_any_rate_limit(met_by):
+    fetch, answers, clock, _ = reader(999, 200)
+    check = public.once(fetch)
+    if met_by == "the check":
+        with pytest.raises(public.RateLimited):
+            check(PAGE)
+    else:
+        fetch(PAGE)
+    sent, met = len(answers.urls), clock.t
+    if met_by == "a refresh":
+        met -= 60.0
+    for after in (60.0, 899.0):
+        clock.t = met + after
+        with pytest.raises(public.RateLimited) as caught:
+            check(PAGE)
+        assert caught.value.cooling and len(answers.urls) == sent
+    clock.t = met + 900.0
+    assert check(PAGE) and len(answers.urls) == sent + 1
+
+
 def test_a_refresh_job_waits_only_inside_its_deadline():
     job = RefreshJob(LEAGUE, deadline=300.0)
     assert job.may_wait(60.0) and job.may_wait(120.0)

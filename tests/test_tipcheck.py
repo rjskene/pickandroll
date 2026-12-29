@@ -205,24 +205,6 @@ def test_the_gain_in_words_has_no_figure():
     assert not any(c.isdigit() for text in said for c in text)
 
 
-def test_the_polite_read_tries_once_and_starts_no_cool_off():
-    waits: list[float] = []
-    pacer = public.Pacer(clock=lambda: 0.0, sleep=waits.append)
-
-    class Limited:
-        tries = 0
-
-        def open(self, req, timeout):
-            self.tries += 1
-            raise public.urllib.error.HTTPError(req.full_url, 999, "limit", {}, None)
-
-    opener = Limited()
-    fetch = public.HttpFetch(pacer=pacer, opener=opener, sleep=waits.append)
-    with pytest.raises(public.RateLimited):
-        public.once(fetch)(public.players_url("1"))
-    assert opener.tries == 1 and waits == [] and pacer.left() is None
-
-
 # --------------------------------------------------------------------------- the API's read
 @pytest.fixture
 def client(tmp_path):
@@ -444,7 +426,8 @@ def test_the_private_leagues_scratch_is_pushed_with_who_to_start_and_never_twice
     assert out["leagues"] == []
     p = out["private"]
     assert p["news"] == [{"player": STARTER, "out": True}] and p["pickup"] is False
-    assert STARTER_NAME in p["title"] and f"{STARTER_NAME} (" in p["markdown"]
+    assert p["title"].startswith(f"{STARTER_NAME} out: start ") and LEAGUE not in p["title"]
+    assert f"{STARTER_NAME} (" in p["markdown"]
     assert "- Start " in p["markdown"] and "Nothing was clicked." in p["markdown"]
     told = {
         "tips": [NOW.isoformat()],
@@ -497,6 +480,7 @@ def test_the_pickup_is_a_free_agent_who_plays_tonight_and_is_not_out(client):
     first = client.get(f"/seasons/{LEAGUE}/tipcheck/pickup").json()
     assert first["move"] is not None, first["reason"]
     text = first["markdown"]
+    assert first["title"].startswith("Same-day pickup: add ")
     assert "Started games this week:" in text and "The gain is " in text
     assert "Nothing was clicked." in text
     # Ruled out themselves, the next one is named.
@@ -528,6 +512,35 @@ def test_with_nobody_on_the_bench_the_push_says_so_and_a_pickup_follows(client):
     out = r.json()
     assert out["move"] is None
     assert out["markdown"] == f"No same-day pickup: {out['reason']}.\n"
+
+
+def test_the_title_leads_with_the_news_and_then_who_to_start():
+    names = {1: "Player A", 2: "Player B", 3: "Player C"}
+
+    def title(found, steps=(), returns=()):
+        t, _ = tc.message(found, steps, returns, names, {}, None, at("17:35"))
+        return t
+
+    def step(player, frm, to, other=None):
+        return {"player": player, "from_slot": frm, "to_slot": to, "with": other}
+
+    def said(k, out):
+        base = {"player": k, "name": names[k], "nba_team": "LAL", "slot": "C"}
+        return {**base, "from": None, "to": None, "out": out}
+
+    out = said(1, True)
+    assert title([out], [step(2, "BN", "C", 1)]) == "Player A out: start Player B"
+    # C only moves through the bench on the way to A's slot: B is the one who comes in.
+    via = [step(2, "BN", "Util", 3), step(3, "BN", "C", 1)]
+    assert title([out], via) == "Player A out: start Player B"
+    assert title([out]) == "Player A out: nobody on the bench fits"
+    back = said(2, False)
+    assert title([back], [step(2, "BN", "C", 3)]) == "Player B cleared: start them"
+    assert title([back], returns=[{"player": 2, "slot": "IL"}]) == "Player B cleared: off the IL"
+    assert title([back]) == "Player B cleared: keep them in"
+    assert title([out, back], [step(2, "BN", "C", 1)]) == (
+        "Player A out, Player B cleared: start them"
+    )
 
 
 def test_the_pickup_is_the_private_leagues_and_needs_a_fresh_pool(client):

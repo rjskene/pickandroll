@@ -1297,8 +1297,11 @@ time, at my players whose games have not begun.
   - `lead_min` (25) and `until_min` (5): a tip-off's window runs from 25 to 5 minutes before it.
     Tip-offs whose windows are open together share one check.
 - *The read* is one request, Yahoo's player pool, the same players for every league. No export, no
-  refresh and no solve. It takes its turn on the Yahoo pacer, tries once, and starts no cool-off
-  that would stop a refresh.
+  refresh and no solve. It takes its turn on the Yahoo pacer and tries once.
+  - A rate limit it meets holds every paced Yahoo read for a minute, or for Yahoo's `Retry-After`
+    when that is longer; over two minutes, the reads are refused until it ends instead.
+  - After any rate limit the check reads nothing for the fifteen minutes of a cool-off, whatever
+    tip-off's window is open; one that passes is reported missed as usual.
 - *News* is a player of mine who went out, or was cleared, since the last read of my team's page.
   Going from healthy to game-time decision is none, nor is a player whose game began. The day file
   keeps when the pool first showed each one. A league without news is not judged and not opened.

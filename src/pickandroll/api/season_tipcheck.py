@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -431,8 +431,44 @@ def _tip(tips: Mapping[str, str] | None, team: str | None) -> str:
         return ""
 
 
+def _title(
+    found: Sequence[Mapping[str, Any]],
+    steps: Sequence[Mapping[str, Any]],
+    returns: Sequence[Mapping[str, Any]],
+    who: Callable[[int], str],
+) -> str:
+    """The push's title, read on a lock screen: the news, then what to do about it."""
+    parts = []
+    for out, word in ((True, "out"), (False, "cleared")):
+        if some := [n["name"] for n in found if n["out"] is out]:
+            more = f" and {len(some) - 2} more" if len(some) > 2 else ""
+            parts.append(f"{', '.join(some[:2])}{more} {word}")
+    # Who comes into the lineup: off the bench, less a starter a step only moved through it.
+    came, went = [], set()
+    for s in steps:
+        k, other = s["player"], s.get("with")
+        if s["to_slot"] == lu.BENCH:
+            came, went = [x for x in came if x != k], went | {k}
+        elif s["from_slot"] == lu.BENCH:
+            came += [k] if k not in went else []
+            went -= {k}
+            if other is not None and other in came:
+                came.remove(other)
+            elif other is not None:
+                went.add(other)
+    news = {n["player"] for n in found}
+    if came:
+        todo = "start " + ", ".join("them" if [k] == came and k in news else who(k) for k in came)
+    elif returns:
+        todo = "off the IL"
+    elif any(n["out"] for n in found):
+        todo = "nobody on the bench fits"
+    else:
+        todo = "keep them in"
+    return f"{', '.join(parts)}: {todo}"
+
+
 def message(
-    league: str,
     found: Sequence[Mapping[str, Any]],
     steps: Sequence[Mapping[str, Any]],
     returns: Sequence[Mapping[str, Any]],
@@ -443,14 +479,14 @@ def message(
     kept: Collection[int] = (),
 ) -> tuple[str, str]:
     """The private league's push, title and text: who is out or cleared, and the lineup changes
-    that follow; ``kept``, starters told out before and playing after all, keep their slots. Names, teams, slots and times only: no number from Basketball Monster."""
+    that follow; ``kept``, starters told out before and playing after all, keep their slots.
+    Names, teams, slots and times only: no number from Basketball Monster."""
 
     def who(k: int) -> str:
         return names.get(k, f"player {k}")
 
     outs = [n for n in found if n["out"]]
-    head = ", ".join(n["name"] for n in (outs or found)[:3])
-    title = f"pickandroll {league}: {head} {'out' if outs else 'cleared'}"
+    title = _title(found, steps, returns, who)
     lines = [
         f"- {n['name']} ({n['nba_team']}) is {'out' if n['out'] else 'cleared to play'}"
         f" ({n['to'] or 'no status'}, was {n['from'] or 'no status'}){_tip(tips, n['nba_team'])}"
@@ -476,7 +512,6 @@ def message(
 
 
 def pickup_message(
-    league: str,
     move: Mapping[str, Any] | None,
     names: Mapping[int, str],
     teams: Mapping[int, str | None],
@@ -485,15 +520,16 @@ def pickup_message(
 ) -> tuple[str, str]:
     """The pickup's push: the add with its drop, the week's started games before and after and
     whether the gain is games or per game; or why there is none."""
-    title = f"pickandroll {league}: same-day pickup"
     if move is None:
-        return title, f"No same-day pickup: {reason}.\n"
+        return "No same-day pickup tonight", f"No same-day pickup: {reason}.\n"
 
     def who(k: int) -> str:
         name = names.get(k, f"player {k}")
         return f"{name} ({teams[k]})" if teams.get(k) else name
 
     add, drop = move["add"], move["drop"]
+    title = f"Same-day pickup: add {names.get(add, f'player {add}')}"
+    title += "" if drop is None else f", drop {names.get(drop, f'player {drop}')}"
     held = move.get("held") or {}
     lines = []
     if held.get("player"):

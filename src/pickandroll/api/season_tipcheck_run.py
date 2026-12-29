@@ -233,7 +233,6 @@ def _private(
         short = bool(outs) and s["games"]["after"] < (before["games"] or {"yahoo": 0})["yahoo"]
     names = {m.player: m.name for m in mine}
     title, text = tc.message(
-        league,
         told,
         steps,
         returns,
@@ -380,7 +379,7 @@ def pickup(service: SeasonService, league: str) -> dict[str, Any]:
         move, reason = _best(service, league, built, season, free, waiting, began)
     names = {k: x.name for k, x in (*p.roster, *p.held, *p.candidates)}
     teams = {k: x.nba_team for k, x in (*p.roster, *p.held, *p.candidates)}
-    title, text = tc.pickup_message(league, move, names, teams, tips, reason)
+    title, text = tc.pickup_message(move, names, teams, tips, reason)
     return {
         "league": league,
         "date": today.isoformat(),
