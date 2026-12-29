@@ -58,7 +58,7 @@ export function DailyFlow() {
   const h = 40;
   const step = h + 16;
   return (
-    <svg viewBox="0 0 420 244" role="img" aria-label="The daily routine's steps, in order; after the refresh, ESPN's copies are checked">
+    <svg viewBox="0 0 420 244" role="img" aria-label="The daily routine's steps, in order; after the refresh, the inputs are checked">
       <Arrow id="ex-ah-daily" />
       {CHAIN.map((it, i) => {
         const row = Math.floor(i / 3);
@@ -84,7 +84,7 @@ export function DailyFlow() {
         each step a line in the run's log, eight in the marker; a failed step alerts
       </text>
       <text className="sm" x="10" y="200">
-        after the refresh, ESPN's copies checked: a stale one fails its step, stops nothing
+        after the refresh, the inputs checked: a stale one fails its step, stops nothing
       </text>
       <text className="sm" x="10" y="214">
         a routine outside its window refuses to run
