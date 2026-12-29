@@ -80,7 +80,7 @@ SIGNAL_NAMES: Mapping[str, str] = {
     "value": "value gap",
     "opportunity": "opportunity",
 }
-#: Yahoo's and ESPN's positions in the three groups an injury opens minutes in.
+#: Yahoo's and Basketball Monster's positions in the three groups an injury opens minutes in.
 GROUPS: Mapping[str, str] = {
     "PG": "G",
     "SG": "G",
@@ -128,15 +128,18 @@ class Projection:
 
 @dataclass(frozen=True)
 class Injury:
-    """A player on the injury report: his NBA team, position groups, status and return date."""
+    """A player with an injury (Basketball Monster's weekly export, #556): the NBA team, the
+    position groups, whether the status is out, and the return date."""
 
     name: str
     nba_team: str
     groups: frozenset[str]
-    status: str
+    out: bool
     returns: date | None
     #: His projected minutes a game, when the projection has him.
     mpg: float | None = None
+    #: Out for the season: ``returns`` is then only a day past it, never shown.
+    season_out: bool = False
 
 
 @dataclass(frozen=True)
@@ -313,17 +316,15 @@ def value_gap(p: Pickup, inputs: Inputs) -> Signal:
 
 def opportunity(p: Pickup, inputs: Inputs) -> Signal:
     """Teammates at his position out at least :data:`OUT_DAYS` days, by their projected minutes
-    over :data:`OPPORTUNITY_FULL`; nothing while he is out himself (Yahoo's status or ESPN's
-    report), since the minutes are not his to take."""
+    over :data:`OPPORTUNITY_FULL`; nothing while he is out himself (Yahoo's status or the
+    injury list's), since the minutes are not his to take."""
     mine = position_groups(p.positions)
     if not p.nba_team or not mine or (p.status or "").upper() in OUT_CODES:
         return NOTHING
     me = normalize_name(p.name)
     team = p.nba_team.upper()
     if any(
-        normalize_name(i.name) == me
-        and i.nba_team.upper() == team
-        and i.status.strip().lower() == "out"
+        normalize_name(i.name) == me and i.nba_team.upper() == team and i.out
         for i in inputs.injuries
     ):
         return NOTHING
@@ -333,7 +334,7 @@ def opportunity(p: Pickup, inputs: Inputs) -> Signal:
         for i in inputs.injuries
         if i.nba_team.upper() == team
         and normalize_name(i.name) != me
-        and i.status.strip().lower() == "out"
+        and i.out
         and i.returns is not None
         and i.returns >= until
         and i.groups & mine
@@ -344,18 +345,23 @@ def opportunity(p: Pickup, inputs: Inputs) -> Signal:
     score = _clip(minutes / OPPORTUNITY_FULL)
 
     def who(i: Injury) -> str:
-        return f"{i.name} ({'/'.join(sorted(i.groups))}) out, est. return {_day(i.returns)}"  # type: ignore[arg-type]
+        until = "for the season" if i.season_out else f"est. return {_day(i.returns)}"  # type: ignore[arg-type]
+        return f"{i.name} ({'/'.join(sorted(i.groups))}) out, {until}"
 
     reason = "; ".join(
         who(i) + ("" if i.mpg is None else f", {i.mpg:.0f} projected min") for i in out
     )
-    public = "; ".join(who(i) for i in out)
     facts = {
         "out": [
-            {"name": i.name, "returns": i.returns.isoformat() if i.returns else None} for i in out
+            {
+                "name": i.name,
+                "returns": None if i.season_out or i.returns is None else i.returns.isoformat(),
+            }
+            for i in out
         ]
     }
-    return Signal(score, reason, public, facts)
+    # Who is out and until when is Basketball Monster's: the public digest names the signal only.
+    return Signal(score, reason, SIGNAL_NAMES["opportunity"], facts)
 
 
 def config() -> dict[str, Any]:

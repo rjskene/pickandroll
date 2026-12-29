@@ -88,6 +88,7 @@ def steps(
     spots=BEFORE,
     read_at=READ,
     no_tips=False,
+    untimed=(),
 ) -> dict:
     return ap.steps_payload(
         LEAGUE,
@@ -101,6 +102,7 @@ def steps(
         stop,
         {"ok": True, "reason": None},
         comeback,
+        untimed,
     )
 
 
@@ -135,6 +137,28 @@ def test_a_comeback_starts_at_its_drop_and_only_under_the_moves_gate():
     assert s["skipped"] == [
         {"reason": ap.NEEDS_DROP, "players": [BACK], "steps": [], "comeback": True}
     ]
+
+
+@pytest.mark.parametrize("team", ["BOS", "NYK"])
+def test_a_comeback_that_needs_a_drop_waits_for_a_tip_off_nobody_knows(team):
+    """#556: the drop's game (BOS) or the player's own (NYK) was added to today without a tip-off: a drop
+    cannot be taken back, so it waits, and says so."""
+    s = steps(gate(), untimed=frozenset({team}))
+    why = ap.TIP_UNKNOWN.format(team=team)
+    assert s["comebacks"] == [] and s["reason"] == why
+    assert s["skipped"] == [
+        {"reason": why, "players": [BACK], "steps": [], "comeback": True, "waits": True}
+    ]
+    assert rs.comeback_waits(s) == f"comeback of {BACK} waits: {why}"
+    # Another team's missing tip-off holds nothing.
+    s = steps(gate(), untimed=frozenset({"GSW"}))
+    assert s["comebacks"] == [row("drop")] and rs.comeback_waits(s) is None
+
+
+def test_a_drop_already_made_does_not_wait_for_the_tip_off():
+    dropped = gate(pending=landed())
+    s = steps(dropped, spots=AFTER, read_at=AT.isoformat(), untimed=frozenset({"BOS", "NYK"}))
+    assert [c["stage"] for c in s["comebacks"]] == [ap.MOVE_STAGE]
 
 
 def test_the_private_league_and_stop_run_no_comeback():

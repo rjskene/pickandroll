@@ -208,7 +208,7 @@ def test_the_teams_whose_game_began():
 def league(tmp_path):
     with season_client(tmp_path) as client:
         projection_csv(client.data_dir / "bbm_projections_2026-10-21.csv", fixture_names())
-        client.fake.every_day = True
+        client.fake.every_day()
         yield client
 
 

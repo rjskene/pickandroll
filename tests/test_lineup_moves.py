@@ -24,7 +24,7 @@ WITH = f"{LINEUP}/moves"
 def client(tmp_path):
     with season_client(tmp_path) as c:
         projection_csv(c.data_dir / "bbm_projections_2026-10-21.csv", fixture_names())
-        c.fake.every_day = True
+        c.fake.every_day()
         r = c.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
         assert r.status_code == 202, r.text
         yield c

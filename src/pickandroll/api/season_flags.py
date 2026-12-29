@@ -10,13 +10,13 @@ The inputs and where they are kept:
   day in any league's pool (the players page's ``R_O`` view): the adds history the surge's
   baseline needs. The counts are kept by the hour they were read (US Eastern; ``24`` for a read
   after the day ended), so a morning's adds compare with earlier mornings' (#97).
-* ESPN's injury report, ``data/leagues/_shared/season/injuries.json``, read again after
-  :data:`INJURIES_MAX_AGE`.
+* Who is out and until when, from Basketball Monster's newest weekly export
+  (``api.season_injuries``, #556).
 * Basketball Monster's rest-of-season export (the season view's) and its past-days rankings
   exports, ``data/bbm_actual_7d_*`` and ``data/bbm_actual_14d_*`` (``scripts/draft_day.py
   past-days``), not read when older than :data:`PAST_DAYS_MAX_AGE`.
 
-A public league's refresh reads the first two; so does a private league's extras job, and the
+A public league's refresh reads the first; so does a private league's extras job, and the
 extension's snapshot adds its pool's adds. The flag is computed when the view or the digest asks,
 from whichever inputs are newest (the exports land from Chrome on their own clock), and cached
 per input.
@@ -40,18 +40,15 @@ from ..season import Available, Season
 from ..season import flags as fl
 from ..sources.bbm import PROJECTION_SUFFIXES
 from ..sources.bbm.parse import normalize_bbm, read_bbm_export
-from ..sources.injuries import ESPN_INJURIES_URL, Listed, parse_injuries
 from ..sources.matching import load_aliases, match_players
 from ..sources.yahoo import pages, public
-from . import leagues
+from . import leagues, season_injuries
 from . import season_week as sw
 
 SEASON = "season"
 BUZZ_DIR = "buzz"
-INJURIES = "injuries.json"
-#: A refresh reads the buzz index and the injury report again past these.
+#: A refresh reads the buzz index again past this.
 BUZZ_MAX_AGE = timedelta(hours=1)
-INJURIES_MAX_AGE = timedelta(hours=1)
 #: The past-days exports by window, as ``draft_day.py past-days`` and ``sources.bbm.fetch`` save
 #: them.
 PAST_DAYS_PREFIX = "bbm_actual_"
@@ -79,15 +76,6 @@ def shared_dir(data_dir: Path) -> Path:
 
 def buzz_path(data_dir: Path, day: date) -> Path:
     return shared_dir(data_dir) / BUZZ_DIR / f"{day.isoformat()}.json"
-
-
-def injuries_path(data_dir: Path) -> Path:
-    return shared_dir(data_dir) / INJURIES
-
-
-def injuries_read_at(data_dir: Path) -> datetime | None:
-    """When the kept injury report was read; None when none was."""
-    return _when((_read(injuries_path(data_dir)) or {}).get("read_at"))
 
 
 def _read(path: Path) -> Any | None:
@@ -165,9 +153,8 @@ def _buzz_due(data_dir: Path, day: date, today: date, now: datetime) -> bool:
 
 
 def read_inputs(data_dir: Path, fetch: public.Fetch, today: date, now: datetime) -> dict[str, str]:
-    """The buzz index of today and yesterday when due (:func:`_buzz_due`) and ESPN's injury
-    report when the kept one is older than :data:`INJURIES_MAX_AGE`. Returns what failed, by
-    input; a failure never stops the refresh that asked."""
+    """The buzz index of today and yesterday when due (:func:`_buzz_due`). Returns what failed,
+    by input; a failure never stops the refresh that asked."""
     errors: dict[str, str] = {}
     for day in (today - timedelta(days=1), today):
         if not _buzz_due(data_dir, day, today, now):
@@ -178,17 +165,6 @@ def read_inputs(data_dir: Path, fetch: public.Fetch, today: date, now: datetime)
             record_adds(data_dir, day, adds, buzz=rows, read_at=now, at=now)
         except Exception as exc:  # noqa: BLE001 - a flag input is not worth a failed refresh
             errors[f"buzz index {day.isoformat()}"] = f"{type(exc).__name__}: {exc}"
-    kept = _read(injuries_path(data_dir)) or {}
-    read_at = _when(kept.get("read_at"))
-    if read_at is None or now - read_at > INJURIES_MAX_AGE:
-        try:
-            listed = parse_injuries(fetch(ESPN_INJURIES_URL))
-            _write(
-                injuries_path(data_dir),
-                {"read_at": now.isoformat(), "players": [x.to_dict() for x in listed]},
-            )
-        except Exception as exc:  # noqa: BLE001 - a flag input is not worth a failed refresh
-            errors["injury report"] = f"{type(exc).__name__}: {exc}"
     return errors
 
 
@@ -200,8 +176,8 @@ def _when(text: Any) -> datetime | None:
 
 
 def stamp(data_dir: Path, today: date) -> tuple[Any, ...]:
-    """What the flags depend on beyond a league's own state: the kept days of the buzz index,
-    the injury report and the Basketball Monster files, with their times."""
+    """What the flags depend on beyond a league's own state: the kept days of the buzz index
+    and the Basketball Monster files, with their times."""
 
     def mtime(path: Path | None) -> tuple[str, int] | None:
         try:
@@ -212,7 +188,7 @@ def stamp(data_dir: Path, today: date) -> tuple[Any, ...]:
     days = [today - timedelta(days=i) for i in range(HISTORY_DAYS + 1)]
     return (
         tuple(mtime(buzz_path(data_dir, d)) for d in days),
-        mtime(injuries_path(data_dir)),
+        mtime(season_injuries.weekly_path(data_dir)),
         mtime(sw._latest(data_dir, sw.BBM_ROS)),
         tuple(mtime(sw._latest(data_dir, (p,))) for p in PAST_DAYS.values()),
     )
@@ -353,15 +329,19 @@ _ranks: dict[tuple[Any, ...], pd.Series] = {}
 def _injuries(
     data_dir: Path, ros: pd.DataFrame | None, ros_path: Path | None
 ) -> tuple[list[fl.Injury], dict[str, Any]]:
-    body = _read(injuries_path(data_dir)) or {}
-    listed = [Listed.from_dict(d) for d in body.get("players") or []]
+    """The players the newest weekly export has an injury text for, in the flag's shape, with
+    their projected minutes from the rest-of-season export."""
+    weekly = season_injuries.weekly_frame(data_dir)
+    if weekly is None:
+        return [], {"read_at": None, "players": 0}
+    path, df = weekly
+    listed = list(season_injuries.listed(path, df).values())
     mpg: dict[str, float] = {}
     if listed and ros is not None and ros_path is not None:
         frame = pd.DataFrame(
             {"name": [x.name for x in listed], "team": [x.team for x in listed]},
             index=[x.key for x in listed],
         )
-        frame = frame[~frame.index.duplicated()]
         found = match_players(frame, ros, load_aliases(data_dir / "aliases.json")).mapping
         for key, pid in found.items():
             m = _per_game_minutes(ros.loc[pid])
@@ -371,14 +351,16 @@ def _injuries(
         fl.Injury(
             name=x.name,
             nba_team=x.team,
-            groups=fl.position_groups([x.position]),
-            status=x.status,
+            groups=fl.position_groups([x.positions]),
+            out=x.text.out,
             returns=x.returns,
             mpg=mpg.get(x.key),
+            season_out=x.text.season_out,
         )
         for x in listed
     ]
-    return out, {"read_at": body.get("read_at"), "players": len(listed)}
+    read_at = season_injuries.read_at(path)
+    return out, {"read_at": read_at.isoformat(), "players": len(listed), "file": path.name}
 
 
 def inputs_for(
@@ -502,9 +484,9 @@ def stale(info: Mapping[str, Any], now: datetime) -> list[str]:
         out.append(f"the buzz index was read {buzz:%H:%M} UTC")
     injuries = _when(info["injuries"].get("read_at"))
     if injuries is None:
-        out.append("no injury report read")
+        out.append("no weekly export: no injury list")
     elif now - injuries > INJURIES_STALE:
-        out.append("the injury report is over 12 hours old")
+        out.append("the injury list is over 12 hours old")
     fresh = [k for k, v in info["past_days"].items() if v and not v.get("stale")]
     if not fresh:
         out.append("no past-days export within 3 days: the minutes trend is silent")
@@ -526,7 +508,7 @@ def silent(info: Mapping[str, Any]) -> dict[str, str]:
     elif not any(v and not v.get("stale") for v in (info.get("past_days") or {}).values()):
         out["minutes"] = f"no past-days export within {PAST_DAYS_MAX_AGE.days} days"
     if not (info.get("injuries") or {}).get("read_at"):
-        out["opportunity"] = "no injury report read"
+        out["opportunity"] = "no weekly export: no injury list"
     return out
 
 

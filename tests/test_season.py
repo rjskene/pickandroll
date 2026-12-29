@@ -53,11 +53,12 @@ from pickandroll.season import moves as mv
 from pickandroll.season import pool as season_pool
 from pickandroll.season import strategy as st
 from pickandroll.season import weekly as wk
-from pickandroll.sources import schedule
-from pickandroll.sources.injuries import ESPN_INJURIES_URL
+from pickandroll.sources import hashtag, schedule
 from pickandroll.sources.yahoo import pages, public
 
+from .schedule_copies import fixture_teams, write_copy, write_season
 from .test_moves import WEEKS, build, streaming_league
+from .weekly_export import reads_text, weekly_export
 
 FIXTURES = Path(__file__).parent / "fixtures" / "season"
 LEAGUE = "100001"
@@ -263,7 +264,7 @@ def test_an_empty_page_is_refused_not_read_as_an_empty_roster():
         pages.parse_players_page("", TODAY)
 
 
-# --------------------------------------------------------------------------- v3 and ESPN
+# --------------------------------------------------------------------------- v3 and the schedule
 def test_v3_settings_and_players():
     read = public.settings_from_v3(json.loads(fixture("settings.json")))
     assert read["name"] == "Test League 100001"
@@ -282,62 +283,16 @@ def test_v3_settings_and_players():
     assert nesmith["status"] == "O" and nesmith["nba_team"] == "IND"
 
 
-def test_the_schedule_reads_espn_in_yahoos_team_names(tmp_path):
-    day = json.loads(fixture("espn_20261021.json"))
-    teams = schedule.teams_playing(day)
-    assert len(teams) == 22 and "GSW" in teams and "GS" not in teams
-    calls: list[str] = []
-
-    def fetch(url: str) -> str:
-        calls.append(url)
-        return fixture("espn_20261021.json")
-
-    days = [date(2026, 10, 21)]
-    first = schedule.schedule_days(days, fetch, tmp_path, now=NOW)
-    assert first == {"2026-10-21": teams} and len(calls) == 1
-    # Fresh in the cache: not read again; stale and not yet over: read again.
-    schedule.schedule_days(days, fetch, tmp_path, now=NOW + timedelta(hours=1))
-    assert len(calls) == 1
-    schedule.schedule_days(days, fetch, tmp_path, now=NOW + timedelta(hours=13))
-    assert len(calls) == 2
-    # A copy read after the date was over is final.
-    schedule.schedule_days(days, fetch, tmp_path, now=NOW + timedelta(days=3))
-    schedule.schedule_days(days, fetch, tmp_path, now=NOW + timedelta(days=30))
-    assert len(calls) == 3
-
-
-def test_the_schedule_cache_serves_from_disk_offline(tmp_path):
-    days = [date(2026, 10, 21), date(2026, 10, 22)]
-    schedule.schedule_days(days, lambda url: fixture(f"espn_{url[-8:]}.json"), tmp_path, now=NOW)
-
-    def offline(url: str) -> str:
-        raise public.FetchError(f"{url}: no network")
-
-    # Stale copies (a day later) are served when the source cannot be read.
-    later = schedule.schedule_days(days, offline, tmp_path, now=NOW + timedelta(days=1))
-    assert set(later) == {"2026-10-21", "2026-10-22"} and "GSW" in later["2026-10-21"]
-    # A date never read is left out, so the season says its games are not known.
-    assert schedule.schedule_days([date(2026, 10, 23)], offline, tmp_path, now=NOW) == {}
-
-
-def test_a_far_date_of_the_schedule_is_read_again_only_weekly(tmp_path):
-    calls: list[str] = []
-
-    def fetch(url: str) -> str:
-        calls.append(url)
-        return fixture("espn_20261021.json")
-
-    near, far, far_from = date(2026, 10, 23), date(2026, 12, 1), date(2026, 11, 16)
-    schedule.schedule_days([near, far], fetch, tmp_path, now=NOW, far_from=far_from)
-    assert len(calls) == 2
-    # A day later the near date's copy is stale, the far date's is not.
-    later = NOW + timedelta(days=1)
-    schedule.schedule_days([near, far], fetch, tmp_path, now=later, far_from=far_from)
-    assert calls[2:] == [schedule.scoreboard_url(near)]
-    # Eight days on, the far date's is.
-    later = NOW + timedelta(days=8)
-    schedule.schedule_days([far], fetch, tmp_path, now=later, far_from=far_from)
-    assert calls[3:] == [schedule.scoreboard_url(far)]
+def test_the_saved_days_are_the_days_with_a_copy(tmp_path):
+    day = date(2026, 10, 21)
+    write_copy(tmp_path, day, fixture_teams(day))
+    write_copy(tmp_path, date(2026, 10, 23), [])
+    (tmp_path / "2026-10-24.json").write_text("{not json")
+    found = schedule.saved_days([day + timedelta(days=n) for n in range(4)], tmp_path)
+    # A date without a readable copy is left out, so the season says its games are not known.
+    assert set(found) == {"2026-10-21", "2026-10-23"}
+    assert len(found["2026-10-21"]) == 22 and "GSW" in found["2026-10-21"]
+    assert found["2026-10-23"] == []
 
 
 # --------------------------------------------------------------------------- the season state
@@ -529,13 +484,13 @@ EMPTY_ROSTER = "<html><body><table><thead><tr><th>Pos</th><th>Players</th></tr><
 
 
 class FakeYahoo:
-    """Yahoo's and ESPN's public sources for league 100001, from the fixtures."""
+    """Yahoo's public sources for league 100001, from the fixtures; ESPN's box scores and
+    Hashtag's grid do not answer. The schedule's copies are in ``folder``."""
 
-    def __init__(self) -> None:
+    def __init__(self, folder: Path | None = None) -> None:
         self.urls: list[str] = []
+        self.folder = folder
         self.settings = fixture("settings.json")
-        #: Games on every day of the horizon (the two fixture days in turn), not just those two.
-        self.every_day = False
         #: The weeks whose league page lists no pairs (the playoffs, not seeded yet).
         self.unpaired = set(range(20, 24))
         #: The weeks whose league page does not answer.
@@ -549,6 +504,11 @@ class FakeYahoo:
         #: The pairs whose matchup page names no teams even in the totals view.
         self.live: set[tuple[int, ...]] = set()
 
+    def every_day(self) -> None:
+        """Games on every day of the horizon (the two fixture days in turn), not just those two."""
+        assert self.folder is not None
+        write_season(self.folder, every_day=True)
+
     def __call__(self, url: str) -> str:
         self.urls.append(url)
         if url.startswith(public.PUB_API + "/settings/"):
@@ -556,13 +516,9 @@ class FakeYahoo:
         if url.startswith(public.PUB_API + "/players/"):
             return fixture("players.json")
         if url.startswith(schedule.SCOREBOARD.split("?")[0]):
-            day = re.search(r"dates=(\d{8})", url).group(1)
-            path = FIXTURES / f"espn_{day}.json"
-            if not path.exists() and self.every_day:
-                path = FIXTURES / f"espn_2026102{1 + int(day) % 2}.json"
-            return path.read_text() if path.exists() else '{"events": []}'
-        if url == ESPN_INJURIES_URL:
-            return fixture("espn_injuries.json")
+            return '{"events": []}'
+        if url == hashtag.GRID_URL:
+            raise public.FetchError(f"{url}: HTTP 503")
         if "/buzzindex?" in url:
             return fixture("buzz.html")
         kind, info = pages.page_kind(url)
@@ -612,7 +568,8 @@ def season_client(tmp_path: Path) -> Iterator[TestClient]:
     Yahoo faked (``c.fake``) and the clock at :data:`NOW`."""
     write_folder(tmp_path, LEAGUE)
     write_folder(tmp_path, "100002", public=False, my_team_id=7)
-    fake = FakeYahoo()
+    write_season(tmp_path / "schedule")
+    fake = FakeYahoo(tmp_path / "schedule")
     app = create_app(SessionStore(), data_dir=tmp_path, season_fetch=lambda: fake)
     app.state.seasons.clock = lambda: NOW
     with TestClient(app) as c:
@@ -1091,9 +1048,7 @@ def test_the_week_projection_gives_games_rates_and_my_matchups_odds(client):
     assert durant["bbm"]["pts"] == 22.6 and durant["bbm"]["fga"] == 18
     assert len(durant["games"]) == 4 and len(durant["started"]) == 4
     days = [date(2026, 10, 21), date(2026, 10, 22)]
-    playing = {
-        d: set(schedule.teams_playing(json.loads(fixture(f"espn_{d:%Y%m%d}.json")))) for d in days
-    }
+    playing = {d: set(fixture_teams(d)) for d in days}
     assert durant["games"][0] == sum("HOU" in playing[d] for d in days)
     # Nesmith is out (O): no games this week.
     assert w["players"][str(by_name["Aaron Nesmith"]["yahoo_id"])]["games"][0] == 0
@@ -1148,9 +1103,7 @@ def test_a_weekly_export_gives_the_weeks_games(client):
     assert w["weeks"][0]["games_from"] == "bbm" and w["weeks"][1]["games_from"] == "schedule"
     by_name = {s["player"]["name"]: s["player"] for s in v["roster"]}
     nesmith = by_name["Aaron Nesmith"]
-    playing = schedule.teams_playing(
-        json.loads(fixture("espn_20261021.json"))
-    ) + schedule.teams_playing(json.loads(fixture("espn_20261022.json")))
+    playing = fixture_teams(date(2026, 10, 21)) + fixture_teams(date(2026, 10, 22))
     # The export's one game overrides the out rule, within the games his team has.
     assert w["players"][str(nesmith["yahoo_id"])]["games"][0] == min(1, playing.count("IND"))
     # An export for another span is not used.
@@ -1322,42 +1275,6 @@ def test_the_move_drawer_details_one_add_with_every_drop(client):
     assert client.get(f"/seasons/{LEAGUE}/moves/1").status_code == 404
 
 
-def test_an_out_player_of_mine_is_held_out_until_espns_later_return_date(tmp_path):
-    path = season_flags.injuries_path(tmp_path)
-    path.parent.mkdir(parents=True)
-
-    def listed(key, name, team, status, returns):
-        return {
-            "key": key,
-            "name": name,
-            "team": team,
-            "position": "C",
-            "status": status,
-            "returns": returns,
-        }
-
-    players = [
-        listed("espn:1", "Hurt One", "MIN", "Out", "2026-11-04"),
-        listed("espn:2", "Day Two", "SAS", "Day-To-Day", "2026-10-23"),
-        listed("espn:3", "No Date", "NYK", "Out", None),
-        listed("espn:5", "Long Out", "BOS", "Out", "2026-12-15"),
-    ]
-    path.write_text(json.dumps({"read_at": NOW.isoformat(), "players": players}))
-    members = [
-        (1, Player(1, "Hurt One", "MIN", ("C",), status="O")),
-        (2, Player(2, "Day Two", "SAS", ("C",), status="GTD")),
-        (3, Player(3, "No Date", "NYK", ("C",), status="O")),
-        (4, Player(4, "Hurt One", "LAL", ("C",), status="O")),
-        (5, Player(5, "Long Out", "BOS", ("C",), status="INJ")),
-    ]
-    # O and INJ players (#485), by name and team; no date, no hold.
-    assert season_moves.espn_returns(tmp_path, members) == {
-        1: date(2026, 11, 4),
-        5: date(2026, 12, 15),
-    }
-    assert season_moves.espn_returns(tmp_path / "none", members) == {}
-
-
 def test_moves_need_a_season_of_my_team(client):
     assert client.get("/seasons/100002/moves").status_code == 409
     assert client.get("/seasons/999999/moves").status_code == 404
@@ -1497,7 +1414,7 @@ def test_the_outlook_gives_every_week_left_against_its_opponent_or_the_field(cli
     projection_csv(
         client.data_dir / "bbm_projections_2026-10-21.csv", fixture_names(), star="Kevin Durant"
     )
-    client.fake.every_day = True
+    client.fake.every_day()
     client.fake.unpaired |= {5}
     client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
     r = client.get(f"/seasons/{LEAGUE}/outlook")
@@ -1599,7 +1516,7 @@ def test_the_best_move_comes_from_the_solved_moves_and_never_solves_them(client)
         client.data_dir / "bbm_projections_2026-10-21.csv", fixture_names(), star="Kevin Durant"
     )
     # Games every day: the three weeks after this one have moves too.
-    client.fake.every_day = True
+    client.fake.every_day()
     client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
     service = client.app.state.seasons
     yahoo = {"system": "yahoo"}
@@ -1649,7 +1566,7 @@ def strategy_league(client, mine_scale: dict[str, float] | None = None) -> seaso
     """The fixture league refreshed with games every day and twenty available players projected
     on lines from half to one and a half times the others' (mine scaled by ``mine_scale``), its
     programs solved in process."""
-    client.fake.every_day = True
+    client.fake.every_day()
     client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
     v = client.get(f"/seasons/{LEAGUE}").json()
     mine = set(fixture_names())
@@ -1848,7 +1765,7 @@ def trade_league(client) -> dict[str, int]:
     """The fixture league refreshed with a projection where Cooper Flagg (team 10, my opponent
     this week) is the one star, and games on every day; every player of teams 4 and 10 by
     name."""
-    client.fake.every_day = True
+    client.fake.every_day()
     projection_csv(
         client.data_dir / "bbm_projections_2026-10-21.csv", fixture_names(), star="Cooper Flagg"
     )
@@ -2002,14 +1919,25 @@ def past_days_csv(path: Path, rows: list[tuple[str, str, str, int, float, float]
     path.write_text("\n".join(lines) + "\n")
 
 
-def test_a_refresh_keeps_the_flags_inputs_and_the_view_flags_the_pool(client):
+#: Made-up injury texts for four players: two out for weeks, one day to day, one back soon.
+HURT = [
+    ("Cade Cunningham", "DET", "G", "Injured - Knee (11g) - 11/12/2026"),
+    ("Jalen Duren", "DET", "C", "Questionable - Ankle"),
+    ("Devin Vassell", "SAS", "G/F", "Out - Foot (14g) - 11/20/2026"),
+    ("Shai Gilgeous-Alexander", "OKC", "G", "Injured - Wrist (4g) - 10/30/2026"),
+]
+
+
+def test_a_refresh_keeps_the_flags_inputs_and_the_view_flags_the_pool(client, monkeypatch):
+    reads_text(monkeypatch)
+    weekly_export(client.data_dir, HURT)
     client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
     shared = client.data_dir / "leagues" / "_shared" / "season"
     today = json.loads((shared / "buzz" / "2026-10-21.json").read_text())
     assert today["day"] == "2026-10-21" and today["read_at"] == NOW.isoformat()
     assert len(today["rows"]) == 5 and today["adds"]["5015"] == 7206
     assert (shared / "buzz" / "2026-10-20.json").exists()
-    assert len(json.loads((shared / "injuries.json").read_text())["players"]) == 4
+    assert not (shared / "injuries.json").exists()
     v = client.get(f"/seasons/{LEAGUE}").json()
     assert v["refresh"]["warnings"] == {}
     flags = v["flags"]
@@ -2030,14 +1958,16 @@ def test_a_refresh_keeps_the_flags_inputs_and_the_view_flags_the_pool(client):
     # Without a projection the minutes and the value gap cannot speak; opportunity still does.
     assert set(v["flag_inputs"]["silent"]) == {"minutes", "value"}
     assert "no rest-of-season export" in v["flag_inputs"]["silent"]["minutes"]
-    # A second refresh within the hour reads neither again.
-    reads = sum("/buzzindex?" in u or u == ESPN_INJURIES_URL for u in client.fake.urls)
-    assert reads == 3
+    # A second refresh within the hour does not read it again, nor ESPN's report ever.
+    reads = sum("/buzzindex?" in u for u in client.fake.urls)
+    assert reads == 2 and not any("espn.com" in u and "injur" in u for u in client.fake.urls)
     client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
-    assert sum("/buzzindex?" in u or u == ESPN_INJURIES_URL for u in client.fake.urls) == reads
+    assert sum("/buzzindex?" in u for u in client.fake.urls) == reads
 
 
-def test_the_projection_and_the_past_days_feed_the_value_and_minutes_signals(client):
+def test_the_projection_and_the_past_days_feed_the_value_and_minutes_signals(client, monkeypatch):
+    reads_text(monkeypatch)
+    weekly_export(client.data_dir, HURT)
     names = [*fixture_names(), "Andre Drummond", "Keldon Johnson"]
     projection_csv(client.data_dir / "bbm_projections_2026-10-21.csv", names)
     # 38 minutes a game over three games against the projection's 30.
@@ -2067,7 +1997,9 @@ def test_the_projection_and_the_past_days_feed_the_value_and_minutes_signals(cli
     assert "38.0" not in md and "ranked" not in md and "projected min" not in md
 
 
-def test_the_flag_digest_lists_every_league_with_a_season(client):
+def test_the_flag_digest_lists_every_league_with_a_season(client, monkeypatch):
+    reads_text(monkeypatch)
+    weekly_export(client.data_dir, HURT)
     client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
     d = client.get("/flags/digest").json()
     assert d["date"] == "2026-10-21"
@@ -2085,7 +2017,10 @@ def test_the_flag_digest_lists_every_league_with_a_season(client):
     assert "no past-days export within 3 days" in md
     # The five most added are watch-level: one line of names, the evidence in the JSON.
     assert "- watch (5): Keldon Johnson (SAS), Andre Drummond (NYK), Zaccharie Risacher" in md
-    assert top[0]["line"] not in md and top[0]["signals"]["opportunity"]["reason"]
+    assert top[0]["line"] not in md
+    # Who is out and until when: in the signed-in app's reason, never in the public markdown.
+    assert "Devin Vassell" in top[0]["signals"]["opportunity"]["reason"]
+    assert "Vassell" not in md and "est. return" not in md
     # The leagues not read close the flags, by id; the lineups follow, the lineup executor's
     # summary among them (#170).
     flags, lineups = md.split("\n### Lineups\n")

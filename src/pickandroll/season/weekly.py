@@ -65,7 +65,7 @@ NOT_STARTING = frozenset({"BN", "IL", "IL+", "NA"})
 #: of the rest of this week. D, Q and P keep their games.
 OUT_ALL = frozenset({"INJ", "OFS", "SUSP", "NA"})
 OUT_THIS_WEEK = frozenset({"O"})
-#: The statuses a return date (ESPN's, #485) brings back: in a week after this one a dated player
+#: The statuses a return date (#485) brings back: in a week after this one a dated player
 #: of these is out until his date and plays from it, whatever the status says.
 DATED = frozenset({"O", "INJ"})
 
@@ -260,7 +260,7 @@ def project_week[K: Hashable](
     without rates plays but adds nothing. Starters are chosen per day by ``value``, a day of
     ``chosen`` ranking the players it names first (:func:`daily_starters`).
 
-    In a week after this one (#485), ``returns`` are the players' return dates (ESPN's): an
+    In a week after this one (#485), ``returns`` are the players' return dates: an
     ``O`` or ``INJ`` named there is out until his date and plays from it; and ``spots`` makes
     the roster legal: each day only the ``spots`` most valuable players who can play that day
     are on the active roster (:func:`legal`). Both leave this week as it was.

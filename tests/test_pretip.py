@@ -27,6 +27,7 @@ from pickandroll.routine.routines import (
     run,
 )
 from pickandroll.routine.steps import ready_browser
+from tests.schedule_copies import write_copy
 from tests.test_routine import Clock, FakeAPI, FakeBrowser, make_ctx
 from tests.test_season import LEAGUE, season_client
 
@@ -255,10 +256,16 @@ def test_the_due_route_reads_todays_tip_offs_and_names_the_private_league(client
     d = client.get("/autopilot/pretip/due").json()
     assert d["due"] is False and "off" in d["reason"] and d["league"] == PRIVATE
     knobs(client.data_dir, **ON)
-    assert client.get("/autopilot/pretip/due").json()["reason"] == "no schedule copy for today"
     copy = client.data_dir / "schedule" / "2026-10-21.json"
-    copy.parent.mkdir(parents=True, exist_ok=True)
-    copy.write_text(json.dumps({"date": "2026-10-21", "tips": {"ATL": "2026-10-21T23:00:00Z"}}))
+    # Games today and no tip-off known (#556): nothing is due, and the reason is not "no game".
+    d = client.get("/autopilot/pretip/due").json()
+    assert (d["due"], d["reason"]) == (False, "no tip-off is known for today's games")
+    copy.unlink()
+    assert client.get("/autopilot/pretip/due").json()["reason"] == "no schedule copy for today"
+    write_copy(copy.parent, date(2026, 10, 21), [])
+    assert client.get("/autopilot/pretip/due").json()["reason"] == "no game today"
+    # A team without a tip-off (BOS) leaves the slates to the known ones.
+    write_copy(copy.parent, date(2026, 10, 21), ["ATL", "BOS"], {"ATL": "2026-10-21T23:00:00Z"})
     # 13:00 Central: the first slate starts at 17:00 (CDT).
     assert client.get("/autopilot/pretip/due").json()["reason"] == "the first slate starts at 17:00"
     client.app.state.seasons.clock = lambda: datetime(2026, 10, 21, 22, 10, tzinfo=UTC)
@@ -640,6 +647,16 @@ def test_once_every_game_began_the_steps_move_nobody_and_say_why(client):
     assert s["reason"] == "every change waits on a game that began"
     # Everyone was benched: each recommended starter is held where Yahoo has him, in a skip.
     assert set(day["start"]) <= {p for g in s["skipped"] for p in g["players"]}
+
+
+def test_a_lineup_run_says_which_comeback_waits_for_a_tip_off(tmp_path):
+    """#556: in the check's line of each league opened, with the reason."""
+    from tests.test_routine import WAITING
+
+    ctx, *_ = pretip_ctx(tmp_path, lineup_answers(steps={"skipped": [WAITING]}))
+    lines = run("pretip", ctx, "http://api").find("check").data["lines"]
+    assert len(lines) == 2
+    assert all(f"comeback of 5 waits: {WAITING['reason']}" in line for line in lines)
 
 
 def test_a_push_alone_and_a_held_browser_set_no_lineup(tmp_path):
