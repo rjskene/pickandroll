@@ -112,6 +112,17 @@ side (PR 1) is in `api/season_autopilot.py`; the click is the extension's, on th
   of single moves, each legal on its own, in groups that share no player and no slot. A group
   touching a player whose game has begun (the tip from the schedule copy) is dropped whole into
   `skipped`; the rest are ordered by the earliest tip. Held slots are never touched.
+- **The statuses it judges on (#560).** A run opens my team's page dated the day it sets. That
+  page is kept as the day's lineup, not as the roster, so its statuses are laid over the roster's
+  when it was read later (`season_lineup.page_statuses`, `on_page`). Any dated page from today on
+  counts, the newest first: each shows the status of the moment it is read.
+  - A starter newly out gives the slot to a bench player who plays that day; a player cleared
+    since the roster read starts when the recommendation prefers them.
+  - A player cleared on the IL with an active spot open is activated. On a full roster they
+    wait for the next roster read: no drop, and the lineup does not count on them.
+  - A weekly export's game count gives way for a player who went out, or was cleared, since.
+  - For the Lineup view, the steps and the digest's lineup lines alone. The moves, the queue and a
+    comeback that needs a drop read the roster's own statuses, as before.
 - **When it runs.** On the daily routine's fragment `#pickandroll-lineup` or the side panel's
   button, never on a page load of its own (`trigger`: `routine`, `routine_late`, `panel`).
 - **The page check (PR 2, extension 0.6.0).** A run posts the team page, then takes the steps only
