@@ -129,7 +129,7 @@ def test_a_starter_newly_out_gives_the_slot_to_a_bench_player_who_plays(client):
 
 
 def test_the_weekly_exports_count_does_not_keep_a_player_newly_out_in(client):
-    """The morning's export still counts games for a player out since: his status decides."""
+    """The morning's export still counts games for a player out since: their status decides."""
     path = client.data_dir / "bbm_week_this_2026-10-21.csv"
     projection_csv(path, fixture_names(), games=3, star=STARTER_NAME)
     path.with_suffix(".json").write_text(json.dumps({"start": TODAY, "end": "2026-10-25"}))
@@ -210,7 +210,7 @@ def test_a_player_cleared_on_the_il_with_the_roster_full_waits_for_the_roster_re
     assert starters(client) == lineup and STARTER not in lineup
     alerts = client.get(f"/seasons/{LEAGUE}/lineup").json()["alerts"]
     assert not [a for a in alerts if a["kind"] == "cleared"]
-    # Nor after it: the solve names no comeback of his either, until the roster is read.
+    # Nor after it: the solve names no comeback of theirs either, until the roster is read.
     assert solved(client) == moves
     assert moves["cleared"] == []
     roster_said(client, {STARTER: None})
