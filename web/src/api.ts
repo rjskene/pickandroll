@@ -1402,7 +1402,7 @@ export interface LineupRunLog {
   /** The day the run set (or would have set). */
   day: string;
   mode: "dry_run" | "live";
-  trigger: "routine" | "routine_late" | "panel" | "routine_moves";
+  trigger: "routine" | "routine_late" | "panel" | "routine_moves" | "routine_tip";
   outcome: "would_set" | "nothing_to_do" | "skipped" | "set" | "failed" | "stopped";
   reason: string | null;
   steps: LineupStepLog[];
@@ -1852,8 +1852,8 @@ export interface RoutineLivePayload {
 export interface RoutinePass {
   id: string;
   kind: "moves" | "lineup";
-  /** ``routine_evening`` is a moves pass's alone (#209). */
-  trigger: "routine" | "routine_late" | "routine_evening";
+  /** ``routine_evening`` is a moves pass's alone (#209), ``routine_tip`` a lineup pass's (#560). */
+  trigger: "routine" | "routine_late" | "routine_evening" | "routine_tip";
   started: string;
   updated: string;
   ended: string | null;

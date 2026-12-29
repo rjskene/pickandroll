@@ -42,6 +42,8 @@ TIMERS = {
     "signin": "*-*-* 04:50:00",
     # The pre-tip check (#355): every five minutes, 09:00 to 20:55.
     "pretip": "*-*-* 09..20:00/5:00",
+    # The tip-off check (#560): every five minutes, 09:00 to 22:55.
+    "tipcheck": "*-*-* 09..22:00/5:00",
 }
 
 
@@ -79,7 +81,7 @@ def one(u: dict[str, list[tuple[str, str]]], section: str, key: str) -> str:
 
 def test_every_unit_file_parses_with_a_description() -> None:
     files = sorted(VM.glob("*.service")) + sorted(VM.glob("*.timer"))
-    assert len(files) == 14
+    assert len(files) == 15
     for path in files:
         u = unit(path)
         assert one(u, "Unit", "Description")
@@ -94,7 +96,9 @@ def test_the_timers_are_the_runners_routines_on_the_central_clock() -> None:
     for name, calendar in TIMERS.items():
         u = unit(VM / f"pickandroll-routine@{name}.timer")
         assert one(u, "Timer", "OnCalendar") == f"{calendar} {ZONE}"
-        assert one(u, "Timer", "Persistent") == "true"
+        # A tip-off check missed while the host was down is late: it is not made up.
+        late = "false" if name == "tipcheck" else "true"
+        assert one(u, "Timer", "Persistent") == late
         assert one(u, "Timer", "Unit") == f"pickandroll-routine@{name}.service"
         # The timer fires at the routine's window start (routines.WINDOWS), except the morning's,
         # which fires inside its window at 09:15, after the user's 09:00 execute time (the window
@@ -103,6 +107,8 @@ def test_the_timers_are_the_runners_routines_on_the_central_clock() -> None:
         # minutes before its end.
         if name == "pretip":
             assert WINDOWS[name] == ("09:00", "21:00") and calendar.endswith("09..20:00/5:00")
+        elif name == "tipcheck":
+            assert WINDOWS[name] == ("09:00", "23:00") and calendar.endswith("09..22:00/5:00")
         elif name == "morning":
             assert WINDOWS[name][0] < calendar.split()[-1][:5] < WINDOWS[name][1]
         elif name != "signin":
@@ -416,6 +422,7 @@ def test_update_refuses_when_a_routine_timer_fires_within_ten_minutes(update) ->
             "FAKE_NEXT": "\n".join(
                 [
                     f"pickandroll-routine@pretip.timer {printed(now + 60)}",
+                    f"pickandroll-routine@tipcheck.timer {printed(now + 60)}",
                     f"pickandroll-routine@daily.timer {printed(now + 7 * 3600)}",
                     "pickandroll-routine@monday.timer n/a",
                     f"pickandroll-routine@evening-pass.timer {printed(soon)}",
@@ -434,6 +441,7 @@ def test_update_refuses_when_a_routine_timer_fires_within_ten_minutes(update) ->
     for timers in (
         f"pickandroll-routine@evening-pass.timer {printed(now + 11 * 60)}",
         f"pickandroll-routine@pretip.timer {printed(now + 60)}",
+        f"pickandroll-routine@tipcheck.timer {printed(now + 60)}",
     ):
         done = run(VM / "update.sh", {**env, "FAKE_NEXT": timers})
         assert done.returncode == 0, done.stdout + done.stderr

@@ -89,10 +89,21 @@ harmless on its own: a check with no slate due is refused (exit 3, not a failure
 browser, lock or report, and no slate is due while `pretip.enabled` is false in
 `data/autopilot/executor.json`, which stays false until the user turns the pass on.
 
+The tip-off check's (#560, `pickandroll-routine@tipcheck.timer`, every five minutes 09:00 to
+22:55 Central) goes in the same way, once:
+
+```bash
+cp ~/pickandroll/ops/vm/pickandroll-routine@.service ~/pickandroll/ops/vm/pickandroll-routine@tipcheck.timer ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now pickandroll-routine@tipcheck.timer
+```
+
+It is refused the same way while `tipcheck.mode` is `off` in `data/autopilot/executor.json`,
+which it is until the user sets it. Neither five-minute timer holds a deploy by being due; a
+check that is running does.
+
 Every Chromium on the profile takes `data/routine/browser.lock` (`flock`, #355): the routines
 when their browser launches, and the sign-in browser (`ops/vm/signin_browser.py`), which
 refuses while a routine holds it. A routine that cannot have it waits (the pre-tip pass 15
-minutes, then skips; the others 20, then fail with an alert naming the holder; the evening pass
+minutes, then skips; the tip-off check 3, then skips and comes again five minutes later; the others 20, then fail with an alert naming the holder; the evening pass
 never past 22:58).
 
 What stays the user's, printed at the end: `gh auth login` as `pickandroll` (the alert's issue
@@ -227,7 +238,7 @@ the Mac stays live. Start it:
 which sets every league's lineup mode and every public league's moves mode to `dry_run`
 through the local API (the private league is refused by the API, as always: suggestions only),
 prints the modes read back, writes `ROUTINE_FLAGS=--no-post` to `routine.env` unless the
-user's own exists (no posts), and enables the routine timers (eight since #355) and the watchdog. Until #306
+user's own exists (no posts), and enables the routine timers (nine since #560) and the watchdog. Until #306
 the soak also left the private league's solve out (`--skip-solve 31822`, §1).
 
 During the soak both extensions act on Yahoo, the Mac's live and the droplet's in dry run,

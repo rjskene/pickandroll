@@ -1,0 +1,15 @@
+# The tip-off check's timer (#560): every five minutes from 09:00 to 22:55, on the Central clock
+# whatever the host's zone. With no tip-off's check due it is refused (exit 3) before any
+# browser, lock or report. The check is off until the user sets tipcheck.mode in
+# data/autopilot/executor.json. Not persistent: a check missed while the host was down is late.
+[Unit]
+Description=pickandroll tipcheck routine (every five minutes 09:00-22:55 Central, the check before each tip-off)
+
+[Timer]
+OnCalendar=*-*-* 09..22:00/5:00 America/Chicago
+AccuracySec=15s
+Persistent=false
+Unit=pickandroll-routine@tipcheck.service
+
+[Install]
+WantedBy=timers.target
