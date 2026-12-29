@@ -3048,8 +3048,12 @@ class SeasonService:
         key = (league, system, "lineup", week, today, self._moves_stamp(league), begun, chosen)
 
         def make() -> dict[str, Any] | None:
-            season = Season.from_parts(base, load_parts(self.data_dir, league))
-            return season_lineup.payload(built, season, today, week, is_public, begun)
+            parts = load_parts(self.data_dir, league)
+            season = Season.from_parts(base, parts)
+            # A dated page of mine read after the roster: its statuses, for the lineup (#560).
+            statuses = season_lineup.page_statuses(parts, season.settings.my_team_id, today)
+            fresh = season_lineup.on_page(built, statuses) if statuses else built
+            return season_lineup.payload(fresh, season, today, week, is_public, begun)
 
         out = self.moves_cache.get(key, make)
         if out is None:
