@@ -16,6 +16,7 @@ from .browser import NO_BROWSER, NOT_LOADED, SIGNED_IN
 from .clock import before, seconds_until
 from .report import Report
 from .steps import (
+    LINEUP_WAIT_S,
     MOVES_WAIT_S,
     PRIVATE_LEAGUE,
     SOLVE_TIMEOUT_S,
@@ -78,6 +79,8 @@ WINDOWS: dict[str, tuple[str, str]] = {
     # The pre-tip pass's check (#355): every five minutes; the due route says when a slate's pass
     # starts (no full pass past the knob's latest start, 20:40 by default; a push alone later).
     "pretip": ("09:00", "21:00"),
+    # The status check before each tip-off (#560): every five minutes; the due route says when.
+    "tipcheck": ("09:00", "23:00"),
 }
 #: The daily's refresh retry pass runs only before this (the Monday recorder reads Yahoo at 06:00).
 DAILY_RETRY_BEFORE = "05:45"
@@ -102,12 +105,25 @@ LATE_LINEUP_FRAGMENT = "pickandroll-lineup-late"
 #: evening pass never past its hard stop.
 PRETIP_LOCK_WAIT_S = 15 * 60.0
 LOCK_WAIT_S = 20 * 60.0
+#: The tip-off check (#560) is the run that gives way: it waits three minutes for the browser and
+#: comes again five minutes later; it opens pages for six minutes at most, and none while the
+#: evening build's exports have the browser or the evening pass is near; and it is killed after
+#: nine minutes (``scripts/routine.py``), so a check that hangs never holds the browser from them.
+TIPCHECK_LOCK_WAIT_S = 3 * 60.0
+TIPCHECK_PAGES = timedelta(minutes=6)
+TIPCHECK_LIMIT_S = 9 * 60
+TIPCHECK_QUIET = (("20:55", EVENING_EXPORTS_BY), ("22:38", "23:59"))
+TIPCHECK_FRAGMENT = "pickandroll-lineup-tip"
+#: The run outcomes that settle a league's lineup; any other is tried again inside the window.
+TIPCHECK_SETTLED = frozenset({"set", "nothing_to_do", "would_set", "stopped"})
 
 
 def lock_wait_s(name: str, when: datetime) -> float:
     """The lock wait of routine ``name`` started at ``when``."""
     if name == "pretip":
         return PRETIP_LOCK_WAIT_S
+    if name == "tipcheck":
+        return TIPCHECK_LOCK_WAIT_S
     if name == "evening-pass":
         return min(LOCK_WAIT_S, seconds_until(when, EVENING_HARD_STOP))
     return LOCK_WAIT_S
@@ -693,6 +709,10 @@ def evening_build(ctx: Context, api: str) -> None:
     api_check(ctx)
     stop_check(ctx)
     export_all(ctx, EVENING_WEEK_THIS_NOT_DUE, EVENING_EXPORTS_BY)
+    if ctx.browser is not None:
+        # The build opens no other page: a tip-off check may have the browser from here (#560).
+        with contextlib.suppress(Exception):
+            ctx.browser.close()
     pub = public_leagues(seasons(ctx))
     refresh_all(ctx, pub, EVENING_RETRY_BEFORE)
     solve_all(ctx, pub)
@@ -829,7 +849,7 @@ def pretip(ctx: Context, api: str) -> None:
         at = str(due.get("lineups_at") or "")[11:16]
         ctx.report.skipped("lineup", f"the {slate} slate's lineups ran at {at}: not again")
         return
-    if _pretip_lineups(ctx, started) and not ctx.dry_run:
+    if _pretip_lineups(ctx, started, slate) and not ctx.dry_run:
         logged = ctx.notes.get("pretip_logged")
         if logged is not None:
             _pretip_log(ctx, {**logged, "lineups_at": ctx.now().isoformat()}, "lineups_logged")
@@ -853,14 +873,17 @@ def _pretip_missed(ctx: Context, missed: Sequence[Mapping[str, Any]]) -> None:
         )
 
 
-def _pretip_lineups(ctx: Context, since: datetime) -> bool:
+def _pretip_lineups(ctx: Context, since: datetime, slate: str) -> bool:
     """The public leagues' same-day lineups inside the slate (#355 PR 3): the late pass's lineup
     step as it was (its pages, fragment, trigger and record, the extension's steps, which leave
     out a group whose tip-off passed as a skip with its reason), then the re-solve and the light
-    of the leagues opened. The daily's set for the day stays the baseline. True when the step
+    of the leagues opened. The fragment names the slate (#560): both slates share the late pass's
+    trigger, and the extension sets a league's lineup once a trigger, slate and day. The daily's
+    set for the day stays the baseline. True when the step
     ran: a page opened, or none was due; False when the browser never opened one."""
     pub = public_leagues(seasons(ctx))
-    lineups = lineup_plan(ctx, pub, tomorrow=False, fragment=LATE_LINEUP_FRAGMENT)
+    fragment = f"{LATE_LINEUP_FRAGMENT}@{slate}"
+    lineups = lineup_plan(ctx, pub, tomorrow=False, fragment=fragment)
     opened = browser_pass(ctx, "lineup", lineups, ("lineup", "routine_late", None))
     resolve(ctx, opened)
     pass_check(ctx, opened, ["lineup"], "routine_late", since=since)
@@ -953,6 +976,226 @@ def _pretip_log(ctx: Context, attempt: Mapping[str, Any], name: str = "day_file"
     ctx.report.ok(
         "day_file", f"{attempt['slate']} slate {'done' if done else 'still due'}", done=done
     )
+
+
+# --------------------------------------------------------------------------- the tip-off check
+def tipcheck(ctx: Context, api: str) -> None:
+    """The status check before a tip-off (#560): when the due route names one, Yahoo's player pool
+    read once; the private league's news pushed first, its pickup with it when that answers
+    within a minute, else as a second message at the end; then the team page of each public
+    league whose lineup the news changes, for the lineup executor. Not due: refused, no browser and no report. ``watch`` reads and logs, and
+    opens and pushes nothing. What did not complete is left for the next check in the window; a
+    window that passed without a completed check is one failed step and one alert. No add, no
+    drop, no export and no solve; in the private league nothing is clicked."""
+    api_check(ctx)
+    stop_check(ctx)
+    code, due, _ = ctx.get("/autopilot/tipcheck/due", 60)
+    if code != 200 or not isinstance(due, dict):
+        ctx.report.failed("tip_due", f"the due route answered {code}")
+        return
+    _tip_missed(ctx, due)
+    if not due.get("due"):
+        if ctx.report.find("tip_missed") is not None:
+            return
+        reason = f"not due: {due.get('reason') or 'nothing due'}"
+        ctx.report.refused = reason
+        raise Refused(reason)
+    started = ctx.now()
+    tips = [str(t) for t in due["tips"]]
+    watch = due.get("mode") != "on"
+    times = ", ".join(t[11:16] for t in tips)
+    ctx.report.ok("tip_due", f"the {times} tip" + (", watching only" if watch else ""), tips=tips)
+    if ctx.dry_run:
+        ctx.report.skipped("tip_read", "dry run: the player pool would be read")
+        return
+    run = {"tips": tips, "started_at": started.isoformat(), "mode": "watch" if watch else "on"}
+    code, read, _ = ctx.post_json("/autopilot/tipcheck/read", {}, 180)
+    if code != 200 or not isinstance(read, dict):
+        why = f"the read answered {code}: {str(read)[:200]}"
+        ctx.report.skipped("tip_read", f"{why}; the next check tries again")
+        _tip_log(ctx, {**run, "outcome": "failed", "reason": why})
+        return
+    errors = {str(k): str(v) for k, v in (read.get("errors") or {}).items()}
+    rows = [r for r in read.get("leagues") or [] if isinstance(r, dict)]
+    private = read.get("private")
+    _tip_read(ctx, read, rows, errors)
+    run |= {"read_at": read.get("at")}
+    if watch:
+        _tip_log(ctx, {**run, "outcome": "done"})
+        return
+    failed = [f"{k}: {v}" for k, v in errors.items()]
+    if private and private.get("news"):
+        text, owed = str(private["markdown"]), bool(private.get("pickup"))
+        pickup = _tip_pickup(ctx, str(private["league"])) if owed else None
+        if pickup is not None:
+            text, owed = f"{text}\n{pickup[1]}", False
+        elif owed:
+            text += "A pickup, if one clears the checks, follows in a second message.\n"
+        why = _tip_push(ctx, "push", str(private["title"]), text)
+        if why:
+            failed.append(why)
+        else:
+            # Logged at once, so a run that ends here never sends the same news again.
+            private = {**private, "pickup": owed}
+            _tip_log(ctx, {**run, "outcome": "told", "told": private["news"], "pickup_owed": owed})
+    opened, retry, again = _tip_lineups(ctx, rows, started)
+    retry += [k for k in errors if k != str(due.get("league"))]
+    if private and private.get("pickup") and not (private.get("news") and failed):
+        pickup = _tip_pickup(ctx, str(private["league"]), SOLVE_TIMEOUT_S)
+        why = "no pickup answered" if pickup is None else _tip_push(ctx, "pickup", *pickup)
+        if why:
+            failed.append(why)
+        else:
+            run |= {"pickup_owed": False}
+    failed += [f"{k}: its lineup is not set" for k in retry]
+    _tip_log(
+        ctx,
+        {
+            **run,
+            "outcome": "failed" if failed else "again" if again else "done",
+            "reason": "; ".join(failed)[:600] or None,
+            "opened": opened,
+            "retry": sorted({*retry, *again}),
+        },
+    )
+
+
+def _tip_missed(ctx: Context, due: Mapping[str, Any]) -> None:
+    """The tip-offs whose window passed without a completed check: said once, together."""
+    missed = [str(m["tip"]) for m in due.get("missed") or []]
+    if not missed:
+        return
+    times = ", ".join(t[11:16] for t in missed)
+    tries = sum(int(m.get("attempts") or 0) for m in due["missed"])
+    line = (
+        f"no status check completed before the {times} tip ({tries} attempts):"
+        " the lineups are the last pass's"
+    )
+    ctx.report.failed("tip_missed", line, tips=missed)
+    alert_once(ctx, line)
+    mode = "on" if due.get("mode") == "on" else "watch"
+    now = ctx.now().isoformat()
+    _tip_log(ctx, {"tips": missed, "started_at": now, "outcome": "missed", "mode": mode})
+
+
+def _tip_read(
+    ctx: Context,
+    read: Mapping[str, Any],
+    rows: Sequence[Mapping[str, Any]],
+    errors: Mapping[str, str],
+) -> None:
+    """What the check found, one line a league, and the names of the pool's new fields."""
+
+    def words(changes: Sequence[Mapping[str, Any]]) -> str:
+        return ", ".join(f"{c['name']} {'out' if c['out'] else 'cleared'}" for c in changes)
+
+    lines = [
+        f"{r['league']}: {words(r['changes']) or 'looked at again'}; "
+        + ("its page is to be opened" if r["open"] else str(r["reason"]))
+        for r in rows
+    ]
+    private = read.get("private") or {}
+    if private.get("news"):
+        lines.append(f"{private['league']}: news to push: {private['title']}")
+    lines += [f"{k}: {v}" for k, v in errors.items()]
+    detail = f"{read.get('players')} players read, {len(rows)} public leagues with a change"
+    ctx.report.ok("tip_read", detail, lines=lines, at=read.get("at"))
+    if read.get("fields_new"):
+        names = ", ".join(read["fields_new"])
+        ctx.report.ok("tip_fields", f"fields of the pool never seen before: {names}")
+
+
+def _tip_push(ctx: Context, name: str, title: str, text: str) -> str | None:
+    """A message to the user's private channel; why it did not go, None when it did."""
+    if not ctx.posting:
+        why = "posting off"
+    elif ctx.push is None:
+        why = "no push channel in this run"
+    else:
+        ok, detail = ctx.push(title, text)
+        if ok:
+            ctx.report.ok(name, f"pushed: {detail}")
+            return None
+        why = detail
+    ctx.report.skipped(name, f"{why}: nothing pushed; the next check tries again")
+    return f"{name}: {why}"
+
+
+def _tip_pickup(ctx: Context, league: str, timeout: float = 60.0) -> tuple[str, str] | None:
+    """The private league's pickup, title and text; None when the route did not answer in time."""
+    try:
+        code, body, _ = ctx.get(f"/seasons/{league}/tipcheck/pickup", timeout)
+    except Unreachable as exc:
+        code, body = str(exc)[:200], None
+    if code != 200 or not isinstance(body, dict):
+        ctx.report.skipped("pickup", f"the pickup route answered {code}")
+        return None
+    ctx.report.ok("pickup", f"answered in {body.get('seconds')} s: {body.get('reason') or 'one'}")
+    return str(body["title"]), str(body["markdown"])
+
+
+def _tip_stop(when: datetime) -> str | None:
+    """Until when a check started at ``when`` may open pages; None when it may open none."""
+    for start, end in TIPCHECK_QUIET:
+        if not before(when, start) and before(when, end):
+            return None
+    last = f"{when + TIPCHECK_PAGES:%H:%M}"
+    return min([last, *(start for start, _ in TIPCHECK_QUIET if before(when, start))])
+
+
+def _tip_lineups(
+    ctx: Context, rows: Sequence[Mapping[str, Any]], started: datetime
+) -> tuple[list[str], list[str], list[str]]:
+    """The team page of each league to open, for the extension's lineup executor under its own
+    guards; the leagues opened, those not settled, and those to look at once more since a player
+    came off the IL and may start now."""
+    due = [r for r in rows if r["open"] and league_page_ok(str(r["league"]), r["page"])]
+    bad = [str(r["league"]) for r in rows if r["open"] and r not in due]
+    leagues = [str(r["league"]) for r in due]
+    if not due:
+        return [], bad, []
+    stop = _tip_stop(ctx.now())
+    if stop is None:
+        ctx.report.skipped("lineup", "an evening routine has the browser: the next check tries")
+        return [], bad + leagues, []
+    browser = ctx.browser
+    if browser is not None and not browser.available() and getattr(browser, "busy", None):
+        ctx.report.skipped("lineup", f"{browser.busy}: the next check tries again")
+        return [], bad + leagues, []
+    # The attempt's time in the fragment: the extension sets a league once a trigger, slate and
+    # day, so a second try is a slate of its own.
+    fragment = f"{TIPCHECK_FRAGMENT}@{started:%H%M}"
+    pages = [
+        Opening(str(r["league"]), "lineup", f"{r['page']}#{fragment}", LINEUP_WAIT_S) for r in due
+    ]
+    opened = browser_pass(ctx, "lineup", pages, ("lineup", "routine_tip", None), stop)
+    settled, lines = [], []
+    for league in opened:
+        code, body, _ = ctx.get(f"/seasons/{league}/autopilot", 60)
+        runs = [
+            r
+            for r in (body.get("today") or [] if code == 200 and isinstance(body, dict) else [])
+            if r.get("trigger") == "routine_tip" and _from(r.get("at"), started)
+        ]
+        outcomes = [str(r.get("outcome")) for r in runs]
+        lines.append(f"{league}: {', '.join(outcomes) or 'no run logged'}")
+        if TIPCHECK_SETTLED.intersection(outcomes):
+            settled.append(league)
+    if lines:
+        ctx.report.ok("check", f"{len(settled)} of {len(due)} leagues settled", lines=lines)
+    back = [str(r["league"]) for r in due if r["returns"] and str(r["league"]) in settled]
+    return opened, bad + [k for k in leagues if k not in settled], back
+
+
+def _tip_log(ctx: Context, run: Mapping[str, Any]) -> None:
+    """The check on the day file (``POST /autopilot/tipcheck/runs``)."""
+    if ctx.dry_run:
+        return
+    code, body, _ = ctx.post_json("/autopilot/tipcheck/runs", dict(run), 60)
+    if code != 200:
+        ctx.report.failed("day_file", f"the check was not logged: {code} {str(body)[:200]}")
+    elif run["outcome"] not in ("told", "missed"):
+        ctx.report.ok("day_file", f"the check is logged {run['outcome']}")
 
 
 def monday(ctx: Context, api: str) -> None:
@@ -1054,6 +1297,7 @@ ROUTINES: dict[str, Callable[[Context, str], None]] = {
     "monday": monday,
     "signin": signin,
     "pretip": pretip,
+    "tipcheck": tipcheck,
 }
 
 

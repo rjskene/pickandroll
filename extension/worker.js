@@ -305,7 +305,8 @@ const ops = {
    * A comeback's move names its pass in its trigger, so a later pass may try it again; the same
    * pass's lineup run right after one always comes, since the roster changed (#318). A moves
    * pass's comeback-only run (#403) sets only a player still cleared on IL, never the day's lineup,
-   * so the late pass's comes after the morning's. */
+   * so the late pass's comes after the morning's. Runs of one trigger that name different slates
+   * (the pre-tip pass's two, a check's tip-off, #560) are different passes. */
   lineup_setting({ league, record }, sender) {
     const run = setting.then(async () => {
       const key = lineupRanKey(league);
@@ -316,8 +317,8 @@ const ops = {
       const earlier = (prev ? [...(prev.ran || []), prev] : []).filter((r) => passDate(r.at) === on);
       const chained = prev && earlier.includes(prev) && prev.run_trigger === record.trigger && prev.day === record.day;
       const again = chained || self.PickAndRoll.comebackOnly(record.trigger);
-      if (!again && earlier.some((r) => r.day === record.day && r.trigger === record.trigger)) throw new Error("this pass set the lineup already today");
-      const ran = earlier.map(({ day, trigger, at: when }) => ({ day, trigger, at: when }));
+      if (!again && earlier.some((r) => r.day === record.day && r.trigger === record.trigger && (r.slate || null) === (record.slate || null))) throw new Error("this pass set the lineup already today");
+      const ran = earlier.map(({ day, trigger, slate, at: when }) => ({ day, trigger, ...(slate ? { slate } : {}), at: when }));
       const kept = { ...record, league: String(league), prev: prev ? { ...prev, prev: null } : null, ran, logged: false, tab: sender && sender.tab ? sender.tab.id : null, at };
       await chrome.storage.local.set({ [key]: kept });
       return { kept: true };

@@ -865,6 +865,7 @@ def test_windows_cover_every_routine():
         "monday",
         "signin",
         "pretip",
+        "tipcheck",
     }
     o = Opening("252098", "moves", "u", 12.0)
     assert o.entry is None

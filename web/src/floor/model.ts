@@ -58,11 +58,13 @@ export const CAST: Readonly<Record<string, Cast>> = {
   fresh_reads: C("scout", "yahoo", "gate"),
   claim_page: C("scout", "yahoo", "gate"),
   trades: C("scout", "yahoo", "desk"),
+  tip_read: C("scout", "yahoo", "desk"),
   // the Solver
   solve: C("solver", "engine", "desk"),
   resolve: C("solver", "engine", "desk"),
   resolve_comebacks: C("solver", "engine", "desk"),
   monday: C("solver", "engine", "desk"),
+  pickup: C("solver", "engine", "desk"),
   trade_verdicts: C("solver", "engine", "desk"),
   // the Setter, the Starter, the Mover
   lineup: C("setter", "desk", "docks"),
@@ -95,6 +97,7 @@ export const ROUTINES: Readonly<Record<string, Timer>> = {
   morning: { label: "morning pass", at: "09:15" },
   late: { label: "late pass", at: "15:00" },
   pretip: { label: "pre-tip", every: 5, from: "09:00", to: "20:55" },
+  tipcheck: { label: "tip-off check", every: 5, from: "09:00", to: "22:55" },
   "evening-build": { label: "evening build", at: "21:00" },
   "evening-pass": { label: "evening pass", at: "22:40" },
 };
@@ -105,6 +108,7 @@ export const routineLabel = (routine: string): string => ROUTINES[routine]?.labe
  * fall to the orchestrator there): the API check, the read-backs, the posts, the pre-tip's own. */
 export const DESK_STEPS = [
   "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "day_file", "lineups_logged",
+  "tip_due", "tip_missed", "tip_fields",
 ] as const;
 
 /** Each routine's steps as its run report names them (``scripts/routine.py``), for the gates
@@ -118,6 +122,7 @@ export const ROUTINE_AGENTS: Readonly<Record<string, readonly string[]>> = {
   morning: ["api", "due", "moves", "start_active", "check", "fresh_reads", "comebacks"],
   late: ["api", "lineup", "due", "moves", "start_active", "resolve", "comebacks", "fresh_reads", "check", "status", "trades", "trade_verdicts"],
   pretip: ["api", "pretip_due", "exports", "private_pages", "lineup_pages", "solve", "push", "day_file", "lineup", "resolve", "check", "status", "lineups_logged"],
+  tipcheck: ["api", "tip_missed", "tip_due", "tip_read", "tip_fields", "push", "lineup", "check", "pickup", "day_file"],
   "evening-build": ["api", "exports", "refresh", "solve", "queue_build"],
   "evening-pass": ["api", "placed_il", "cancel", "due", "moves", "start_active", "claim_page", "check", "trades", "trade_verdicts", "sunday", "fresh_reads"],
 };
@@ -608,8 +613,10 @@ export function centralAt(date: string, minutes: number): number {
 export const minutesOf = hm;
 
 /** Each timer's minutes past Central midnight in a day, the once-a-day timers first, so a check
- * that falls on a once-a-day timer's minute (the pre-tip at 09:15 or 15:00) gives way to it. */
+ * that falls on a once-a-day timer's minute (the pre-tip at 09:15 or 15:00) gives way to it. The
+ * tip-off check is left out (#560): it is due only before a tip-off, and off by default. */
 const TICKS = Object.entries(ROUTINES)
+  .filter(([routine]) => routine !== "tipcheck")
   .flatMap(([routine, r]) => {
     if ("at" in r) return [{ routine, label: r.label, min: hm(r.at), fixed: true }];
     const ticks = [];

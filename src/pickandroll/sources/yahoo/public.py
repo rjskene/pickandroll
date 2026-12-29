@@ -180,6 +180,10 @@ class Pacer:
         self._lock = threading.Lock()
         self._last: float | None = None
         self._until: float | None = None
+        #: No read goes out before this after a rate limit a read that tries once met (#560).
+        self._held: float | None = None
+        #: Such a read is refused until this, a cool-off after any rate limit.
+        self._quiet: float | None = None
 
     def left(self) -> float | None:
         """The seconds of the cool-off left, None when there is none."""
@@ -188,9 +192,42 @@ class Pacer:
         left = self._until - self.clock()
         return left if left > 0 else None
 
+    def held(self) -> float | None:
+        """The seconds every read still waits after :meth:`read_once` met the limit, else None."""
+        left = 0.0 if self._held is None else self._held - self.clock()
+        return left if left > 0 else None
+
+    def read_once(self, url: str, get: Callable[[], str]) -> str:
+        """:meth:`read` for a read that gives way to every other (#560). It is refused for
+        :data:`COOL_OFF` after any rate limit in this process. One it meets itself holds every
+        other read for the first backoff wait, or Yahoo's ``Retry-After`` when longer; one too
+        long to wait out (over the last backoff wait) refuses them until it ends."""
+        left = 0.0 if self._quiet is None else self._quiet - self.clock()
+        if left > 0:
+            raise RateLimited(
+                f"{url}: Yahoo's rate limit was met, not read for another {_minutes(left)}",
+                retry_after=left,
+                cooling=True,
+            )
+
+        def once() -> str:
+            # Under the lock :meth:`read` holds: the next read in line sees the hold.
+            try:
+                return get()
+            except RateLimited as exc:
+                hold = max(BACKOFF[0], exc.retry_after or 0.0)
+                if hold > BACKOFF[-1]:
+                    self._until = self.clock() + hold
+                else:
+                    self._held = self.clock() + hold
+                raise
+
+        return self.read(url, once)
+
     def read(self, url: str, get: Callable[[], str]) -> str:
         """``get()``, the read of ``url``, in its turn: one read at a time, the interval after
-        the last one ended. Raises :class:`RateLimited` during the cool-off, sending nothing."""
+        the last one ended and not before a hold's end (:meth:`held`). Raises
+        :class:`RateLimited` during the cool-off, sending nothing."""
         with self._lock:
             left = self.left()
             if left is not None:
@@ -199,12 +236,15 @@ class Pacer:
                     retry_after=left,
                     cooling=True,
                 )
-            if self._last is not None:
-                wait = self._last + self.interval - self.clock()
-                if wait > 0:
-                    self.sleep(wait)
+            due = 0.0 if self._last is None else self._last + self.interval - self.clock()
+            wait = max(due, self.held() or 0.0)
+            if wait > 0:
+                self.sleep(wait)
             try:
                 return get()
+            except RateLimited as exc:
+                self._quiet = self.clock() + max(self.cool_off, exc.retry_after or 0.0)
+                raise
             finally:
                 self._last = self.clock()
 
@@ -266,6 +306,11 @@ class HttpFetch:
             opener=self._opener,
         )
 
+    def once(self) -> Fetch:
+        """This fetch in its turn on the pacer, tried once (:func:`once`)."""
+        pacer = self.pacer
+        return self if pacer is None else lambda url: pacer.read_once(url, lambda: self._get(url))
+
     def __call__(self, url: str, form: Mapping[str, str] | None = None) -> str:
         if self.pacer is None or not is_yahoo(url):
             wait = self._last + self.interval - time.monotonic()
@@ -276,6 +321,13 @@ class HttpFetch:
             finally:
                 self._last = time.monotonic()
         for tries, wait in enumerate((*self.backoff, None), start=1):
+            held = self.pacer.held()
+            if held is not None and not self.may_wait(held):
+                raise RateLimited(
+                    f"{url}: rate limited by Yahoo, its reads held for another {_minutes(held)}",
+                    retry_after=held,
+                    cooling=True,
+                )
             try:
                 return self.pacer.read(url, lambda: self._get(url, form))
             except RateLimited as exc:
@@ -331,6 +383,14 @@ def unpaced(fetch: Fetch) -> Fetch:
     page posts start (a private league's extras) never wait on, nor are refused by, the daily
     refresh's limit."""
     return fetch.unpaced() if isinstance(fetch, HttpFetch) else fetch
+
+
+def once(fetch: Fetch) -> Fetch:
+    """``fetch`` for a read that gives way to every other (#560): it takes its turn on the Yahoo
+    pacer and is refused during the cool-off like any read, but tries once. A rate limit it meets
+    holds every other read for a minute or Yahoo's ``Retry-After``, and this kind for a whole
+    cool-off (:meth:`Pacer.read_once`)."""
+    return fetch.once() if isinstance(fetch, HttpFetch) else fetch
 
 
 # --------------------------------------------------------------------------- urls
@@ -457,7 +517,8 @@ def players_from_v3(body: Any) -> list[dict[str, Any]]:
     return out
 
 
-def _json(fetch: Fetch, url: str) -> Any:
+def read_json(fetch: Fetch, url: str) -> Any:
+    """``url`` read and parsed; :class:`FetchError` when it is not JSON."""
     text = fetch(url)
     try:
         return json.loads(text)
@@ -503,7 +564,7 @@ def refresh_parts(
         return Part(key, clock(), PUBLIC, data)
 
     out: list[Part] = []
-    read = settings_from_v3(_json(fetch, settings_url(league)))
+    read = settings_from_v3(read_json(fetch, settings_url(league)))
     if read is None:
         raise PrivateLeague(
             f"Yahoo serves no public league {league}: open its pages in Chrome with the extension"
@@ -521,7 +582,7 @@ def refresh_parts(
     except (FetchError, pages.PageError):
         pass
     step("settings page")
-    out.append(part("players", players_from_v3(_json(fetch, players_url(league)))))
+    out.append(part("players", players_from_v3(read_json(fetch, players_url(league)))))
     step("player pool")
     league_page = pages.parse_league_page(fetch(league_url(league)))
     out.append(part("league", {k: league_page[k] for k in ("name", "teams", "matchups")}))

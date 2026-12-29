@@ -579,8 +579,12 @@ class LineupRun(BaseModel):
 
     day: date
     mode: Literal["dry_run", "live"]
-    #: ``routine_moves``: a moves pass's comeback alone, before its claims (#403).
-    trigger: Literal["routine", "routine_late", "panel", "routine_moves"]
+    #: ``routine_moves``: a moves pass's comeback alone, before its claims (#403);
+    #: ``routine_tip``: a status check before a tip-off (#560).
+    trigger: Literal["routine", "routine_late", "panel", "routine_moves", "routine_tip"]
+    #: Which of its trigger's runs it is (#560): the pre-tip pass's slate, ``first`` or ``late``,
+    #: or when a status check started (``1805``).
+    slate: str | None = Field(None, pattern="^[a-z0-9]{1,8}$")
     outcome: Literal["would_set", "nothing_to_do", "skipped", "set", "failed", "stopped"]
     reason: str | None = None
     #: The team page's path and date.

@@ -124,7 +124,7 @@ side (PR 1) is in `api/season_autopilot.py`; the click is the extension's, on th
   - For the Lineup view, the steps and the digest's lineup lines alone. The moves, the queue and a
     comeback that needs a drop read the roster's own statuses, as before.
 - **When it runs.** On the daily routine's fragment `#pickandroll-lineup` or the side panel's
-  button, never on a page load of its own (`trigger`: `routine`, `routine_late`, `panel`).
+  button, never on a page load of its own (`trigger`: `routine`, `routine_late`, `panel`), or on a tip-off check's (`routine_tip`, #560).
 - **The page check (PR 2, extension 0.6.0).** A run posts the team page, then takes the steps only
   when they were built from that post (`read.at` is the post's time) and the page's lineup is the
   one they read (`yahoo`). The page must be my team's own editable lineup form for the steps' day.
@@ -1209,6 +1209,7 @@ the private league's solve was left out there with `--skip-solve 31822`, `docs/O
 | Monday, after the scorecard | the hill-climb step (section 6): the verdicts due and at most one change applied, the comment posted on #127 | yes (#152, `scripts/season.py monday`); the Monday routine runs it from 2026-10-26 |
 | Monday, then | the week's first queue is built under the new setting, before the first claims | phase 2 |
 | a game day, an hour before the first tip-off (and the late slate's) | the pre-tip pass for the private league (#355): Basketball Monster's rest-of-season and this-week exports, its pages, its solve, its suggestions pushed to the user privately; then the public leagues' same-day lineups (the late pass's lineup step, moved here while the pass is on) | yes (`pickandroll-routine@pretip`, every five minutes 09:00-20:55; off until the user sets `pretip.enabled`) |
+| a game day, 25 minutes before each distinct tip-off | the status check (#560): one read of Yahoo's player pool; the private league's news pushed; the lineup page of each public league whose lineup it changes | yes (`pickandroll-routine@tipcheck`, every five minutes 09:00-22:55; off until the user sets `tipcheck.mode`) |
 
 **The inputs check (#551, #556).** A refresh that cannot read an input goes on with the copy it
 has, so a source that stops answering used to show only as a note. The `inputs` step names each
@@ -1281,9 +1282,62 @@ its lineup step to the slates, and its moves and Start Active run as before. Wit
 no schedule copy, no game, or a due route that does not answer, 15:00 sets the lineups as it
 always did. The daily's set for today and tomorrow (05:00) stays the baseline in every case.
 
+Each slate names itself in the fragment (#560, extension 0.11.21): `#pickandroll-lineup-late@first`
+or `@late`. The extension sets a league's lineup for a day once a pass, and until then it told
+passes apart by trigger alone, so a late slate read as the first slate's second run and was
+refused. The run on record and its log now carry `slate`, and a comeback's chain keeps it from
+page to page. A second run of the same slate is still refused.
+
+**The status check before each tip-off (#560).** A player ruled out after the last pass used to
+stay in the lineup until the next one. The check looks once more before every distinct tip-off
+time, at my players whose games have not begun.
+- *The knobs* are under `tipcheck` in `data/autopilot/executor.json`, read at request time:
+  - `mode`: `off` (the default); `watch`, which reads and logs what it would do, opens no page and
+    pushes nothing; `on`.
+  - `lead_min` (25) and `until_min` (5): a tip-off's window runs from 25 to 5 minutes before it.
+    Tip-offs whose windows are open together share one check.
+- *The read* is one request, Yahoo's player pool, the same players for every league. No export, no
+  refresh and no solve. It takes its turn on the Yahoo pacer and tries once.
+  - A rate limit it meets holds every paced Yahoo read for a minute, or for Yahoo's `Retry-After`
+    when that is longer; over two minutes, the reads are refused until it ends instead.
+  - After any rate limit the check reads nothing for the fifteen minutes of a cool-off, whatever
+    tip-off's window is open; one that passes is reported missed as usual.
+- *News* is a player of mine who went out, or was cleared, since the last read of my team's page.
+  Going from healthy to game-time decision is none, nor is a player whose game began. The day file
+  keeps when the pool first showed each one. A league without news is not judged and not opened.
+- *A public league* with the lineup switch live: the lineup is worked out in memory on the pool's
+  statuses, by the rule of every other run. Its page is opened only when that leaves a step to
+  set, or a cleared player to take off the IL into an open spot (a full roster does nothing).
+  - The page (`#pickandroll-lineup-tip@<HHMM>`, trigger `routine_tip`) runs the lineup executor
+    with all its guards: it reads the page again before any click and never moves a player whose
+    game began. No add and no drop, a comeback's included.
+  - After a player comes off the IL the league is looked at once more, since they may start now.
+- *The private league* gets one push: who is out or cleared, the changes to make in order, or that
+  nobody on the bench can take the spot. A bench player who is out is no push. The same news is
+  never sent twice, and news that reverses it is sent. Nothing is clicked.
+  - When the bench does not make up the game, a same-day pickup is added: a free agent whose game
+    tonight has not begun, who is not out and who fits an open slot, with the drop. It is the best
+    on the queue's own score that passes every check a queued move passes. It gives the week's
+    started games before and after, and says in words whether the gain is games or per game. When
+    none passes it says why. A pickup that takes over a minute follows as a second message.
+  - Once the matchup was read after 19:00 Eastern the week counts from tomorrow. The push then
+    names the best bench player who fits, and no pickup is judged.
+- *It gives way to every other run.* It waits three minutes for the browser, opens pages for six
+  minutes at most, and is ended after nine. It opens none from 20:55 to 21:15, while the evening
+  build exports, nor from 22:38, before the evening pass. The build closes its browser once its
+  exports are over.
+- *A check that did not complete* (a read that failed, a busy browser, a page that logged no run, a
+  push that failed) is tried again every five minutes inside the window. A window that passes
+  without a completed check is one failed step and one alert, and is not said again.
+- *The day file* is `data/routine/tipcheck/<date>.json`: the attempts, each tip-off's end, the
+  changes and what the user was told. `fields.json` beside it has the names of the pool's fields
+  the app does not read, each logged once, never a value: a "not starting" flag would show there,
+  and nothing acts on it.
+
 **The browser profile's lock (#355).** Every routine takes `data/routine/browser.lock` (`flock`)
 when its browser launches and gives it back at close; the process ending gives it back too. The
-pre-tip pass waits fifteen minutes for it, then skips and stays due; every other run waits
+pre-tip pass waits fifteen minutes for it, then skips and stays due; the tip-off check (#560)
+three, then skips and comes again; every other run waits
 twenty minutes, then fails its browser steps with an alert naming the holder; the evening pass
 never waits past its 22:58 hard stop.
 

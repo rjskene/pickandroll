@@ -8,6 +8,7 @@
     python scripts/routine.py monday               # Mon 06:00: record, scorecard, hill-climb, queue
     python scripts/routine.py signin               # the browser up, both sites' sign-in state
     python scripts/routine.py pretip               # every 5 min: the private league's pre-tip pass when due
+    python scripts/routine.py tipcheck             # every 5 min: my players' statuses before a tip-off, when due
     python scripts/routine.py daily --dry-run      # the plan from the live API; opens nothing
     python scripts/routine.py daily --force        # outside the window (a test, a re-run)
     python scripts/routine.py daily --no-browser   # the API steps only (the Mac, side by side)
@@ -42,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 import time
 from datetime import datetime
@@ -53,7 +55,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from pickandroll.routine import CENTRAL, Context, Report, Unreachable, http, now, run
 from pickandroll.routine.push import ntfy_pusher
 from pickandroll.routine.report import Live, live_path, marker, write_json
-from pickandroll.routine.routines import ROUTINES, lock_wait_s
+from pickandroll.routine.routines import ROUTINES, TIPCHECK_LIMIT_S, lock_wait_s
 from pickandroll.routine.steps import gh_comment, script_runner
 
 API = os.environ.get("PICKANDROLL_API", "http://127.0.0.1:8000").rstrip("/")
@@ -102,6 +104,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         clock = now
 
+    if args.routine == "tipcheck":
+        # A check that hangs is ended by the system and gives the browser back (#560).
+        signal.alarm(TIPCHECK_LIMIT_S)
     report = Report(args.routine, clock(), clock=clock)
     if not args.dry_run:
         # The live progress file (FLOOR, #459), as a dry run writes no run log, none for it.
