@@ -363,6 +363,7 @@ HOLD = timedelta(minutes=60)
 EVERY_LEAGUE = "dashboard: every league"
 #: The evening routine's pass is a moves pass (#209): the evening sets no lineup.
 EVENING_MOVES_ONLY = "the evening pass is a moves pass"
+TIP_LINEUPS_ONLY = "a tip-off check is a lineup pass"
 
 
 class RefreshDeadline(BaseException):
@@ -2928,6 +2929,8 @@ class SeasonService:
         moves pass will check; the private league is refused, as everywhere."""
         if body.kind == "lineup" and body.trigger == "routine_evening":
             raise HTTPException(409, EVENING_MOVES_ONLY)
+        if body.kind == "moves" and body.trigger == "routine_tip":
+            raise HTTPException(409, TIP_LINEUPS_ONLY)
         for league in body.leagues:
             _, is_public = self._base(league)
             if not is_public:

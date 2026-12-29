@@ -27,6 +27,7 @@ from pickandroll.routine.routines import (
 from pickandroll.sources.yahoo import public
 from tests.schedule_copies import write_copy
 from tests.test_lineup import lineup_league
+from tests.test_lineup_executor import run_body
 from tests.test_lineup_status import (
     STARTER,
     STARTER_NAME,
@@ -421,6 +422,17 @@ def test_a_league_left_by_the_last_check_is_looked_at_again(client):
     assert client.post("/autopilot/tipcheck/runs", json=run).status_code == 200
     [row] = read(client)["leagues"]
     assert row["again"] is True and row["changes"] == [] and row["open"] is False
+
+
+def test_the_checks_run_and_pass_are_logged_under_their_own_trigger(client):
+    opened = {"kind": "lineup", "trigger": "routine_tip", "leagues": [LEAGUE]}
+    assert client.post("/autopilot/passes", json=opened).status_code == 200
+    refused = client.post("/autopilot/passes", json={**opened, "kind": "moves", "entries": []})
+    assert refused.status_code == 409
+    body = run_body(trigger="routine_tip", slate="1735")
+    r = client.post(f"/seasons/{LEAGUE}/autopilot/lineup", json=body)
+    assert r.status_code == 200, r.text
+    assert (r.json()["trigger"], r.json()["slate"]) == ("routine_tip", "1735")
 
 
 # --------------------------------------------------------------------------- the private league
