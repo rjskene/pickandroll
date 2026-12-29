@@ -181,16 +181,25 @@ def parse_grid(html: str) -> Page:
     return Page(days, _next_week(root))
 
 
+def _read(n: int, fetch: Fetch, *form: Mapping[str, str]) -> Page:
+    """The ``n``-th request's page; whatever fails in it names the request."""
+    try:
+        return parse_grid(fetch(GRID_URL, *form))
+    except Exception as exc:
+        raise GridError(f"request {n}: {exc}") from exc
+
+
 def read_days(days: Collection[date], fetch: Fetch) -> dict[date, frozenset[str] | None]:
     """The teams playing on each of ``days`` (None: the page covers the day with no column), from
-    the current week's page and, when they run past it, the next week's. Raises
-    :class:`GridError` when a page does not parse or a day is on neither."""
-    page = parse_grid(fetch(GRID_URL))
+    the current week's page (request 1) and, when they run past it, the next week's (request 2).
+    Raises :class:`GridError` when a request is refused or its page does not parse, naming which,
+    and when a day is on neither."""
+    page = _read(1, fetch)
     got = dict(page.days)
-    for _ in range(MAX_PAGES - 1):
+    for n in range(2, MAX_PAGES + 1):
         if all(d in got for d in days) or page.next_week is None:
             break
-        page = parse_grid(fetch(GRID_URL, page.next_week))
+        page = _read(n, fetch, page.next_week)
         got |= page.days
     lacks = sorted(d for d in days if d not in got)
     if lacks:

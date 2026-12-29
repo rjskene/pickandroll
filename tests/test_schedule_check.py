@@ -93,6 +93,22 @@ def test_a_page_that_gives_nothing_or_too_much_changes_nothing(tmp_path, copies,
     assert body["checked_at"] == NOW.isoformat() and body["at"] == later.isoformat()
 
 
+def test_the_record_counts_the_requests_and_names_the_one_that_failed(tmp_path, copies):
+    """The droplet's first runs are read from it: the form post was never tried from there."""
+    body = check(tmp_path, copies, page())
+    assert (body["requests"], body["error"]) == (1, None)
+
+    def refuses_the_form(url: str, form=None) -> str:
+        if form is not None:
+            raise FetchError(f"{url}: HTTP 403")
+        return grid(MON, MON + timedelta(6), WEEK)
+
+    late = [d + timedelta(days=3) for d in DAYS]
+    body = ss.check(tmp_path, copies, late, refuses_the_form, NOW, MON)
+    assert body["requests"] == 2
+    assert body["error"] == f"GridError: request 2: {hashtag.GRID_URL}: HTTP 403"
+
+
 def test_three_games_may_change_and_a_fourth_may_not(tmp_path):
     folder = tmp_path / "schedule"
     pairs = [("ATL", "CHA"), ("CHI", "CLE"), ("DAL", "DEN"), ("DET", "HOU")]

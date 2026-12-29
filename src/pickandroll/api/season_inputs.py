@@ -12,7 +12,7 @@ Stale is:
   has no copy of counts as one, since the box scores keep a file for a day without games too;
 * the NBA schedule: its last good check against Hashtag Basketball (``season_schedule``) made more
   than :data:`MAX_AGE` ago, or never. What a check of the last :data:`MAX_AGE` changed is told
-  too, stale or not.
+  too, stale or not, and how many requests the last try made, with its error when it failed.
 
 Reads files only; nothing here asks a site.
 """
@@ -96,6 +96,18 @@ def box_scores(
     return _row(BOX_SCORES, words, error, days=missing)
 
 
+def _tried(kept: Mapping[str, Any], now: datetime, error: str | None = None) -> str | None:
+    """The last try inside :data:`MAX_AGE`: ``2 requests``, or ``2 requests, failed (request 2:
+    HTTP 403)`` with the ``error`` a stale row does not tell already."""
+    try:
+        recent = now - datetime.fromisoformat(kept["at"]) <= MAX_AGE
+        made = int(kept["requests"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    words = f"{made} request{'s' * (made != 1)}"
+    return (words + (f", failed ({error})" if error else "")) if recent else None
+
+
 def schedule(data_dir: Path, now: datetime) -> dict[str, Any]:
     """The schedule's last good check, and what it changed while it is fresh."""
     kept = season_schedule.record(data_dir)
@@ -103,7 +115,9 @@ def schedule(data_dir: Path, now: datetime) -> dict[str, Any]:
     try:
         checked = datetime.fromisoformat(kept["checked_at"])
     except (KeyError, TypeError, ValueError):
-        return _row(SCHEDULE, "never checked", error, checked_at=None, changed=None)
+        return _row(
+            SCHEDULE, "never checked", error, checked_at=None, changed=None, check=_tried(kept, now)
+        )
     old = now - checked > MAX_AGE
     return _row(
         SCHEDULE,
@@ -111,6 +125,7 @@ def schedule(data_dir: Path, now: datetime) -> dict[str, Any]:
         error if old else None,
         checked_at=checked.isoformat(),
         changed=None if old else season_schedule.changes_text(kept.get("changes") or []),
+        check=_tried(kept, now, None if old else error),
     )
 
 

@@ -577,7 +577,7 @@ def test_the_keep_rule_reads_a_return_from_the_status_and_the_return_date():
 
 def test_a_return_past_the_seasons_last_day_is_no_return():
     """#556: a date after the league's last day does not come back; one on it does."""
-    p = keep_league(cantcut=frozenset())
+    p = keep_league(late_return_is_none=True)
     # Player 1, protected while healthy, out with a date.
     hurt = replace(dict(p.roster)[1], status="INJ")
     p = replace(p, roster=[(k, hurt if k == 1 else x) for k, x in p.roster])
@@ -595,6 +595,11 @@ def test_a_return_past_the_seasons_last_day_is_no_return():
     assert back(replace(after, cantcut=frozenset({1}))) == (None, False, True)
     # Without the season's last day the date stands, as before.
     assert back(replace(after, season_end=None)) == (last + timedelta(days=1), True, True)
+    # Nor does it without the field, off by default: the simulator's problems (their own build)
+    # play as before.
+    assert not keep_league().late_return_is_none
+    off = replace(after, late_return_is_none=False)
+    assert back(off) == (last + timedelta(days=1), True, True)
 
 
 def test_games_to_the_seasons_end_count_the_schedule_read_and_the_teams_rate_after():

@@ -234,6 +234,11 @@ class MoveProblem:
     average: float = 0.0
     #: The last day of the season's calendar.
     season_end: date | None = None
+    #: Whether a return date after ``season_end`` is no return (#556, :func:`back_from`): the keep
+    #: rule then does not protect that player for it, and the rest of the season counts nothing
+    #: for them. The live build sets it (``api.season_moves.build``); off, the date stands however
+    #: late it is, which is how the season simulator plays until it takes this in.
+    late_return_is_none: bool = False
     #: By how much the best add's per-game value must beat a player's to unprotect him (a knob).
     floor: float = PROTECTION_FLOOR
     #: My players on Yahoo's can't-cut list, as the moves executor last read it on an add page
@@ -802,8 +807,8 @@ def back_from(problem: MoveProblem, key: int, player: Player) -> date | None:
     """The day ``player`` is back, as the keep rule reads it, never before his own first day (a
     candidate's move's): the day the move model brings him back inside the horizons
     (:func:`comes_back`: an O next Monday, a weekly export's games, a later return date); else
-    his return date; else None when he does not return this season (OFS, a return date past the
-    season's last day, or INJ, SUSP or NA with no return date), and the day after the horizons for
+    his return date; else None when he does not return this season (OFS, INJ, SUSP or NA with
+    no return date, or a date past the season's last day under ``late_return_is_none``), and the day after the horizons for
     one out through them all."""
     if player.status == "OFS":
         return None
@@ -814,8 +819,10 @@ def back_from(problem: MoveProblem, key: int, player: Player) -> date | None:
         return max(start, day)
     ret = problem.returns.get(key)
     if ret is not None:
-        over = problem.season_end is not None and ret > problem.season_end
-        return None if over else max(start, ret)
+        end = problem.season_end
+        if problem.late_return_is_none and end is not None and ret > end:
+            return None
+        return max(start, ret)
     if player.status in wk.OUT_ALL:
         return None
     last = max((d for span in spans for d in span.days), default=start)

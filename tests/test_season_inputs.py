@@ -124,6 +124,25 @@ def test_what_the_last_check_changed_is_told_for_a_day(service, tmp_path):
     assert service.inputs()["inputs"][2]["changed"] is None
 
 
+def test_the_checks_requests_are_told_with_the_one_that_failed(service, tmp_path):
+    def row(error: str | None, checked: timedelta, requests: int = 2) -> dict:
+        body = {"at": NOW.isoformat(), "requests": requests, "error": error, "changes": []}
+        checked_at = (NOW - checked).isoformat()
+        put(season_schedule.path_of(tmp_path), {**body, "checked_at": checked_at})
+        return service.inputs()["inputs"][2]
+
+    refused_ = "GridError: request 2: https://x.test/grid: HTTP 403"
+    assert row(None, timedelta(0), 1)["check"] == "1 request"
+    assert row(None, timedelta(0))["check"] == "2 requests"
+    # Refused today with a good check inside the day: not stale, and said.
+    r = row(refused_, timedelta(hours=23))
+    assert (r["stale"], r["check"]) == (False, "2 requests, failed (request 2: HTTP 403)")
+    # Stale: the row's own text names the error, once.
+    r = row(refused_, timedelta(hours=47))
+    assert r["text"] == "NBA schedule last checked 47 hours ago (request 2: HTTP 403)"
+    assert r["check"] == "2 requests"
+
+
 def test_the_last_error_of_the_box_scores_is_named_and_goes_once_the_read_works(service, tmp_path):
     (tmp_path / "boxscores" / "2026-12-01.json").unlink()
     calendar = Calendar(WEEKS)

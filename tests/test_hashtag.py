@@ -159,14 +159,14 @@ def test_either_request_refused_or_unread_fails_the_whole_read():
     first = grid(MON, MON + timedelta(6), WEEK)
     late = [MON + timedelta(n) for n in range(3, 10)]
     refused = public.FetchError("HTTP 403")
-    for pages, error in (
-        ((refused,), public.FetchError),
-        ((first, refused), public.FetchError),
-        ((first, "<html></html>"), hashtag.GridError),
-        ((first, first), hashtag.GridError),  # the same week again: a day is on neither
+    for pages, says in (
+        ((refused,), "^request 1: HTTP 403"),
+        ((first, refused), "^request 2: HTTP 403"),
+        ((first, "<html></html>"), "^request 2: no dates"),
+        ((first, first), "^the page lacks"),  # the same week again: a day is on neither
     ):
         fetch, calls = reader(*pages)
-        with pytest.raises(error):
+        with pytest.raises(hashtag.GridError, match=says):
             hashtag.read_days(late, fetch)
         assert len(calls) == len(pages)
 

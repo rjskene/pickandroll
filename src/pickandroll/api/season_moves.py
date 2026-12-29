@@ -536,6 +536,7 @@ def build(
         a.player.yahoo_id for a in pool if a.player.yahoo_id in rates and a.availability == "W"
     )
     problem = mv.MoveProblem(
+        late_return_is_none=True,
         roster=roster,
         held=held,
         spots=active_spots,

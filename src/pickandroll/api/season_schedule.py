@@ -4,7 +4,8 @@ days, compared with Hashtag Basketball's grid (``sources.hashtag``).
 The first refresh of an NBA day (US Eastern) makes the check, whatever comes of it: at most one a
 day, so a site that refuses is asked again only tomorrow. What it found is kept in
 ``data/leagues/_shared/season/schedule_check.json``: the day and time of the last try, its
-``error`` (None when it worked), when the last good check was made (``checked_at``) and what that
+``error`` (None when it worked; it names the request that failed), how many ``requests`` it made,
+when the last good check was made (``checked_at``) and what that
 one changed (``changes``).
 
 * The same teams: the copy and its tip-offs stand.
@@ -91,8 +92,14 @@ def check(
     """Check ``days`` now, correct the copies that differ and keep what came of it. A failure of
     any kind changes no copy and never stops the refresh that asked."""
     body = {**record(data_dir), "day": today.isoformat(), "at": now.isoformat(), "error": None}
+    body["requests"] = 0
+
+    def counted(url: str, *form: Mapping[str, str]) -> str:
+        body["requests"] += 1
+        return fetch(url, *form)
+
     try:
-        seen = hashtag.read_days(days, fetch)
+        seen = hashtag.read_days(days, counted)
         changes = differences(seen, schedule_dir)
         for c in changes:
             day = date.fromisoformat(c["day"])

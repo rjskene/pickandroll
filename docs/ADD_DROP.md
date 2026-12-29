@@ -1462,7 +1462,8 @@ whose injury column covers every player it projects (`api/season_injuries.py`, t
   breakout flag's opportunity signal. A player with no date falls back on the rules for one without.
 - Out for the season is a date past the season's end, whatever date the text has.
 - A return date after the league's last day is no return this season: the keep rule no longer
-  protects such a player for it (`moves.back_from`). A date on the last day is one. A player on
+  protects such a player for it (`moves.back_from`, under `MoveProblem.late_return_is_none`,
+  which the live build sets; the season simulator plays without it until it takes it in). A date on the last day is one. A player on
   Yahoo's can't-cut list stays protected.
 - A week that a weekly export covers keeps that export's own games count.
 
@@ -1470,7 +1471,8 @@ whose injury column covers every player it projects (`api/season_injuries.py`, t
 
 Once an NBA day (US Eastern) the first refresh compares the next seven days' teams with Hashtag
 Basketball's advanced schedule grid (`sources/hashtag.py`, `api/season_schedule.py`): one request,
-or two when the seven days run past the page's week (the second posts the page's own form).
+or two when the seven days run past the page's week (the second posts the page's own form). The
+daily's report says how many it made and, when one failed, which (`request 2: HTTP 403`).
 
 - The same teams: the copy and its tip-offs stand.
 - Other teams: the copy takes the grid's. A team that still plays keeps its tip-off, one that no

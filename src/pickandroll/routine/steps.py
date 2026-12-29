@@ -206,7 +206,7 @@ def refresh_all(
 def inputs_check(ctx: Context, name: str = "inputs") -> None:
     """``GET /seasons/inputs`` (#551): stale return dates, box scores or NBA schedule fail this
     step, which names each with its age and last error. It also names what the day's schedule check
-    changed (#556), stale or not. It stops nothing: the steps after it run.
+    changed and how many requests it made (#556), stale or not. It stops nothing: the steps after it run.
     One step for every league, in the daily alone and not in its marker (``MARKER_STEPS``), which
     the watchdog reads: so one alert a day."""
     try:
@@ -220,6 +220,7 @@ def inputs_check(ctx: Context, name: str = "inputs") -> None:
     rows = body.get("inputs") or []
     stale = [r for r in rows if r.get("stale")]
     changed = [f"{r.get('input')} changed: {r['changed']}" for r in rows if r.get("changed")]
+    changed += [f"{r.get('input')} check: {r['check']}" for r in rows if r.get("check")]
     if stale:
         ctx.report.failed(
             name,

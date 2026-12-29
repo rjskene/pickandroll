@@ -180,7 +180,7 @@ def test_daily_refreshes_public_leagues_paced_and_solves_every_league(tmp_path):
 
 RETURNS = "return dates 26 hours old (bbm_week_this_20261028-1101.xls)"
 BOX = "box scores missing for 25 game days, the first 2026-12-02 (HTTP 403)"
-SCHEDULE = "NBA schedule last checked 26 days ago (HTTP 403)"
+SCHEDULE = "NBA schedule last checked 26 days ago (request 2: HTTP 403)"
 
 
 @pytest.mark.parametrize("stale", [[RETURNS], [BOX], [SCHEDULE], [RETURNS, BOX, SCHEDULE]])
@@ -211,6 +211,8 @@ def test_the_dailys_inputs_step_names_the_days_the_schedule_check_changed(tmp_pa
     """#556: the change is in the report whether or not an input is stale."""
     changed = "2026-10-31 adds BOS, NYK (no tip-off)"
     row = {"input": "NBA schedule", "stale": False, "text": None, "changed": changed}
+    row["check"] = "2 requests"
+    told = f"NBA schedule changed: {changed}; NBA schedule check: 2 requests"
     ok = {"stale": False, "inputs": [row]}
     api = FakeAPI(base_answers({("GET", "/seasons/inputs"): (200, ok)}))
     step = run(
@@ -218,7 +220,7 @@ def test_the_dailys_inputs_step_names_the_days_the_schedule_check_changed(tmp_pa
     ).find("inputs")
     assert (step.status, step.detail) == (
         "ok",
-        f"return dates, box scores and NBA schedule fresh; NBA schedule changed: {changed}",
+        f"return dates, box scores and NBA schedule fresh; {told}",
     )
     box = {"input": "box scores", "stale": True, "text": BOX}
     api = FakeAPI(
@@ -229,7 +231,7 @@ def test_the_dailys_inputs_step_names_the_days_the_schedule_check_changed(tmp_pa
     ).find("inputs")
     assert (step.status, step.detail) == (
         "failed",
-        f"stale: {BOX}; NBA schedule changed: {changed}",
+        f"stale: {BOX}; {told}",
     )
 
 
