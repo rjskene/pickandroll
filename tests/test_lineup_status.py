@@ -242,6 +242,23 @@ def test_one_open_spot_activates_one_of_two_players_cleared_on_the_page(client):
     assert mv.comebacks(fresh, "week", ()) == []
 
 
+def test_a_player_due_back_this_week_and_cleared_today_starts_no_drop_either(client):
+    """Due back this week, their return already names a drop; cleared today it would be the same
+    player, only now. Still the roster read's to say."""
+    no_spot_left(client)
+    assert client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True}).status_code == 202
+    roster_said(client, {STARTER: "O"}, {STARTER: "IL"})
+    built = client.app.state.seasons._built(LEAGUE, None)
+    p = built.problem
+    week = replace(p.horizons["week"][0], games={STARTER: 1})
+    due = replace(p, horizons={**p.horizons, "week": (week,)})
+    [later] = mv.comebacks(due, "week", ())
+    assert later.returning
+    fresh = sl.on_page(replace(built, problem=due, real=None), {STARTER: None}).as_read
+    assert mv.cleared(fresh) == []
+    assert mv.comebacks(fresh, "week", ()) == [later]
+
+
 def test_the_drop_of_a_comeback_stays_the_roster_reads(client):
     """The stash threshold keeps a player due back soon, so the comeback drops the next one. The
     page says the first is cleared: the drop stays the one chosen on the roster as read."""

@@ -140,7 +140,7 @@ def on_page(built: Built, statuses: Mapping[int, str | None]) -> Built:
     problem = replace(
         p,
         roster=tuple((k, fresh(k, player)) for k, player in p.roster),
-        activation={**p.activation, **{k: sends[k] for k, _ in mv.cleared(p) if k in sends}},
+        activation={**p.activation, **{k: sends[k][0] for k, _ in mv.cleared(p) if k in sends}},
     )
     sends = _sends(problem)
     held = dict(p.held)
@@ -167,9 +167,10 @@ def on_page(built: Built, statuses: Mapping[int, str | None]) -> Built:
     )
 
 
-def _sends(p: mv.MoveProblem) -> dict[int, int]:
-    """Whom each comeback of this week drops, moves or none."""
-    return {c.player: c.drop for c in mv.comebacks(p, "week", ())}
+def _sends(p: mv.MoveProblem) -> dict[int, tuple[int, bool]]:
+    """Whom each comeback of this week drops, moves or none, and whether it is a return still to
+    come: a player due back this week who is cleared today may send the same one, only sooner."""
+    return {c.player: (c.drop, c.returning) for c in mv.comebacks(p, "week", ())}
 
 
 def final_reads(
