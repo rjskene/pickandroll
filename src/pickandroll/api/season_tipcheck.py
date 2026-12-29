@@ -83,10 +83,17 @@ def settings(data_dir: Path) -> dict[str, Any]:
     return out
 
 
-def windows(tips: Mapping[str, str], knobs: Mapping[str, Any]) -> list[dict[str, datetime]]:
-    """Each distinct tip-off of the day with its check's window, earliest first."""
+def windows(
+    tips: Mapping[str, str], knobs: Mapping[str, Any], day: date
+) -> list[dict[str, datetime]]:
+    """Each distinct tip-off of ``day`` with its check's window, earliest first. A copy lists a
+    game not settled yet at midnight Eastern, 23:00 Central the evening before: no tip-off."""
     lead, until = timedelta(minutes=knobs["lead_min"]), timedelta(minutes=knobs["until_min"])
-    return [{"tip": t, "from": t - lead, "until": t - until} for t in tip_times(tips)]
+    return [
+        {"tip": t, "from": t - lead, "until": t - until}
+        for t in tip_times(tips)
+        if t.astimezone(CENTRAL).date() == day
+    ]
 
 
 # --------------------------------------------------------------------------- the day file
@@ -222,7 +229,7 @@ def due(
         return {**out, "reason": "STOP is on (data/autopilot/STOP)"}
     if tips is None:
         return {**out, "reason": "no schedule copy for today"}
-    found = windows(tips, knobs)
+    found = windows(tips, knobs, day)
     if not found:
         why = "no tip-off is known for today's games" if games else "no game today"
         return {**out, "reason": why}

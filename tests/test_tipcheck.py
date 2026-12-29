@@ -112,6 +112,14 @@ def test_each_tip_off_has_a_window_and_two_close_together_share_a_check(tmp_path
     assert due("20:40")["tips"] == [NINE]
 
 
+def test_a_game_with_no_time_yet_is_no_tip_off_and_no_miss(tmp_path):
+    knobs(tmp_path, mode="on")
+    tc.record(tmp_path, DAY - timedelta(days=1), check(SIX))
+    d = tc.due(tmp_path, at("09:00"), DAY, {"TBD": "2026-11-09T05:00Z", **TIPS}, False)
+    assert d["missed"] == [] and [w["tip"] for w in d["windows"]] == [SIX]
+    assert d["reason"] == "the check for the 18:00 tip starts at 17:35"
+
+
 def test_a_check_done_for_the_first_tip_leaves_the_next_one_its_own(tmp_path):
     knobs(tmp_path, mode="on")
     tc.record(tmp_path, DAY, check(SIX))
