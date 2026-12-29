@@ -15,7 +15,8 @@ from pickandroll.sources import hashtag, schedule
 from pickandroll.sources.yahoo.public import FetchError
 
 from .schedule_copies import write_copy
-from .test_hashtag import MON, WEEK, grid
+from .test_hashtag import MON, SELECT, WEEK, grid
+from .test_season import LEAGUE, client  # noqa: F401
 
 NOW = datetime(2026, 12, 28, 11, 0, tzinfo=UTC)
 DAYS = [MON + timedelta(n) for n in range(7)]
@@ -139,6 +140,51 @@ def test_a_day_without_a_copy_takes_the_pages(tmp_path, copies):
     assert body["changes"][0]["copy"] is False
 
 
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_public_refresh_makes_both_requests_when_the_week_runs_past_the_page(
+    client,  # noqa: F811
+    refused,
+):
+    """The whole refresh, its page hold and deadline in the way: on a Thursday the seven days end
+    on the next Wednesday, past the first page, and the second request's form reaches the reader."""
+    monday, thursday = date(2026, 10, 19), date(2026, 10, 22)
+    client.app.state.seasons.clock = lambda: datetime(2026, 10, 22, 18, 0, tzinfo=UTC)
+    folder = client.data_dir / "schedule"
+    games = {}
+    for n in range(14):
+        teams = schedule.load_teams(monday + timedelta(n), folder)
+        games[monday + timedelta(n)] = list(zip(teams[::2], teams[1::2], strict=True))
+    # The day only the second page shows has a game our copy lacks.
+    wednesday = thursday + timedelta(6)
+    games[wednesday] = [("BOS", "NYK")]
+    forms: list[dict | None] = []
+
+    def fetch(url: str, form=None) -> str:
+        if url != hashtag.GRID_URL:
+            assert form is None
+            return client.fake(url)
+        forms.append(form)
+        if form is None:
+            return grid(monday, monday + timedelta(6), games)
+        if refused:
+            raise FetchError(f"{url}: HTTP 403")
+        return grid(monday + timedelta(7), monday + timedelta(13), games, last=True)
+
+    client.app.state.seasons.fetch_factory = lambda: fetch
+    r = client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
+    assert r.json()["refresh"]["status"] == "done"
+    assert len(forms) == 2 and forms[0] is None and forms[1][SELECT] == "11y"
+    body = ss.record(client.data_dir)
+    assert body["requests"] == 2
+    if refused:
+        assert "checked_at" not in body and "request 2: " in body["error"]
+        assert schedule.load_teams(wednesday, folder) == []
+    else:
+        assert body["error"] is None and body["checked_at"].startswith("2026-10-22T18:00")
+        assert [c["day"] for c in body["changes"]] == [wednesday.isoformat()]
+        assert schedule.load_teams(wednesday, folder) == ["BOS", "NYK"]
+
+
 def test_the_check_runs_once_an_nba_day_whatever_comes_of_it(tmp_path, copies):
     calls: list[str] = []
 
@@ -150,11 +196,11 @@ def test_the_check_runs_once_an_nba_day_whatever_comes_of_it(tmp_path, copies):
     service = seasons.SeasonService(tmp_path, lambda: refused, clock=lambda: clock["now"])
     calendar = Calendar((Week(11, MON, MON + timedelta(6)),))
     for _ in range(3):
-        service._save_with_schedule("100001", [], calendar, refused, MON)
+        service._save_with_schedule("100001", [], calendar, MON)
     assert calls == [hashtag.GRID_URL]
     season = json.loads(seasons.season_dir(tmp_path, "100001").joinpath("state.json").read_text())
     assert "2026-12-30" in json.dumps(season)  # the copies stand
     clock["now"] = NOW + timedelta(days=1)
-    service._save_with_schedule("100001", [], calendar, refused, MON + timedelta(1))
+    service._save_with_schedule("100001", [], calendar, MON + timedelta(1))
     assert len(calls) == 2
     assert not ss.due(tmp_path, date(2026, 12, 29)) and ss.due(tmp_path, date(2026, 12, 30))
