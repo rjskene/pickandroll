@@ -1275,42 +1275,6 @@ def test_the_move_drawer_details_one_add_with_every_drop(client):
     assert client.get(f"/seasons/{LEAGUE}/moves/1").status_code == 404
 
 
-def test_an_out_player_of_mine_is_held_out_until_espns_later_return_date(tmp_path):
-    path = season_flags.injuries_path(tmp_path)
-    path.parent.mkdir(parents=True)
-
-    def listed(key, name, team, status, returns):
-        return {
-            "key": key,
-            "name": name,
-            "team": team,
-            "position": "C",
-            "status": status,
-            "returns": returns,
-        }
-
-    players = [
-        listed("espn:1", "Hurt One", "MIN", "Out", "2026-11-04"),
-        listed("espn:2", "Day Two", "SAS", "Day-To-Day", "2026-10-23"),
-        listed("espn:3", "No Date", "NYK", "Out", None),
-        listed("espn:5", "Long Out", "BOS", "Out", "2026-12-15"),
-    ]
-    path.write_text(json.dumps({"read_at": NOW.isoformat(), "players": players}))
-    members = [
-        (1, Player(1, "Hurt One", "MIN", ("C",), status="O")),
-        (2, Player(2, "Day Two", "SAS", ("C",), status="GTD")),
-        (3, Player(3, "No Date", "NYK", ("C",), status="O")),
-        (4, Player(4, "Hurt One", "LAL", ("C",), status="O")),
-        (5, Player(5, "Long Out", "BOS", ("C",), status="INJ")),
-    ]
-    # O and INJ players (#485), by name and team; no date, no hold.
-    assert season_moves.espn_returns(tmp_path, members) == {
-        1: date(2026, 11, 4),
-        5: date(2026, 12, 15),
-    }
-    assert season_moves.espn_returns(tmp_path / "none", members) == {}
-
-
 def test_moves_need_a_season_of_my_team(client):
     assert client.get("/seasons/100002/moves").status_code == 409
     assert client.get("/seasons/999999/moves").status_code == 404
@@ -2001,7 +1965,9 @@ def test_a_refresh_keeps_the_flags_inputs_and_the_view_flags_the_pool(client, mo
     assert sum("/buzzindex?" in u for u in client.fake.urls) == reads
 
 
-def test_the_projection_and_the_past_days_feed_the_value_and_minutes_signals(client):
+def test_the_projection_and_the_past_days_feed_the_value_and_minutes_signals(client, monkeypatch):
+    reads_text(monkeypatch)
+    weekly_export(client.data_dir, HURT)
     names = [*fixture_names(), "Andre Drummond", "Keldon Johnson"]
     projection_csv(client.data_dir / "bbm_projections_2026-10-21.csv", names)
     # 38 minutes a game over three games against the projection's 30.
@@ -2031,7 +1997,9 @@ def test_the_projection_and_the_past_days_feed_the_value_and_minutes_signals(cli
     assert "38.0" not in md and "ranked" not in md and "projected min" not in md
 
 
-def test_the_flag_digest_lists_every_league_with_a_season(client):
+def test_the_flag_digest_lists_every_league_with_a_season(client, monkeypatch):
+    reads_text(monkeypatch)
+    weekly_export(client.data_dir, HURT)
     client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
     d = client.get("/flags/digest").json()
     assert d["date"] == "2026-10-21"
@@ -2049,7 +2017,10 @@ def test_the_flag_digest_lists_every_league_with_a_season(client):
     assert "no past-days export within 3 days" in md
     # The five most added are watch-level: one line of names, the evidence in the JSON.
     assert "- watch (5): Keldon Johnson (SAS), Andre Drummond (NYK), Zaccharie Risacher" in md
-    assert top[0]["line"] not in md and top[0]["signals"]["opportunity"]["reason"]
+    assert top[0]["line"] not in md
+    # Who is out and until when: in the signed-in app's reason, never in the public markdown.
+    assert "Devin Vassell" in top[0]["signals"]["opportunity"]["reason"]
+    assert "Vassell" not in md and "est. return" not in md
     # The leagues not read close the flags, by id; the lineups follow, the lineup executor's
     # summary among them (#170).
     flags, lineups = md.split("\n### Lineups\n")

@@ -134,11 +134,11 @@ def test_the_check_runs_once_an_nba_day_whatever_comes_of_it(tmp_path, copies):
     service = seasons.SeasonService(tmp_path, lambda: refused, clock=lambda: clock["now"])
     calendar = Calendar((Week(11, MON, MON + timedelta(6)),))
     for _ in range(3):
-        service._save_with_schedule("100001", [], calendar, MON)
+        service._save_with_schedule("100001", [], calendar, refused, MON)
     assert calls == [hashtag.GRID_URL]
     season = json.loads(seasons.season_dir(tmp_path, "100001").joinpath("state.json").read_text())
     assert "2026-12-30" in json.dumps(season)  # the copies stand
     clock["now"] = NOW + timedelta(days=1)
-    service._save_with_schedule("100001", [], calendar, MON + timedelta(1))
+    service._save_with_schedule("100001", [], calendar, refused, MON + timedelta(1))
     assert len(calls) == 2
     assert not ss.due(tmp_path, date(2026, 12, 29)) and ss.due(tmp_path, date(2026, 12, 30))

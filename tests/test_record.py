@@ -476,7 +476,7 @@ class FakeYahoo:
     def __call__(self, url: str) -> str:
         self.urls.append(url)
         if "fantasysports.yahoo.com/nba/" not in url:
-            return '{"events": []}'  # ESPN: a private snapshot's schedule read, in the background
+            return '{"events": []}'  # a private snapshot's schedule check and box scores
         u = urlparse(url)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         parts = [p for p in u.path.split("/") if p]
@@ -530,7 +530,7 @@ def client(tmp_path, monkeypatch):
         json.dumps({"weeks": [w.to_dict() for w in WEEKS], "estimated": False})
     )
     write_season(tmp_path / "schedule")
-    fake = FakeYahoo(tmp_path / "schedule")
+    fake = FakeYahoo()
     app = create_app(SessionStore(), data_dir=tmp_path, season_fetch=lambda: fake)
     clock = {"now": AFTER_1}
     app.state.seasons.clock = lambda: clock["now"]

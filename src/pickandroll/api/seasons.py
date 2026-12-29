@@ -3646,7 +3646,7 @@ class SeasonService:
                 else []
             )
             job.at("schedule")
-            self._save_with_schedule(league, received, calendar, today)
+            self._save_with_schedule(league, received, calendar, fetch, today)
             job.at("box scores")
             self._box_scores(job, fetch, today, calendar)
             job.at("flag inputs")
@@ -3736,6 +3736,7 @@ class SeasonService:
         league: str,
         received: list[Part],
         calendar: Calendar | None,
+        fetch: public.Fetch,
         today: date,
     ) -> None:
         """Merge ``received`` with the calendar and the NBA schedule for the days the view counts
@@ -3745,7 +3746,7 @@ class SeasonService:
             received.append(Part("calendar", self.clock(), PUBLIC, calendar.to_dict()))
         # Before the league's lock: a snapshot posted meanwhile does not wait on the check.
         days = _schedule_days(calendar, today)
-        self._check_schedule(days[: season_inputs.DAYS_AHEAD], today)
+        self._check_schedule(days[: season_inputs.DAYS_AHEAD], fetch, today)
         read = nba_schedule.saved_days(days, self.data_dir / SCHEDULE_DIR)
         with self.lock(league):
             parts = load_parts(self.data_dir, league)
@@ -3755,15 +3756,15 @@ class SeasonService:
                 parts = merge_part(parts, part)
             save(self.data_dir, league, parts, received, PUBLIC, self.clock())
 
-    def _check_schedule(self, days: list[date], today: date) -> None:
+    def _check_schedule(self, days: list[date], fetch: public.Fetch, today: date) -> None:
         """The day's one check of ``days``' copies against Hashtag Basketball's grid (#556,
         ``season_schedule``), by whichever refresh comes first; never paced with Yahoo's."""
         with self._schedule_lock:
             if not season_schedule.due(self.data_dir, today):
                 return
-            fetch = public.unpaced(self.fetch_factory())
-            folder = self.data_dir / SCHEDULE_DIR
-            body = season_schedule.check(self.data_dir, folder, days, fetch, self.clock(), today)
+            folder, now = self.data_dir / SCHEDULE_DIR, self.clock()
+            read = public.unpaced(fetch)
+            body = season_schedule.check(self.data_dir, folder, days, read, now, today)
         if body["error"]:
             LOG.warning("the schedule check failed, the copies stand: %s", body["error"])
         elif body["changes"]:
@@ -3798,7 +3799,7 @@ class SeasonService:
             # the public refreshes' Yahoo limit (#180).
             fetch = public.unpaced(self.fetch_factory())
             calendar = self._cached_calendar()
-            self._save_with_schedule(job.league, [], calendar, today)
+            self._save_with_schedule(job.league, [], calendar, fetch, today)
             job.step = "box scores"
             self._box_scores(job, fetch, today, calendar)
             job.step = "flag inputs"
