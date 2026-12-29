@@ -362,7 +362,7 @@ test("a refused run is not kept as the last one", async () => {
 
 test("only the live run clicks; no field is set and nothing submitted; the reader loads the executor's library", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(DIR, "manifest.json"), "utf8"));
-  assert.equal(manifest.version, "0.11.20");
+  assert.equal(manifest.version, "0.11.21");
   const reader = manifest.content_scripts.find((c) => c.js.includes("league.js"));
   assert.deepEqual(reader.js, ["lib/league.js", "lib/lineup.js", "lib/moves.js", "lib/startactive.js", "lib/ilmove.js", "lib/drop.js", "lib/claimread.js", "lib/cancel.js", "league.js"]);
   // The moves executor's live claim (``fillClaim``, #171 PR 3) and Start Active's presses
@@ -869,11 +869,11 @@ test("the worker puts a live run on record once per pass, keeps its run until th
 function passWorker(at, local = new Map()) {
   const clock = { at: Date.parse(at) };
   const w = loadWorker((f) => (f.method === "POST" ? [200, { at: "x" }] : [200, {}]), local, () => clock.at);
-  const put = (day, trigger = "routine") => w.send({ op: "lineup_setting", league: LEAGUE, record: { day, trigger, page: "/p", read_at: "x" } });
+  const put = (day, trigger = "routine", slate = null) => w.send({ op: "lineup_setting", league: LEAGUE, record: { day, trigger, ...(slate ? { slate } : {}), page: "/p", read_at: "x" } });
   const log = (day, trigger, extra) =>
     w.send({ op: "lineup_log", league: LEAGUE, run: { day, mode: "live", trigger, outcome: "set", steps: [{ outcome: "set" }] }, ...extra });
-  const set = async (day, trigger = "routine") => {
-    const r = await put(day, trigger);
+  const set = async (day, trigger = "routine", slate = null) => {
+    const r = await put(day, trigger, slate);
     assert.equal(r.ok, true, r.error);
     await log(day, trigger, { clicked: true });
   };
@@ -911,6 +911,68 @@ test("a pass run again finds both its days, a later pass between them or not", a
   await p.set("2026-11-04", "routine_late");
   assert.equal((await p.put("2026-11-04")).error, ALREADY);
   assert.equal((await p.put("2026-11-05")).error, ALREADY);
+});
+
+test("the pre-tip pass's two slates each set the day once; the same slate again is refused (#560)", async () => {
+  // Both slates run under the late pass's trigger: without the slate, the late one read as the
+  // first one's second run and was refused.
+  const p = passWorker("2026-11-09T23:10:00Z");
+  const day = "2026-11-09";
+  await p.set(day);
+  await p.set(day, "routine_late", "first");
+  assert.equal((await p.put(day, "routine_late", "first")).error, ALREADY);
+  p.clock.at = Date.parse("2026-11-10T02:10:00Z");
+  await p.set(day, "routine_late", "late");
+  // Each slate's retry is refused, whichever came last, and so is the daily's.
+  assert.equal((await p.put(day, "routine_late", "first")).error, ALREADY);
+  assert.equal((await p.put(day, "routine_late", "late")).error, ALREADY);
+  assert.equal((await p.put(day)).error, ALREADY);
+  const kept = p.local.get(`lineup_ran:${LEAGUE}`);
+  assert.deepEqual([kept.slate, kept.ran.map((r) => r.slate || null)], ["late", [null, "first"]]);
+  // The 15:00 pass names no slate: its own run, once.
+  await p.set(day, "routine_late");
+  assert.equal((await p.put(day, "routine_late")).error, ALREADY);
+});
+
+test("a slate's run is on record and logged with its slate, and an unread one keeps it (#560)", async () => {
+  const v = await visitPage({ hash: "#pickandroll-lineup-late@late", answer: liveWorker(), swap: swapDom({ after: 0 }) });
+  const { record } = v.sent.find((m) => m.op === "lineup_setting");
+  const { run } = v.sent.find((m) => m.op === "lineup_log");
+  assert.deepEqual([record.trigger, record.slate, run.trigger, run.slate], ["routine_late", "late", "routine_late", "late"]);
+  assert.equal(X.unreadLineup(record, "e").slate, "late");
+  assert.ok(!("slate" in X.unreadLineup({ ...record, slate: undefined }, "e")));
+  // A fragment that names none is as before; one the pattern does not take starts nothing.
+  const plain = await visitPage({ hash: "#pickandroll-lineup-late", answer: liveWorker(), swap: swapDom({ after: 0 }) });
+  assert.ok(!("slate" in plain.sent.find((m) => m.op === "lineup_log").run));
+  assert.equal(X.triggerOf("#pickandroll-lineup-late@Not a slate"), null);
+  assert.deepEqual([X.slateOf("#pickandroll-lineup"), X.slateOf(""), X.withSlate(null, "late")], [null, null, null]);
+});
+
+test("a slate's comeback chain names the slate at every step, so its lineup run is still that slate's (#560)", async () => {
+  const D = require("../lib/drop.js");
+  const S = require("../lib/startactive.js");
+  const R = require("../addpage.js");
+  const hash = (url) => url.slice(url.indexOf("#"));
+  const drop = hash(X.comebackDropUrl({ drop_page: DROP_PAGE }, "routine_late", "late"));
+  assert.equal(drop, "#pickandroll-drop-comeback-late@late");
+  assert.equal(D.dropTriggerOf(X.fragmentOf(drop)), "routine_late");
+  assert.equal(X.comebackOnward(drop), "pickandroll-lineup-late-chain@late");
+  assert.equal(X.comebackChained(`#${X.comebackChainOf("routine_late", "late")}`), true);
+  assert.equal(X.comebackMoveOf("routine_late", "late"), "pickandroll-lineup-late@late");
+  const press = hash(X.comebackPress(BACK_PAGE, "routine_late", "late"));
+  assert.equal(S.startActiveTriggerOf(X.fragmentOf(press)), "after_comeback");
+  assert.equal(X.comebackLineupFragment(press), "pickandroll-lineup-late@late");
+  // The pages' alert recorder starts from them too.
+  const win = (pathname, h) => ({ location: { pathname, hash: h }, document: { documentElement: {} } });
+  assert.equal(R.install(win(new URL(DROP_PAGE).pathname, drop)), true);
+  assert.equal(R.install(win(new URL(BACK_PAGE).pathname, press)), true);
+  assert.equal(R.install(win(new URL(BACK_PAGE).pathname, "#pickandroll-other@late")), false);
+  // On the page: his move is on record with the slate, and the press goes on with it.
+  const roster = swapDom({ drop: ["1012"], empty: ["BN"], after: 0 });
+  const v = await visitPage({ hash: "#pickandroll-lineup-late@late", answer: comebackWorker(), swap: roster });
+  assert.deepEqual(v.assigned, [`${BACK_PAGE}#pickandroll-start-active-comeback-late@late`]);
+  const { record } = v.sent.find((m) => m.op === "lineup_setting");
+  assert.deepEqual([record.trigger, record.slate], ["comeback:1013:routine_late", "late"]);
 });
 
 test("a run that clicked nothing does not count, and the day's list keeps only that day", async () => {

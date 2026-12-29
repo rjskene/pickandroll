@@ -1270,6 +1270,12 @@ its lineup step to the slates, and its moves and Start Active run as before. Wit
 no schedule copy, no game, or a due route that does not answer, 15:00 sets the lineups as it
 always did. The daily's set for today and tomorrow (05:00) stays the baseline in every case.
 
+Each slate names itself in the fragment (#560, extension 0.11.21): `#pickandroll-lineup-late@first`
+or `@late`. The extension sets a league's lineup for a day once a pass, and until then it told
+passes apart by trigger alone, so a late slate read as the first slate's second run and was
+refused. The run on record and its log now carry `slate`, and a comeback's chain keeps it from
+page to page. A second run of the same slate is still refused.
+
 **The browser profile's lock (#355).** Every routine takes `data/routine/browser.lock` (`flock`)
 when its browser launches and gives it back at close; the process ending gives it back too. The
 pre-tip pass waits fifteen minutes for it, then skips and stays due; every other run waits

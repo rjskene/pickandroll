@@ -197,8 +197,8 @@
    * before the page is touched (once per pass), then ``setLineup`` with STOP, the browser's brake
    * and the league's live guard read again from the API before every change, the first included:
    * no click rests on the steps this visit started from. Answers ``{run, clicked, release}``. */
-  async function setRun({ steps, trigger, where, posted, controls, checked, extension, comeback = null }) {
-    const runOf = (result, afterStartActive = null) => PR.liveRun({ steps, trigger, page: where, controls, checked, result, afterStartActive, extension });
+  async function setRun({ steps, trigger, slate = null, where, posted, controls, checked, extension, comeback = null }) {
+    const runOf = (result, afterStartActive = null) => PR.liveRun({ steps, trigger, slate, page: where, controls, checked, result, afterStartActive, extension });
     const skip = (reason, afterStartActive = null) => ({ run: runOf({ steps: [], outcome: "skipped", reason, after: null }, afterStartActive), clicked: false, release: false });
     if (!steps.tips) return skip("the day's tip-offs are not read: a live run sets nothing without them");
     const sa = await send({ op: "start_active_due" });
@@ -210,10 +210,11 @@
     const waits = PR.startActiveWait(row, press, sa.data.date, posted.at);
     if (waits) return skip(waits, after);
     await lineupRecord(extension);
-    // On record before the page is touched: the same pass never sets this league again.
+    // On record before the page is touched: the same pass never sets this league again. Two
+    // slates of one trigger (#560) are two passes.
     // A comeback's move is its own record (#318): the pass's lineup run still comes after it.
     const guard = comeback ? { trigger: `comeback:${comeback.player}:${trigger}`, run_trigger: trigger } : { trigger };
-    const put = await send({ op: "lineup_setting", league: page.league, record: { day: steps.date, mode: "live", ...guard, page: where, read_at: steps.read.at, extension } });
+    const put = await send({ op: "lineup_setting", league: page.league, record: { day: steps.date, mode: "live", ...guard, ...(slate ? { slate } : {}), page: where, read_at: steps.read.at, extension } });
     if (!put || !put.ok) return skip(`the run could not be put on record: ${(put && put.error) || "no answer from the extension"}`, after);
     const stopNow = async () => {
       const brake = await send({ op: "settings" });
@@ -283,12 +284,13 @@
     const postedAt = posted.accepted ? posted.at : NaN;
     const mode = PR.lineupMode(steps);
     const chained = PR.comebackChained(location.hash);
+    const slate = trigger === "panel" ? null : PR.slateOf(location.hash);
     // A comeback runs alone, first (#318): the drop page, this page again for his move, the press,
     // then this run again. His move rests on this page's own read: the steps offer it only once
     // that read no longer shows the drop.
     if (mode.mode === "live" && !chained && !PR.runEnd({ steps, postedAt, controls, problem })) {
       const back = PR.comebackOf(steps, trigger, mode.mode);
-      const dropUrl = PR.comebackDropUrl(steps, trigger);
+      const dropUrl = PR.comebackDropUrl(steps, trigger, slate);
       if (back && dropUrl && back.stage === "drop") {
         strip("live · a comeback's drop comes first: on to the drop page");
         goOn(dropUrl);
@@ -296,14 +298,14 @@
       }
       if (back && back.stage === "move") {
         const one = PR.comebackSteps(steps, back);
-        const done = await setRun({ steps: one, trigger, where, posted, controls, checked: PR.checkSteps(controls, [], steps.slots || []), extension, comeback: back });
+        const done = await setRun({ steps: one, trigger, slate, where, posted, controls, checked: PR.checkSteps(controls, [], steps.slots || []), extension, comeback: back });
         const log = await send({ op: "lineup_log", league: page.league, run: done.run, clicked: done.clicked, release: done.release });
         if (!log || !log.ok) {
           strip(`${done.clicked ? "clicked, " : ""}not logged: ${(log && log.error) || "no answer from the extension"}`);
           return null;
         }
         const moved = done.run.steps.find((x) => x.kind === "return");
-        const press = moved && moved.outcome === "set" ? PR.comebackPress(steps.back, trigger) : null;
+        const press = moved && moved.outcome === "set" ? PR.comebackPress(steps.back, trigger, slate) : null;
         if (press) {
           strip(`${PR.stripText({ steps, run: done.run })} · on to the press`);
           goOn(press);
@@ -314,7 +316,7 @@
         // the next pass resumes at the move.
         if (moved && moved.outcome !== "skipped") {
           strip(PR.stripText({ steps, run: done.run }));
-          goOn(`${where}#${PR.comebackChainOf(trigger)}`);
+          goOn(`${where}#${PR.comebackChainOf(trigger, slate)}`);
           return null;
         }
       }
@@ -328,8 +330,8 @@
     let clicked = false;
     let release = false;
     if (mode.mode !== "live" || end) {
-      run = PR.dryRun({ steps: rest, trigger, page: where, postedAt, controls, problem, checked, extension, refused: mode.refused, mode: end ? "live" : "dry_run" });
-    } else ({ run, clicked, release } = await setRun({ steps: rest, trigger, where, posted, controls, checked, extension }));
+      run = PR.dryRun({ steps: rest, trigger, slate, page: where, postedAt, controls, problem, checked, extension, refused: mode.refused, mode: end ? "live" : "dry_run" });
+    } else ({ run, clicked, release } = await setRun({ steps: rest, trigger, slate, where, posted, controls, checked, extension }));
     const logged = await send({ op: "lineup_log", league: page.league, run, clicked, release });
     if (!logged || !logged.ok) {
       strip(`${clicked ? "clicked, " : ""}not logged: ${(logged && logged.error) || "no answer from the extension"}`);
@@ -974,6 +976,7 @@
     // answer or STOP holds.
     let onward = PR.comebackOnward(location.hash);
     const chained = Boolean(onward);
+    const slate = PR.slateOf(location.hash);
     // A routine's run happens once: a reload of the page is a plain visit.
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
     if (running) return null;
@@ -1025,7 +1028,7 @@
             const put = await send({
               op: "drop_dropping",
               league: dropPage.league,
-              record: { day: due.date, entry: item.entry, player: item.player, trigger, page: where, back, controls: { ...controls, confirm } },
+              record: { day: due.date, entry: item.entry, player: item.player, trigger, ...(slate ? { slate } : {}), page: where, back, controls: { ...controls, confirm } },
             });
             refused = put && put.ok ? null : (put && put.error) || "no answer from the extension";
             return !refused;
@@ -1079,9 +1082,9 @@
     if (record.back) {
       // A drop of the player himself leaves no move: on to the press, the roster changed.
       const himself = record.entry === `comeback:${record.player}`;
-      if (ok && run.outcome === "dropped" && himself) next = PR.comebackPress(record.back, record.trigger);
+      if (ok && run.outcome === "dropped" && himself) next = PR.comebackPress(record.back, record.trigger, record.slate);
       else {
-        const on = !ok || run.outcome !== "dropped" ? PR.comebackChainOf(record.trigger) : PR.comebackMoveOf(record.trigger);
+        const on = !ok || run.outcome !== "dropped" ? PR.comebackChainOf(record.trigger, record.slate) : PR.comebackMoveOf(record.trigger, record.slate);
         next = on ? await lineupPage(league, on) : null;
       }
     } else if (ok && run.outcome === "dropped") {
@@ -1451,10 +1454,10 @@
   // reads a claim this tab submitted, first.
   const trigger = addPage ? PR.movesTriggerOf(location.hash) : null;
   const lineupTrigger = page ? PR.triggerOf(location.hash) : null;
-  const saTrigger = page && page.kind === "team" ? PR.startActiveTriggerOf(location.hash) : null;
+  const saTrigger = page && page.kind === "team" ? PR.startActiveTriggerOf(PR.fragmentOf(location.hash)) : null;
   const ilTrigger = page && page.kind === "team" ? PR.ilTriggerOf(location.hash) : null;
   const tradesTrigger = page && page.kind === "team" && PR.tradesOnly(location.hash);
-  const dropTrigger = dropPage ? PR.dropTriggerOf(location.hash) : null;
+  const dropTrigger = dropPage ? PR.dropTriggerOf(PR.fragmentOf(location.hash)) : null;
   const claimFrom = page && page.kind === "team" ? PR.claimReadTriggerOf(location.hash) : null;
   const claimTrigger = claimPage ? PR.claimReadTriggerOf(location.hash) : null;
   const cancelFromTrigger = page && page.kind === "team" ? PR.cancelTriggerOf(location.hash) : null;

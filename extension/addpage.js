@@ -86,10 +86,11 @@
    * start-active or IL one, the drop page opened with a drop one, or a claim's page opened with
    * the cancel one, ``alert`` keeps its text instead of showing it; on the claim's page
    * ``confirm`` keeps its words too and answers yes only under the press's flag, for words that
-   * name the cancel (the flag is taken down at once). Answers whether it installed. */
+   * name the cancel (the flag is taken down at once). A fragment may name its pass's slate after an
+   * ``@`` (#560, lib/lineup.js). Answers whether it installed. */
   function install(win) {
     const loc = win.location;
-    const hash = String(loc.hash || "").replace(/^#/, "");
+    const hash = String(loc.hash || "").replace(/^#/, "").replace(/@[a-z0-9]{1,8}$/, "");
     const add = ADD_PAGE.test(loc.pathname) && FRAGMENTS.includes(hash);
     const team = TEAM_PAGE.test(loc.pathname) && (START_ACTIVE_FRAGMENTS.includes(hash) || IL_FRAGMENTS.includes(hash));
     const drop = DROP_PAGE.test(loc.pathname) && DROP_FRAGMENTS.includes(hash);

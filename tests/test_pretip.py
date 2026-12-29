@@ -574,6 +574,8 @@ def test_a_slate_sets_the_public_lineups_after_the_private_push(tmp_path):
     # its trigger, thirty seconds each; never the private league's.
     assert [u.split("/nba/")[1].split("/")[0] for u in lineup] == ["252098", "230585"]
     assert {w for u, w in b.opened if u in lineup} == {30.0}
+    # The page is told which slate it is (#560): the extension sets each slate's lineup once.
+    assert all(u.endswith("#pickandroll-lineup-late@first") for u in lineup)
     assert not any("/nba/31822/" in u and "lineup" in u for u in lineup)
     calls = [p for _, p in api.calls]
     assert calls.index("/seasons/31822/pretip") < calls.index("/seasons/252098/lineup/steps")
@@ -617,7 +619,7 @@ def test_a_started_game_is_a_skip_with_its_reason_never_a_failure(tmp_path):
     )
     ctx.now = Clock("2026-11-08 20:05")
     report = run("pretip", ctx, "http://api")
-    assert len([u for u, _ in b.opened if "#pickandroll-lineup-late" in u]) == 2
+    assert len([u for u, _ in b.opened if u.endswith("#pickandroll-lineup-late@late")]) == 2
     check = report.find("check")
     assert check.status == "ok"
     assert all(

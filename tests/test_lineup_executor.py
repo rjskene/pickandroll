@@ -590,6 +590,15 @@ def test_a_run_is_appended_to_the_days_log_and_the_panel_shows_it(client):
     assert view["days"] == ["2026-10-21"]
 
 
+def test_a_run_keeps_the_slate_it_ran_for_and_one_without_logs_none(client):
+    """#560: the pre-tip pass's two slates share a trigger; the log tells them apart."""
+    log = f"/seasons/{LEAGUE}/autopilot/lineup"
+    r = client.post(log, json=run_body(trigger="routine_late", slate="late"))
+    assert (r.status_code, r.json()["slate"]) == (200, "late")
+    assert client.post(log, json=run_body()).json()["slate"] is None
+    assert client.post(log, json=run_body(slate="Late slate!")).status_code == 422
+
+
 def test_the_run_keeps_the_returns_and_comebacks_the_steps_offered(client):
     # #346: 258332's chained run on 2026-11-09 kept neither, so the log could not say why.
     url = f"/seasons/{LEAGUE}/autopilot/lineup"

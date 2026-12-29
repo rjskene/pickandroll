@@ -36,9 +36,30 @@
    * for one whose game began. */
   const PLAYER_FIELD = /^\d+$/;
 
+  /** The slate a fragment names after its ``@`` (#560): the pre-tip pass's ``first`` or ``late``,
+   * the tip-off a check runs before (``1830``). Two runs of one trigger set the same lineup day,
+   * each once: the worker counts a run's slate as part of which run it is. */
+  const SLATE = /@([a-z0-9]{1,8})$/;
+
+  /** The page's fragment (``location.hash``) without its ``#`` and its slate. */
+  function fragmentOf(hash) {
+    return String(hash || "").replace(/^#/, "").replace(SLATE, "");
+  }
+
+  /** The slate the page's fragment names, null when it names none. */
+  function slateOf(hash) {
+    const m = SLATE.exec(String(hash || ""));
+    return m ? m[1] : null;
+  }
+
+  /** ``fragment`` naming ``slate``; as it is without one. */
+  function withSlate(fragment, slate) {
+    return fragment && slate ? `${fragment}@${slate}` : fragment;
+  }
+
   /** The run's trigger from the page's fragment (``location.hash``), null when it has none. */
   function triggerOf(hash) {
-    return LINEUP_TRIGGERS[String(hash || "").replace(/^#/, "")] || null;
+    return LINEUP_TRIGGERS[fragmentOf(hash)] || null;
   }
 
   /** An option's slot code: its value when that is a slot code, else its text. */
@@ -228,11 +249,12 @@
     return { mode: "dry_run", refused: `live refused: ${(steps.live && steps.live.reason) || "the guard did not answer"}` };
   }
 
-  function runBase({ steps, trigger, page, controls, checked = null, mode = "dry_run", extension = null }) {
+  function runBase({ steps, trigger, slate = null, page, controls, checked = null, mode = "dry_run", extension = null }) {
     return {
       day: steps.date,
       mode,
       trigger,
+      ...(slate ? { slate } : {}),
       page,
       read_at: steps.read ? steps.read.at : null,
       steps: [],
@@ -264,8 +286,8 @@
    * ``problem`` why the page was not used (null: it was), ``checked`` ``checkSteps``' answer. A dry
    * run sets nothing, whatever the league's mode; ``refused`` says why a live league ran dry.
    * ``mode`` is "live" only for a live run that ended before any step (``runEnd``). */
-  function dryRun({ steps, trigger, page, postedAt, controls, problem = null, checked = null, error = null, extension = null, refused = null, mode = "dry_run" }) {
-    const base = runBase({ steps, trigger, page, controls, checked, mode, extension });
+  function dryRun({ steps, trigger, slate = null, page, postedAt, controls, problem = null, checked = null, error = null, extension = null, refused = null, mode = "dry_run" }) {
+    const base = runBase({ steps, trigger, slate, page, controls, checked, mode, extension });
     const end = runEnd({ steps, postedAt, controls, problem, error });
     if (end) return { ...base, ...end };
     // Returns alone are a live run's: a dry run has nothing to do.
@@ -585,8 +607,8 @@
    * steps move whose slot after the run is not his target, by the labels; ``messages`` Yahoo's save
    * words; ``after_start_active`` whether the league's Start Active press of the day came before
    * this page's read. */
-  function liveRun({ steps, trigger, page, controls, checked, result, afterStartActive = null, extension = null }) {
-    const base = runBase({ steps, trigger, page, controls, checked, mode: "live", extension });
+  function liveRun({ steps, trigger, slate = null, page, controls, checked, result, afterStartActive = null, extension = null }) {
+    const base = runBase({ steps, trigger, slate, page, controls, checked, mode: "live", extension });
     const target = { ...(steps.target || {}) };
     for (const r of steps.returns || []) target[String(r.player)] = BENCH;
     let diff = null;
@@ -645,10 +667,11 @@
     return { ...steps, steps: [], skipped: [], target: {}, returns: [back], comebacks: [] };
   }
 
-  /** The drop page of a comeback, with its pass's fragment; null off a routine's run. */
-  function comebackDropUrl(steps, trigger) {
+  /** The drop page of a comeback, with its pass's fragment; null off a routine's run. Every step
+   * of the chain names the pass's ``slate`` (#560), so its lineup run is still that slate's. */
+  function comebackDropUrl(steps, trigger, slate = null) {
     const chain = COMEBACK_CHAIN[trigger];
-    return chain && steps.drop_page ? `${String(steps.drop_page).split("#")[0]}#${chain.drop}` : null;
+    return chain && steps.drop_page ? `${String(steps.drop_page).split("#")[0]}#${withSlate(chain.drop, slate)}` : null;
   }
 
   /** The steps a run sees once its comeback is out of the way: none left to start. Each comeback
@@ -686,15 +709,15 @@
 
   /** Whether the fragment is the pass's lineup run after a step that did not land. */
   function comebackChained(hash) {
-    const name = String(hash || "").replace(/^#/, "");
+    const name = fragmentOf(hash);
     return Object.values(COMEBACK_CHAIN).some((c) => c.chain === name);
   }
 
   /** The press after his move: ``back`` is my plain team page, whose post writes the roster,
    * which a dated page's does not. */
-  function comebackPress(back, trigger) {
+  function comebackPress(back, trigger, slate = null) {
     const chain = COMEBACK_CHAIN[trigger];
-    return chain && back ? `${String(back).split("#")[0]}#${chain.press}` : null;
+    return chain && back ? `${String(back).split("#")[0]}#${withSlate(chain.press, slate)}` : null;
   }
 
   /** Where the tab goes after a live run that set a step (#514, the user's ruling (b)): my plain
@@ -711,31 +734,31 @@
   }
 
   /** The fragment of the pass's lineup run after a step that did not land. */
-  function comebackChainOf(trigger) {
+  function comebackChainOf(trigger, slate = null) {
     const chain = COMEBACK_CHAIN[trigger];
-    return chain ? chain.chain : null;
+    return chain ? withSlate(chain.chain, slate) : null;
   }
 
   /** The fragment of the pass's lineup run that takes up his move after a landed drop. */
-  function comebackMoveOf(trigger) {
+  function comebackMoveOf(trigger, slate = null) {
     const chain = COMEBACK_CHAIN[trigger];
-    return chain ? chain.lineup : null;
+    return chain ? withSlate(chain.lineup, slate) : null;
   }
 
   /** The fragment a drop page opened by the chain goes on with when it makes no drop, null on any
    * other drop page. */
   function comebackOnward(hash) {
-    const name = String(hash || "").replace(/^#/, "");
+    const name = fragmentOf(hash);
     const chain = Object.values(COMEBACK_CHAIN).find((c) => c.drop === name);
-    return chain ? chain.chain : null;
+    return chain ? withSlate(chain.chain, slateOf(hash)) : null;
   }
 
   /** The fragment of the pass's lineup run after the press, from the press's fragment; none
    * after a comeback-only chain's press (#403), which ends the chain. */
   function comebackLineupFragment(hash) {
-    const name = String(hash || "").replace(/^#/, "");
+    const name = fragmentOf(hash);
     const chain = Object.values(COMEBACK_CHAIN).find((c) => c.press === name);
-    return chain && !chain.only ? chain.lineup : null;
+    return chain && !chain.only ? withSlate(chain.lineup, slateOf(hash)) : null;
   }
 
   /** A live run on record whose log never came, as the next visit logs it: clicked, its answer not
@@ -745,6 +768,7 @@
       day: record.day,
       mode: "live",
       trigger: record.run_trigger || record.trigger,
+      ...(record.slate ? { slate: record.slate } : {}),
       outcome: "failed",
       reason: "clicked; Yahoo's answer was not read",
       page: record.page || null,
@@ -830,6 +854,9 @@
     onlyComebacks,
     LINEUP_TRIGGERS,
     triggerOf,
+    fragmentOf,
+    slateOf,
+    withSlate,
     slotOf,
     readControls,
     pageProblem,

@@ -829,7 +829,7 @@ def pretip(ctx: Context, api: str) -> None:
         at = str(due.get("lineups_at") or "")[11:16]
         ctx.report.skipped("lineup", f"the {slate} slate's lineups ran at {at}: not again")
         return
-    if _pretip_lineups(ctx, started) and not ctx.dry_run:
+    if _pretip_lineups(ctx, started, slate) and not ctx.dry_run:
         logged = ctx.notes.get("pretip_logged")
         if logged is not None:
             _pretip_log(ctx, {**logged, "lineups_at": ctx.now().isoformat()}, "lineups_logged")
@@ -853,14 +853,17 @@ def _pretip_missed(ctx: Context, missed: Sequence[Mapping[str, Any]]) -> None:
         )
 
 
-def _pretip_lineups(ctx: Context, since: datetime) -> bool:
+def _pretip_lineups(ctx: Context, since: datetime, slate: str) -> bool:
     """The public leagues' same-day lineups inside the slate (#355 PR 3): the late pass's lineup
     step as it was (its pages, fragment, trigger and record, the extension's steps, which leave
     out a group whose tip-off passed as a skip with its reason), then the re-solve and the light
-    of the leagues opened. The daily's set for the day stays the baseline. True when the step
+    of the leagues opened. The fragment names the slate (#560): both slates share the late pass's
+    trigger, and the extension sets a league's lineup once a trigger, slate and day. The daily's
+    set for the day stays the baseline. True when the step
     ran: a page opened, or none was due; False when the browser never opened one."""
     pub = public_leagues(seasons(ctx))
-    lineups = lineup_plan(ctx, pub, tomorrow=False, fragment=LATE_LINEUP_FRAGMENT)
+    fragment = f"{LATE_LINEUP_FRAGMENT}@{slate}"
+    lineups = lineup_plan(ctx, pub, tomorrow=False, fragment=fragment)
     opened = browser_pass(ctx, "lineup", lineups, ("lineup", "routine_late", None))
     resolve(ctx, opened)
     pass_check(ctx, opened, ["lineup"], "routine_late", since=since)
