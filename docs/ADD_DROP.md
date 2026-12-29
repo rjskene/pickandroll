@@ -62,7 +62,8 @@ leagues, and Yahoo serves everything the engine needs without a sign-in:
 | rest-of-season per-game projections | Basketball Monster season export, per-game | refreshed daily in season |
 | recent production (minutes and rates over the last 7 or 14 days) | Basketball Monster past-days rankings (`fetch.py::rankings_past_days`) | the "minutes trend" signal |
 | final box scores, every player's line in every game | ESPN's public scoreboard JSON for the date, then each final game's summary (`site.api.espn.com/.../nba/summary?event=<id>`, about 0.5 MB, its `boxscore.players` and `injuries`) | read on refresh for the Monday scorecard's realized values (#126): a date cached under `data/boxscores/` once every game on it is over, never read again; about 15 to 60 KB a date kept |
-| NBA schedule by team and date | ESPN's public scoreboard JSON (`site.api.espn.com/.../nba/scoreboard?dates=YYYYMMDD`), one call per date, cached under `data/schedule/` | NBA's own cdn file answers 403. Read to the season's end for the Season view (#116): a date within the Moves card's four weeks is read again after 12 hours, a later one after a week |
+| NBA schedule by team and date, with the tip-offs | the copies under `data/schedule/`, read from ESPN's public scoreboard to the season's end and no longer read from there (#556) | the next seven days' teams are checked once a day against Hashtag Basketball's advanced schedule grid ("The schedule check", below), which has no tip-off times |
+| injuries and return dates | the injury text of Basketball Monster's newest weekly export on disk ("Return dates", below) | no download of its own (#556); whether a player is in or out today stays Yahoo's status |
 | signed-in extras for every league (a signed-in browser, read-only): Yahoo's own projections per player for the next 7 and 14 days and the remaining games, last 7, 14 and 30 day totals, averages and standard deviations, percent rostered, roster status with the availability date, player notes; the home page's live matchup scores for every league | the players page and the home page in a signed-in browser: the routine host's profile through the extension, or the user's own Chrome (read with the extension or Claude in Chrome) | checked 2026-10-21 on league 31822; a second weekly projection system for the blend the draft edge audit recommends, and the recent-production signal for the breakout flag. For a public league the players page serves the same views without a sign-in (row above); only the private league and the home page need a signed-in browser |
 | news | ESPN injuries and Rotowire headlines (`scripts/draft_prep/news.py`, already built) | teammate injuries are the "opportunity" signal |
 
@@ -85,7 +86,7 @@ games.
     null; no move changes it, and its streaming plan is null;
   - the three weeks after take every move, from Monday;
   - the adds are counted from the new week (a claim placed on Sunday clears on Monday).
-- **Games.** The game days of the player's NBA team in the ESPN schedule cache, then the out
+- **Games.** The game days of the player's NBA team in the saved schedule, then the out
   rule: INJ, OFS, SUSP and NA play no games in any week; O misses the rest of this week, and so
   does a GTD whom Yahoo's projection gives no games; D, Q and P keep their games. The row shows
   the status. A Basketball Monster weekly export that covers the week overrides the rule with
@@ -103,7 +104,7 @@ games.
 - **Later weeks on a legal roster (#485).** A week after this one plays every team, mine
   included, on its active spots (the league's slots less IL, IL+ and NA): each day the most
   valuable players who can play that day hold them, a day without a game still holding the
-  spot, and only their games count. An O or INJ with an ESPN return date is out until that day,
+  spot, and only their games count. An O or INJ with a return date (#556) is out until that day,
   for every team, and plays from it; an O without one is back next Monday, an INJ without one
   stays out. A held player takes a spot from his day back and the least valuable player gives
   it up. One projection (`season_week.project_team`) serves the moves' field, the Season view
@@ -168,8 +169,8 @@ with a free-agent add, and a free IL move, take effect on the first day. A move 
 the add limit of the week in which it takes effect.
 
 An IL move defers a drop; it does not avoid it (#97). The player moved comes back on the first
-day of the first week the out rule lets him play: next Monday for an O, or ESPN's return date
-when that is later, and he is held out until then. An INJ with an ESPN return date comes back
+day of the first week the out rule lets him play: next Monday for an O, or the return date
+when that is later, and he is held out until then. An INJ with a return date comes back
 on it (#485); an OFS, SUSP or NA player, or an INJ with no date, stays out of every horizon and
 costs nothing. On the day he comes back, the set drops its least valuable
 active player by per-game value, the returning player included, and the drawer names that drop
@@ -874,8 +875,9 @@ docs/AUTOPILOT.md section 2).
   and why not; the read the steps came from; the steps with the player swapped, his tip-off and
   his group; the groups left out because a game began; each moved player's final slot; and the
   games each lineup starts (recommended, Yahoo's, after the steps). Tips come from the schedule
-  copy of the day (ESPN's event times, kept beside the teams since #170); a day copied before
-  that has none, which a dry run allows and live will refuse. For the page's own check the
+  copy of the day (kept beside the teams since #170); a day copied before that has none, which
+  a dry run allows and live will refuse, and a team the schedule check added to the day has none
+  either (#556: its player is moved like any other, the page's own lock the last word). For the page's own check the
   payload also carries the league's starting slots (`slots`) and each player's slot as read
   (`yahoo`): the extension runs only against the lineup the steps were built from.
 
@@ -1425,8 +1427,8 @@ data exist. The flag appears on the Moves card and on the free-agent list, and a
 of flagged players across all leagues can go out as an alert (channel: see the open decisions).
 
 As built (#95, PR #104, 2026-10-21). The flag is computed when read and cached like the moves;
-a refresh stores the day's buzz index, keyed by the NBA day, and ESPN's injury report under
-`data/leagues/_shared/season/`, and the past-days export is imported from the browser's download
+a refresh stores the day's buzz index, keyed by the NBA day, under
+`data/leagues/_shared/season/`, the injuries are the newest weekly export's (#556), and the past-days export is imported from the browser's download
 with `draft_day.py past-days 7|14`. Scores: adds surge is the louder of the day's gain in percent
 rostered over yesterday's level (floored at 1 percent; a gain of 2.5 times the level scores 1)
 and today's Yahoo-wide adds against his median over at least three earlier days (log-scaled, 8
@@ -1435,15 +1437,52 @@ times scores 1), with his rank on the buzz index as the fallback until that hist
 the rest-of-season projection, over 8 minutes, with floors of 2 and 4 games, and a usage gain over
 5 points at half weight, combined by max. Value gap is (1 − rank/240)(1 − pct/50) for a rank
 inside 120 on the league's own scoring and under 50 percent rostered. Opportunity is the
-projected minutes of teammates in his position group listed out on ESPN for 14 or more days,
+projected minutes of teammates in his position group listed out in the weekly export for 14 or more days,
 over 30 (15 for a teammate without a line), nothing for a player out himself, and it counts
 toward the flag only beside another signal: on 2026-10-21 it alone made 14 of the watches in
 each of two leagues, every guard on a team with two injured guards. Levels 0.8, 1.5 and 2.2 are
 first guesses. `GET /seasons/{league}` carries the flags with their evidence and `GET
 /flags/digest` every league's flagged players plus a markdown field for the public comment:
-leagues by id, player names, Yahoo adds and percent-rostered changes and ESPN return dates, no
-team or league names and no number derived from Basketball Monster; add and must-add players
+leagues by id, player names, Yahoo adds and percent-rostered changes, no
+team or league names and nothing from Basketball Monster: the opportunity signal is named alone,
+without who is out or until when (the signed-in app shows both); add and must-add players
 with their evidence, the watch level folded into one line per league.
+
+### Return dates (#556)
+
+ESPN has refused the routine's host since 2026-12-02 (#551), so who is out and until when come from
+Basketball Monster's weekly export: the newest `bbm_week_this_*` or `bbm_week_next_*` file on disk,
+whose injury column covers every player it projects (`api/season_injuries.py`, the text's parser in
+`sources/bbm/injuries.py`). Nothing is downloaded for it.
+
+- The text is `<status> - <injury> (<n>g) - <m/d/yyyy>`, the count and the date optional. `Injured`,
+  `Out` and `Out for season` are out; every other status is not. A text in another shape gives no
+  date, and a file that does not read gives none at all: neither fails a solve.
+- The dates go to every rostered player Yahoo lists O or INJ, matched by name and team, and to the
+  breakout flag's opportunity signal. A player with no date falls back on the rules for one without.
+- Out for the season is a date past the season's end, whatever date the text has.
+- A return date after the league's last day is no return this season: the keep rule no longer
+  protects such a player for it (`moves.back_from`, under `MoveProblem.late_return_is_none`,
+  which the live build sets; the season simulator plays without it until it takes it in). A date on the last day is one. A player on
+  Yahoo's can't-cut list stays protected.
+- A week that a weekly export covers keeps that export's own games count.
+
+### The schedule check (#556)
+
+Once an NBA day (US Eastern) the first refresh compares the next seven days' teams with Hashtag
+Basketball's advanced schedule grid (`sources/hashtag.py`, `api/season_schedule.py`): one request,
+or two when the seven days run past the page's week (the second posts the page's own form). The
+daily's report says how many it made and, when one failed, which (`request 2: HTTP 403`).
+
+- The same teams: the copy and its tip-offs stand.
+- Other teams: the copy takes the grid's. A team that still plays keeps its tip-off, one that no
+  longer does loses it, and one added has none. The daily's report names the days and the teams.
+- A request refused, a page that does not parse, a day it lacks, or more than six teams changed at
+  once changes nothing: the check failed, and it is tried again the next day. A day of the All-Star
+  break, which the page leaves out, is a day without games.
+- `data/leagues/_shared/season/schedule_check.json` keeps the last try, the last good check and what
+  it changed.
+- Not seen: a tip-off moved within its day. The grid has no times, so the copy keeps the old one.
 
 The explainer and the breakdown (#113). An "i" beside the Flag column's header on Waivers and
 on the Flags card says what each signal reads and how it scores, the levels and the caveat that
@@ -1455,7 +1494,7 @@ the three levels with the distance to the next one, and an "evaluate move" butto
 is open at a time across the page, and Esc closes it before the move drawer. A signal that
 scores nothing because its input is missing says so rather than reading as a zero
 (`flag_inputs.silent`: no rest-of-season export silences the minutes trend and the value gap, a
-past-days export older than its limit the minutes trend, no injury report read the opportunity);
+past-days export older than its limit the minutes trend, no weekly export the opportunity);
 an opportunity score on its own is marked as not counted.
 
 The legend (#185). The "i" is the flags' legend: the levels lowest first, each drawn as the
@@ -1746,7 +1785,7 @@ route answers 409 once the league's trade deadline has passed. The proposer (sea
 phase; the honest output of either is "no worse on our model", never "they will accept".
 Nothing sends a proposal or acts in Yahoo.
 
-Since #536 a trade's later weeks play every team on its legal roster with ESPN's return dates
+Since #536 a trade's later weeks play every team on its legal roster with the return dates
 (#485), the moves' own field.
 
 ### The verdict on an offer (#536)
@@ -1904,7 +1943,7 @@ then UI to evaluate available waiver options"). The flow:
 
    This week is the move model's own (the same span, opponent and week so far as the Matchup
    view). A later week is projected the same way from its Monday with today's rosters (nobody
-   added or dropped), every team on its legal roster with ESPN's return dates (#485, "Later
+   added or dropped), every team on its legal roster with the return dates (#485, "Later
    weeks on a legal roster" above). Its opponent is the one the league page
    shown for that week pairs me with. A week whose pairs were never read, and a playoff week,
    is played against the field: its odds and finals are the average over every other team
@@ -2033,7 +2072,7 @@ half hours later worked.
   restart starts clean, at the first page.
 - **Outside the pacer.** The reads the extension's page posts start (a private league's extras:
   the schedule, the box scores, the flag inputs) are never paced with, nor refused by, the
-  limit, and ESPN's hosts are never paced as Yahoo.
+  limit, and other hosts are never paced as Yahoo.
 
 ## Phases
 
@@ -2051,7 +2090,7 @@ phase 2 on.
    the landing page and a season view showing the roster and the raw available-player table.
 2. **Weekly projection and the Waivers table.** Load the weekly and the rest-of-season
    Basketball Monster exports and Yahoo's own weekly projection from the signed-in players
-   page; ESPN schedule cache; per-player weekly totals for the rest of this week and the next
+   page; the saved NBA schedule; per-player weekly totals for the rest of this week and the next
    three weeks on the startable slots; the weekly category spread; per-category win odds
    against a named opponent. UI: the Waivers table with games, projections and ownership
    columns, and the Matchup card.

@@ -9,10 +9,10 @@ players (the only ones its players page lists) with Basketball Monster's line fo
 exactly; the recommended set is a search (``season.moves``), priced by re-solves over the
 candidates whose best single move gains most.
 
-A player of mine listed O is held out past next Monday when ESPN's injury report gives a later
-return date (#97): the day a held-slot move's deferred drop is charged from. Since #485 every
-team's O and INJ players get ESPN's date, and a later week plays each opponent on a legal roster
-(``season_week.project_team``).
+A player of mine listed O is held out past next Monday when Basketball Monster's weekly export
+gives a later return date (#97, #556): the day a held-slot move's deferred drop is charged from.
+Since #485 every team's O and INJ players get that export's date, and a later week plays each
+opponent on a legal roster (``season_week.project_team``).
 
 The keep rule (#124, ``season.moves``) reads Basketball Monster's rest-of-season per-game line
 for my players and the candidates under every system, scored by the league's scorer: Yahoo's
@@ -61,8 +61,6 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
-
 from ..season import Player, Season, fills
 from ..season import autopilot as qa
 from ..season import decisions as dl
@@ -78,9 +76,8 @@ from ..season import reserve as rs
 from ..season import spread as spr
 from ..season import stream as st
 from ..season import weekly as wk
-from ..sources.injuries import Listed
-from ..sources.matching import match_players
-from . import season_cantcut, season_flags, season_reads
+from ..sources.matching import load_aliases, match_players
+from . import season_cantcut, season_flags, season_injuries, season_reads
 from . import season_week as sw
 
 #: The weeks the moves look at: this week and the three after it.
@@ -151,7 +148,7 @@ class Built:
     #: The add reserve and the re-cut rule on this solve (#436, ``season.reserve``); None when
     #: neither applies.
     reserve: rs.ReserveRule | None = None
-    #: ESPN's return dates for every rostered player listed O or INJ (#485): a later week holds
+    #: The return dates of every rostered player listed O or INJ (#485): a later week holds
     #: each team's dated players until then (``season_week.project_team``). ``problem.returns``
     #: holds mine.
     returns: Mapping[int, date] = field(default_factory=dict)
@@ -345,30 +342,19 @@ def _system(
     return rates, value, info
 
 
-def espn_returns(data_dir: Path, members: list[mv.Member]) -> dict[int, date]:
-    """ESPN's return dates for ``members`` listed O or INJ (``weekly.DATED``, #485), matched by
-    name and team."""
-    out_ = [(k, p) for k, p in members if p.status in wk.DATED]
-    path = season_flags.injuries_path(data_dir)
-    if not out_ or not path.exists():
+def return_dates(data_dir: Path, members: list[mv.Member]) -> dict[int, date]:
+    """The return dates of ``members`` listed O or INJ (``weekly.DATED``, #485) in Basketball
+    Monster's newest weekly export (``season_injuries``, #556), matched by name and team. One out
+    for the season gets a day past it; one with no date, or no text that reads, is left out."""
+    out_ = {k: p for k, p in members if p.status in wk.DATED}
+    weekly = season_injuries.weekly_frame(data_dir) if out_ else None
+    if weekly is None:
         return {}
-    body = season_flags._read(path) or {}
-    listed = [Listed.from_dict(d) for d in body.get("players") or []]
-    dated = [x for x in listed if x.returns is not None]
-    if not dated:
-        return {}
-    espn = pd.DataFrame(
-        {"name": [x.name for x in dated], "team": [x.team for x in dated]},
-        index=[x.key for x in dated],
-    )
-    espn = espn[~espn.index.duplicated()]
-    mine = pd.DataFrame(
-        {"player": [p.name for _, p in out_], "team": [p.nba_team for _, p in out_]},
-        index=[k for k, _ in out_],
-    )
-    found = match_players(espn, mine).mapping
-    returns = {x.key: x.returns for x in dated}
-    return {int(k): returns[key] for key, k in found.items()}
+    path, df = weekly
+    listed = season_injuries.listed(path, df)
+    found = match_players(sw._yahoo_frame(out_), df, load_aliases(data_dir / "aliases.json"))
+    backs = {int(k): listed[pid].returns for k, pid in found.mapping.items() if pid in listed}
+    return {k: back for k, back in backs.items() if back is not None}
 
 
 def add_limits(
@@ -473,7 +459,7 @@ def build(
     slot_count = Counter(s.roster)
     active_spots = wk.active_spots(s.roster)
     # Every team's return dates, read once (#485): mine go on the problem, all on the Built.
-    returns = espn_returns(
+    returns = return_dates(
         data_dir,
         [(sp.player.yahoo_id, sp.player) for spots in season.rosters.values() for sp in spots],
     )
@@ -550,6 +536,7 @@ def build(
         a.player.yahoo_id for a in pool if a.player.yahoo_id in rates and a.availability == "W"
     )
     problem = mv.MoveProblem(
+        late_return_is_none=True,
         roster=roster,
         held=held,
         spots=active_spots,

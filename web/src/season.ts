@@ -2241,7 +2241,7 @@ export const FLAG_READS: Record<FlagSignalKey, string> = {
   surge: "Yahoo's buzz index and the players page's % rostered",
   minutes: "the 7- and 14-day past-days exports against the rest-of-season export",
   value: "the rest-of-season export and % rostered",
-  opportunity: "ESPN's injury report and the rest-of-season export",
+  opportunity: "Basketball Monster's weekly export and the rest-of-season export",
 };
 
 /** What the legend says of a player under watch, shown dimmed with the toggle on (#186). */
@@ -2478,14 +2478,14 @@ export function flagged(s: Pick<SeasonView, "flags" | "available">, opts: { watc
     .sort((a, b) => rank(a.flag) - rank(b.flag) || b.flag.score - a.flag.score || a.row.player.name.localeCompare(b.row.player.name));
 }
 
-/** What the flags were read from: "buzz index read 5 min ago · 81 on the injury report · past 7
+/** What the flags were read from: "buzz index read 5 min ago · 81 on the injury list · past 7
  * days 2026-10-21 · no past 14 days", with what is missing named. */
 export function flagInputsNote(i: FlagInputs | undefined, now: number): string {
   if (!i) return "no flag inputs yet";
   if (i.error) return `no flags: ${i.error}`;
   const parts = [
     i.buzz?.today ? `buzz index read ${ageLabel(i.buzz.today, now)}` : "no buzz index today",
-    i.injuries?.read_at ? `${i.injuries.players} on the injury report` : "no injury report",
+    i.injuries?.read_at ? `${i.injuries.players} on the injury list` : "no injury list",
   ];
   for (const [w, x] of Object.entries(i.past_days ?? {})) {
     parts.push(x ? `past ${w.replace("d", " days")} ${x.as_of.slice(0, 10)}${x.stale ? " (old, not read)" : ""}` : `no past ${w.replace("d", " days")}`);

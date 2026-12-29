@@ -580,6 +580,9 @@ def pass_check(
                 for r in runs
             )
             parts.append(f"{kind}: {len(runs)} run(s)" + (f": {outcomes}" if outcomes else ""))
+            waits = (ctx.notes.get("comeback_waits") or {}).get(league)
+            if kind == "lineup" and waits:
+                parts.append(waits)
             logged_any = logged_any or bool(runs)
             if kind == "moves":
                 for extra in ("il_today", "start_active_today"):

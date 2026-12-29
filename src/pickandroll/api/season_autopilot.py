@@ -99,6 +99,10 @@ NO_KEEP_RULE = "the keep rule did not read: a comeback's drop never runs without
 #: A cleared player the steps say nothing else of (#346): another day's page than today's, or
 #: today's page that shows him off the held slots. The digest's comeback line leaves them out.
 COMEBACK_TODAY_ONLY = "a comeback runs on today's page only"
+#: Why a comeback that needs a drop waits on a day a correction of the schedule left a tip-off
+#: unknown (#556): a drop cannot be taken back, so it is made only when both games are known not
+#: to have begun.
+TIP_UNKNOWN = "the tip-off of {team}'s game today is not known: a comeback that needs a drop waits"
 OFF_HELD = "the page shows him off the held slots: no comeback to run"
 QUIET_COMEBACK = frozenset({NEEDS_DROP, COMEBACK_TODAY_ONLY, OFF_HELD})
 #: A comeback's two stages (#318): his drop is due, or it landed and his move off the IL is.
@@ -160,6 +164,7 @@ def steps_payload(
     stop: bool,
     live: Mapping[str, Any] | None = None,
     comeback: Mapping[str, Any] | None = None,
+    untimed: Collection[str] = (),
 ) -> dict[str, Any]:
     """The executor's steps for ``day``: the Lineup view's ``lineup`` for the day's week, Yahoo's
     lineup as read turned into one that starts the recommended players
@@ -167,7 +172,8 @@ def steps_payload(
 
     Each step is ``{player, from_slot, to_slot, with, tip, group}``: ``with`` is the player in
     ``to_slot`` who goes to ``from_slot``, ``tip`` his or the player's team's tip-off (null when
-    the schedule's copy predates the tip-offs), ``group`` the step's group. A group with a
+    the schedule's copy does not know it: the player is neither skipped nor held, and the page
+    says whether the game began), ``group`` the step's group. A group with a
     player whose tip-off has passed is left out whole, under ``skipped``; the others run in the
     order of their first tip-off. ``target`` is each moved player's slot after the steps,
     ``games`` the starts that play as recommended, as read and after. ``slots`` are the league's
@@ -185,7 +191,9 @@ def steps_payload(
     it run (#318, :func:`comeback_stage`): at ``drop`` the run goes to ``drop_page`` first, and
     only a read that shows the drop gone puts him at ``move``, alone, then the press on ``back``,
     my plain team page. Else he is under ``skipped`` with why, marked ``comeback``, and on
-    another day than today each cleared player is there too (:data:`COMEBACK_TODAY_ONLY`): no
+    another day than today each cleared player is there too (:data:`COMEBACK_TODAY_ONLY`), and
+    one whose drop waits for a tip-off nobody knows (``untimed``, the teams playing on the day
+    without one, #556) is marked ``waits``, which the run's report names: no
     cleared held player leaves the steps without a word (#346)."""
     out: dict[str, Any] = {
         "league": league,
@@ -275,10 +283,14 @@ def steps_payload(
                     out["yahoo"],
                     _at(d["yahoo"]["read_at"]),
                 )
+                teams = [players.get(str(k), {}).get("nba_team") for k in (a["player"], drop)]
+                unknown = next((t for t in teams if t in untimed), None)
+                waits = stage == DROP_STAGE and unknown is not None
+                if waits:
+                    stage, why = None, TIP_UNKNOWN.format(team=unknown)
                 if why is not None:
-                    out["skipped"].append(
-                        {"reason": why, "players": [a["player"]], "steps": [], "comeback": True}
-                    )
+                    group = {"reason": why, "players": [a["player"]], "steps": [], "comeback": True}
+                    out["skipped"].append({**group, "waits": True} if waits else group)
                 elif stage is not None:
                     out["comebacks"].append(
                         {
@@ -1199,6 +1211,7 @@ def start_active_need(
     today: date | None = None,
     now: datetime | None = None,
     slots: Sequence[str] | None = None,
+    untimed: Collection[int] = (),
 ) -> dict[str, Any]:
     """Whether the league wants a Start Active run (#215): ``no_run`` before any run in its
     mode, ``week_start`` when its last run is before the week's first day, ``roster_changed``
@@ -1217,7 +1230,9 @@ def start_active_need(
     A press that is due waits while a live lineup run sat a player today (#482, :func:`sat_today`)
     whose game has not begun by ``now``: Yahoo's press would start him again in the slot left open.
     The need is false, its reason ``sit_held``, with the players and their tip-offs under
-    ``sits`` and the reasons it waits on under ``held``; once his tip-off passed, the press runs."""
+    ``sits`` and the reasons it waits on under ``held``; once his tip-off passed, the press runs.
+    ``untimed`` are my players whose game today has no known tip-off (#556): one sat holds the
+    press all day."""
     out: dict[str, Any] = {"need": False, "reasons": [], "changes": None, "last": None}
     if mode.get("private") or mode["mode"] == "off":
         return out
@@ -1267,7 +1282,8 @@ def start_active_need(
     if landed_since(LINEUP, later_set):
         reasons.append("lineup_set")
     last_view = {k: last.get(k) for k in ("at", "day", "trigger", "outcome", "message")}
-    sits = sat_today(data_dir, league, today, now, slots) if reasons and now and today else []
+    due = reasons and now and today
+    sits = sat_today(data_dir, league, today, now, slots, untimed) if due else []
     if sits:
         return {
             "need": False,
@@ -1286,12 +1302,14 @@ def sat_today(
     today: date,
     now: datetime,
     slots: Sequence[str] | None = None,
+    untimed: Collection[int] = (),
 ) -> list[dict[str, Any]]:
     """The players a live lineup run of ``today`` sat (#482) whose game has not begun by ``now``:
     a step set to the bench from a starting slot with nobody in his place, his tip-off after
     ``now``, and still on the bench by the day's last live run with a starting slot he may take
     open, so that Yahoo's Start Active would start him again. ``slots`` are the league's starting
-    slots (None: the open slot is taken as given). Each ``{player, tip}``, by player."""
+    slots (None: the open slot is taken as given). Each ``{player, tip}``, by player; ``tip`` is
+    None for one of ``untimed``, whose game may not have begun (#556)."""
     live = [
         r
         for _, r in runs(data_dir, league, LINEUP)
@@ -1309,8 +1327,8 @@ def sat_today(
                 or str(x.get("to_slot", "")).upper() != lu.BENCH
                 or x.get("with") is not None
                 or str(x.get("from_slot", "")).upper() in wk.NOT_STARTING
-                or tip is None
-                or tip <= now
+                or (tip is None and x.get("player") not in untimed)
+                or (tip is not None and tip <= now)
             ):
                 continue
             k = x.get("player")
@@ -1319,7 +1337,7 @@ def sat_today(
             options = ((x.get("control") or {}).get("options")) or None
             if slots is not None and not _open_for(after, slots, options):
                 continue
-            out[k] = {"player": k, "tip": tip.isoformat()}
+            out[k] = {"player": k, "tip": tip.isoformat() if tip is not None else None}
     return [out[k] for k in sorted(out)]
 
 

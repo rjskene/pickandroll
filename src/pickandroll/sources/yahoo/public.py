@@ -22,7 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
@@ -226,7 +226,9 @@ YAHOO = Pacer()
 
 
 class HttpFetch:
-    """A plain GET with a browser User-Agent and no cookies (Yahoo's pages are a megabyte each).
+    """A plain GET with a browser User-Agent and no cookies (Yahoo's pages are a megabyte each);
+    with ``form``, the page's own form posted with the same headers (the schedule grid's week
+    selector, ``sources.hashtag``).
 
     A Yahoo page goes through the process's :class:`Pacer` (``pacer``): one read at a time,
     :data:`YAHOO_INTERVAL` apart, and none during the cool-off. When Yahoo answers its rate
@@ -264,18 +266,18 @@ class HttpFetch:
             opener=self._opener,
         )
 
-    def __call__(self, url: str) -> str:
+    def __call__(self, url: str, form: Mapping[str, str] | None = None) -> str:
         if self.pacer is None or not is_yahoo(url):
             wait = self._last + self.interval - time.monotonic()
             if wait > 0:
                 self.sleep(wait)
             try:
-                return self._get(url)
+                return self._get(url, form)
             finally:
                 self._last = time.monotonic()
         for tries, wait in enumerate((*self.backoff, None), start=1):
             try:
-                return self.pacer.read(url, lambda: self._get(url))
+                return self.pacer.read(url, lambda: self._get(url, form))
             except RateLimited as exc:
                 if exc.cooling:
                     raise
@@ -284,9 +286,11 @@ class HttpFetch:
             self.sleep(wait)
         raise AssertionError("unreachable")  # pragma: no cover
 
-    def _get(self, url: str) -> str:
+    def _get(self, url: str, form: Mapping[str, str] | None = None) -> str:
         req = urllib.request.Request(
-            url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
+            url,
+            data=urllib.parse.urlencode(form).encode() if form is not None else None,
+            headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"},
         )
         try:
             with self._opener.open(req, timeout=self.timeout) as r:

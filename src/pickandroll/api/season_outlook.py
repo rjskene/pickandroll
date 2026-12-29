@@ -6,7 +6,7 @@ named opponent, the same first day), so its chip agrees with the Matchup view. A
 projected the same way from its first day, with today's rosters: nobody is added or dropped,
 and every team, mine included, plays on a legal roster (#485, ``season_week.project_team``):
 each day its active spots go to its most valuable players who can play, an O or INJ with an
-ESPN return date held until it, an O without one back next Monday (``weekly.is_out``). Its
+return date held until it, an O without one back next Monday (``weekly.is_out``). Its
 opponent is the one the league page shown for that week pairs me with (``Season.pairings``); a
 week whose pairs were never read, or a playoff week, is played against the field: every other
 team whose roster was read, its odds and its finals the average over them (the move model's

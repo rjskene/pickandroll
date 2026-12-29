@@ -20,6 +20,7 @@ from pickandroll.season import Player, RosterSpot
 from pickandroll.season import lineup as lu
 from pickandroll.season import weekly as wk
 from pickandroll.sources import schedule
+from tests.schedule_copies import write_copy
 from tests.test_lineup import lineup_league, moved
 from tests.test_season import LEAGUE, NOW, fixture, season_client
 
@@ -167,42 +168,17 @@ def lu_spot(slot, k, positions):
 
 
 # --------------------------------------------------------------------------- the tip-offs
-def scoreboard(*games: tuple[str, str, str]) -> dict:
-    return {
-        "events": [
-            {
-                "date": start,
-                "status": {"type": {"name": "STATUS_SCHEDULED"}},
-                "competitions": [
-                    {"competitors": [{"team": {"abbreviation": a}}, {"team": {"abbreviation": b}}]}
-                ],
-            }
-            for start, a, b in games
-        ]
-    }
-
-
-def test_the_schedule_keeps_each_teams_tip_off_from_the_same_response(tmp_path):
-    body = scoreboard(("2026-10-24T23:00Z", "GS", "LAL"), ("2026-10-25T02:30Z", "NY", "BOS"))
-    assert schedule.tips_of(body) == {
-        "BOS": "2026-10-25T02:30Z",
-        "GSW": "2026-10-24T23:00Z",
-        "LAL": "2026-10-24T23:00Z",
-        "NYK": "2026-10-25T02:30Z",
-    }
-    calls: list[str] = []
-
-    def fetch(url: str) -> str:
-        calls.append(url)
-        return json.dumps(body)
-
+def test_a_days_copy_tells_the_tip_offs_and_the_teams_without_one(tmp_path):
     day = date(2026, 10, 24)
-    schedule.schedule_days([day], fetch, tmp_path, now=NOW)
-    assert len(calls) == 1 and schedule.load_tips(day, tmp_path)["GSW"] == "2026-10-24T23:00Z"
-    # A copy written before the tip-offs were kept has none.
+    tips = {"GSW": "2026-10-24T23:00Z", "LAL": "2026-10-24T23:00Z"}
+    write_copy(tmp_path, day, ["GSW", "LAL", "BOS"], tips)
+    assert schedule.load_tips(day, tmp_path) == tips
+    assert schedule.without_tip(day, tmp_path) == {"BOS"}
+    # A copy written before the tip-offs were kept has none, and neither has a day without one.
     (tmp_path / "2026-10-25.json").write_text(json.dumps({"fetched_at": "x", "teams": ["BOS"]}))
-    assert schedule.load_tips(date(2026, 10, 25), tmp_path) is None
-    assert schedule.load_tips(date(2026, 10, 26), tmp_path) is None
+    for other in (date(2026, 10, 25), date(2026, 10, 26)):
+        assert schedule.load_tips(other, tmp_path) is None
+        assert schedule.without_tip(other, tmp_path) == frozenset()
 
 
 # --------------------------------------------------------------------------- the steps route
@@ -244,13 +220,43 @@ def test_the_steps_turn_yahoos_lineup_into_the_recommended_one(client):
         "yahoo": 0,
         "after": day["games"]["recommended"],
     }
-    # Each step names its group and its tip-off (the fixture scoreboards carry none).
+    # Each step names its group and its tip-off (the fixture copies carry none).
     assert all(x["group"] is not None and x["tip"] is None for x in s["steps"])
     assert s["skipped"] == []
     # The page's own check: the league's starting slots and Yahoo's lineup as read.
     assert s["slots"] == lineup_slots(client)
     assert s["yahoo"] == {str(x["player"]): x["slot"] for x in day["yahoo"]["slots"]}
     assert all(s["yahoo"][str(x["player"])] == x["from_slot"] for x in s["steps"])
+
+
+def test_a_player_whose_team_was_added_to_the_day_still_starts(client):
+    """#556: the check adds a team to a day without a tip-off. Its player is recommended and
+    started like any other: not skipped, not locked, the page's own lock the last word."""
+    day, folder = date(2026, 10, 22), client.data_dir / "schedule"
+    teams = schedule.load_teams(day, folder)
+    tip = "2026-10-22T23:00:00+00:00"
+    benched_thursday(client)
+    url = f"/seasons/{LEAGUE}/lineup/steps"
+    player = client.get(url, params={"date": day.isoformat()}).json()["steps"][0]["player"]
+    players = client.get(f"/seasons/{LEAGUE}/lineup").json()["players"]
+    team = players[str(player)]["nba_team"]
+    # The day as first saved lacks the team: its player has no game and no step.
+    others = [t for t in teams if t != team]
+    write_copy(folder, day, others, dict.fromkeys(others, tip))
+    client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
+    s = client.get(url, params={"date": day.isoformat()}).json()
+    assert player not in {x["player"] for x in s["steps"]}
+    schedule.correct(day, teams, folder, NOW)
+    assert schedule.without_tip(day, folder) == {team}
+    client.post(f"/seasons/{LEAGUE}/refresh", params={"wait": True})
+    # On the day itself, after noon: the other games are known not to have begun.
+    client.app.state.seasons.clock = lambda: datetime(2026, 10, 22, 18, 0, tzinfo=UTC)
+    s = client.get(url, params={"date": day.isoformat()}).json()
+    step = next(x for x in s["steps"] if x["player"] == player)
+    assert step["from_slot"] == "BN" and step["to_slot"] not in ("BN", "IL", "IL+")
+    assert step["tip"] is None and s["tips"] is True
+    assert (s["open"], s["skipped"]) == (True, [])
+    assert {x["tip"] for x in s["steps"] if x["group"] != step["group"]} <= {tip, None}
 
 
 def test_a_group_whose_game_began_is_left_out_whole_and_the_rest_ordered_by_tip(client):

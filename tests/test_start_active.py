@@ -16,6 +16,7 @@ from pickandroll.api import leagues
 from pickandroll.api import season_autopilot as ap
 from pickandroll.season import autopilot as qa
 from pickandroll.sources.yahoo import public
+from tests.schedule_copies import write_copy
 from tests.test_moves_queue import DAY, PRIVATE, live_league, queued, settings_file
 from tests.test_season import LEAGUE, NOW, season_client, strategy_league
 
@@ -372,6 +373,29 @@ def test_a_sit_set_today_holds_the_press_until_his_tip_off(client):
     assert "sits" not in r
 
 
+def test_a_sit_whose_tip_off_nobody_knows_holds_the_press_all_day(client):
+    """#556: the route reads who has no tip-off from today's copy."""
+    strategy_league(client)
+    live_league(client)
+    roster = row(client)["roster"]
+    before = {"players": roster["players"][1:], "held": []}
+    started = sa_body(mode="live", outcome="started", message="6 lineups updated", roster=before)
+    assert client.post(URL, json=started).status_code == 200
+    sat = roster["players"][1]
+    mine = client.get(f"/seasons/{LEAGUE}").json()["roster"]
+    team = next(s["player"]["nba_team"] for s in mine if s["player"]["yahoo_id"] == sat)
+    folder = client.data_dir / "schedule"
+    ap.append_run(client.data_dir, LEAGUE, sit_run(sat, None, {str(sat): "BN"}), DAY)
+    write_copy(folder, DAY, [team])
+    r = row(client)
+    assert (r["need"], r["reasons"]) == (False, ["sit_held"])
+    assert r["sits"] == [{"player": sat, "tip": None}]
+    # Not on today's schedule: no game to hold it for.
+    write_copy(folder, DAY, [])
+    r = row(client)
+    assert (r["need"], r["reasons"]) == (True, ["roster_changed"])
+
+
 def test_only_a_sit_start_active_would_undo_holds_the_press(tmp_path):
     league, now = "1", NOW
     tip = now + timedelta(hours=1)
@@ -396,6 +420,11 @@ def test_only_a_sit_start_active_would_undo_holds_the_press(tmp_path):
     # No game today (no tip-off), or a game already begun.
     assert held(sit_run(9, None, {"9": "BN"})) == []
     assert held(sit_run(9, now - timedelta(minutes=1), {"9": "BN"})) == []
+    # A game today whose tip-off nobody knows (#556) may not have begun: held, with no time.
+    ap.append_run(tmp_path, league, sit_run(9, None, {"9": "BN"}), DAY)
+    assert ap.sat_today(tmp_path, league, DAY, now, SLOTS, {9}) == [{"player": 9, "tip": None}]
+    for p in (tmp_path / "leagues").glob("*/autopilot/*.json"):
+        p.unlink()
     # A swap with a player in his place, a step not set, or a dry run.
     assert held(sit_run(9, tip, {"9": "BN"}, **{"with": 4})) == []
     assert held(sit_run(9, tip, {"9": "BN"}, outcome="skipped")) == []

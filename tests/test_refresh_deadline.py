@@ -11,6 +11,7 @@ import time
 
 import pytest
 
+from pickandroll.api import season_schedule
 from pickandroll.api import seasons as season_api
 from pickandroll.api.season_status import REFRESHES
 from pickandroll.api.seasons import season_dir
@@ -143,6 +144,10 @@ def test_a_refresh_under_its_deadline_is_unchanged(client):
 def test_two_waiting_callers_share_one_job(client):
     """The wait path goes through the service's guard: a second caller while the first's job
     runs waits on that job instead of running another refresh beside it."""
+    # The day's schedule check, whose reader is its own (#556), is made already.
+    checked = season_schedule.path_of(client.data_dir)
+    checked.parent.mkdir(parents=True, exist_ok=True)
+    checked.write_text(json.dumps({"day": "2026-10-21"}))
     release, entered = threading.Event(), threading.Event()
     fake = client.fake
     factories = []
