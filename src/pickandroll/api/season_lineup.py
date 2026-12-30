@@ -12,8 +12,9 @@ league's payload names the pages for the user's Chrome to open (``needs``).
 The roster is the team page's, and so is each player's status, unless a page of mine for today or
 a later day was read after it (#560): a lineup run opens today's dated page, which is kept as the
 day's lineup and never as the roster, so its statuses are laid over the roster's here
-(:func:`page_statuses`, :func:`on_page`). For the lineup alone: the moves, the queue and a
-comeback that needs a drop stay on the roster as read.
+(:func:`page_statuses`, :func:`on_page`). A player that page shows on the IL, moved there since
+the roster read, never starts (:func:`page_held`, #563). For the lineup alone: the moves, the
+queue and a comeback that needs a drop stay on the roster as read.
 
 Every recommended day is slot by slot with player ids, for whatever applies it later; nothing
 here applies a lineup. The first alerts are the held players whose status cleared: each blocks
@@ -80,16 +81,12 @@ def yahoo_reads(season: Season, team: int, today: date) -> dict[date, Read]:
     return out
 
 
-def page_statuses(
-    parts: Mapping[str, Part], team: int | None, today: date
-) -> dict[int, str | None]:
-    """My players' statuses on the newest of ``team``'s pages for today or a later day, when it
-    was read after the roster (#560); empty when none was. Every dated page shows the status of
-    the moment it is read, whatever its day. As the page printed them, so one with no status is
-    None: the pool, which may be older, never fills it in."""
+def _newer_page(parts: Mapping[str, Part], team: int | None, today: date) -> list[RosterSpot]:
+    """The newest of ``team``'s pages for today or a later day, when it was read after the
+    roster; empty when none was."""
     roster = parts.get(roster_key(team)) if team is not None else None
     if roster is None:
-        return {}
+        return []
     newer = [
         part
         for key, part in parts.items()
@@ -98,14 +95,38 @@ def page_statuses(
         and part.fetched_at > roster.fetched_at
     ]
     if not newer:
-        return {}
+        return []
     spots = max(newer, key=lambda part: part.fetched_at).data.get("spots", [])
-    return {sp.player.yahoo_id: sp.player.status for sp in (RosterSpot.from_dict(x) for x in spots)}
+    return [RosterSpot.from_dict(x) for x in spots]
 
 
-def on_page(built: Built, statuses: Mapping[int, str | None]) -> Built:
+def page_statuses(
+    parts: Mapping[str, Part], team: int | None, today: date
+) -> dict[int, str | None]:
+    """My players' statuses on the newest of ``team``'s pages for today or a later day, when it
+    was read after the roster (#560); empty when none was. Every dated page shows the status of
+    the moment it is read, whatever its day. As the page printed them, so one with no status is
+    None: the pool, which may be older, never fills it in."""
+    return {sp.player.yahoo_id: sp.player.status for sp in _newer_page(parts, team, today)}
+
+
+def page_held(parts: Mapping[str, Part], team: int | None, today: date) -> dict[int, bool]:
+    """Whether each of my players sits in a held slot on the page :func:`page_statuses` reads
+    (#563): it may be newer than an IL move the roster as read does not show."""
+    return {
+        sp.player.yahoo_id: sp.slot.upper() in lu.HELD_SLOTS
+        for sp in _newer_page(parts, team, today)
+    }
+
+
+def on_page(
+    built: Built, statuses: Mapping[int, str | None], held_now: Mapping[int, bool] | None = None
+) -> Built:
     """``built`` with my players' ``statuses`` (:func:`page_statuses`) laid over the roster as
-    read, for the lineup alone (#560). Who is on the roster and in which slot stays as read.
+    read, for the lineup alone (#560). Who is on the roster and in which slot stays as read: a
+    player on the page's IL whom the roster has active is :func:`payload`'s to leave out, and one
+    the page shows active (``held_now``, :func:`page_held`) whom the roster has on the IL keeps
+    the status as read, so no activation already made is asked for again (#563).
 
     A player whose status now says otherwise about whether they play loses the weekly export's
     count of their games this week, and one who plays again their return date: both were made for
@@ -145,7 +166,7 @@ def on_page(built: Built, statuses: Mapping[int, str | None]) -> Built:
     sends = _sends(problem)
     held = dict(p.held)
     for k in sorted(held, key=lambda k: -p.value.get(k, 0.0)):
-        if fresh(k, held[k]) == held[k]:
+        if fresh(k, held[k]) == held[k] or not (held_now or {}).get(k, True):
             continue
         trial = replace(
             problem,
@@ -360,6 +381,7 @@ def recommended(
     first: date,
     begun: Collection[str] = (),
     roster: Roster | None = None,
+    off: Collection[int] = (),
 ) -> Recommended:
     """``span``'s recommended lineup (#314): on this week's days against a named opponent whose
     roster is read, the most expected categories won (``season.lineup.win_starters``), or the
@@ -367,12 +389,13 @@ def recommended(
     on Yahoo's lineup as read and with today's players of the ``begun`` teams where Yahoo has
     them. Any other week, an unread matchup and a points league rank by the general value, and a
     league whose lineups change weekly keeps its one lineup. ``roster`` is another roster to set
-    the lineup of (#550, the Lineup view with moves made); Yahoo's as read when None."""
+    the lineup of (#550, the Lineup view with moves made); Yahoo's as read when None. ``off`` are
+    active players as read who start on no day (:func:`payload`, #563)."""
     p = built.as_read if roster is None else roster.problem
     s = season.settings
     mine = s.my_team_id
     ahead = [d for d in span.days if d >= first]
-    active = list(p.roster if roster is None else roster.members)
+    active = [x for x in (p.roster if roster is None else roster.members) if x[0] not in off]
     playing = (
         wk.playing_days(
             active,
@@ -453,9 +476,12 @@ def payload(
     week: int | None = None,
     is_public: bool = True,
     begun: Collection[str] = (),
+    off: Collection[int] = (),
 ) -> dict[str, Any] | None:
     """The week's lineups, or None when the week is not one of the moves' four. ``begun`` are the
-    teams whose game today began (:func:`begun_teams`)."""
+    teams whose game today began (:func:`begun_teams`). ``off`` are the players my newest page
+    shows in a held slot (:func:`page_held`): one the roster as read still has active starts on no
+    day, whatever the status, until the roster is read again (#563)."""
     p = built.as_read
     s = season.settings
     mine = s.my_team_id
@@ -491,10 +517,10 @@ def payload(
     for k, player in roster:
         past = wk.game_days(player.nba_team, [d for d in w.days() if d < first], p.schedule)
         playing[k] = [*past, *playing.get(k, [])]
-    active = list(p.roster)
+    active = [x for x in p.roster if x[0] not in off]
     # The recommendation is the active roster's alone: a day page's player held now, or gone,
     # plays in the compare and never in the lineup (#196).
-    rec = recommended(built, season, today, span, first, begun)
+    rec = recommended(built, season, today, span, first, begun, off=off)
     recs = rec.days
 
     days = []
