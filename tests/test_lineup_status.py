@@ -76,11 +76,18 @@ def roster_said(client, statuses: dict[int, str | None], slots: dict[int, str] |
     edit(client, change)
 
 
-def page_says(client, statuses: dict[int, str | None], day=TODAY, at=LATER) -> None:
-    """``day``'s page of my team read at ``at`` with these statuses, as the extension posts it."""
+def page_says(
+    client,
+    statuses: dict[int, str | None],
+    day=TODAY,
+    at=LATER,
+    slots: dict[int, str] | None = None,
+) -> None:
+    """``day``'s page of my team read at ``at`` with these statuses and slots, as the extension
+    posts it."""
 
     def change(parts):
-        lay(parts[f"lineup/4/{day}"], statuses, None)
+        lay(parts[f"lineup/4/{day}"], statuses, slots)
         parts[f"lineup/4/{day}"]["fetched_at"] = at.isoformat()
 
     edit(client, change)
@@ -286,6 +293,79 @@ def test_the_drop_of_a_comeback_stays_the_roster_reads(client):
     fresh = sl.on_page(replace(built, problem=kept, real=None), {weakest: None}).as_read
     assert dict(fresh.roster)[weakest].status is None
     assert drop(fresh) == instead
+
+
+# --------------------------------------------------------------------------- the page's slots (#563)
+def hurt_in_a_slot(client) -> str:
+    """The starter in a starting slot with status O as the roster was read; the slot."""
+    everyone_plays(client)
+    settled(client)
+    slot = steps(client)["yahoo"][str(STARTER)]
+    assert slot not in ("BN", "IL")
+    roster_said(client, {STARTER: "O"})
+    return slot
+
+
+@pytest.mark.parametrize("status", [None, "O", "Q"])
+def test_a_player_moved_to_the_il_since_the_roster_read_never_starts(client, status):
+    """The day #563 was found: O in a slot on the roster read, on the IL and cleared by the page
+    the run opens. The lineup is set without them, on everyone else's fresh status."""
+    hurt_in_a_slot(client)
+    page_says(client, {STARTER: "O"}, slots={STARTER: "IL"})
+    before = starters(client)
+    other = next(k for k in sorted(before) if k != STARTER)
+    page_says(client, {STARTER: status, other: "O"}, slots={STARTER: "IL"})
+    after = starters(client)
+    assert STARTER not in after and other not in after
+    s = steps(client)
+    assert s["open"] is True and s["reason"] is None
+    # The other player's status, news on the same page, still changes the lineup.
+    assert s["target"][str(other)] == "BN"
+    assert str(STARTER) not in s["target"]
+    # No activation comes of it: that is the roster read's.
+    assert (s["returns"], s["comebacks"]) == ([], [])
+    view = client.get(f"/seasons/{LEAGUE}/lineup").json()
+    assert not [a for a in view["alerts"] if a["kind"] == "cleared"]
+    # On no day ahead, whatever the page of that day.
+    for d in view["days"]:
+        assert STARTER not in {x["player"] for x in d["recommended"] or []}
+        assert STARTER not in (d["bench"] or [])
+
+
+def test_the_lineup_alone_reads_the_pages_slots(client):
+    hurt_in_a_slot(client)
+    before = solved(client)
+    page_says(client, {STARTER: None}, slots={STARTER: "IL"})
+    assert STARTER not in starters(client)
+    assert solved(client) == before
+
+
+def test_once_the_roster_is_read_again_its_own_slot_counts(client):
+    slot = hurt_in_a_slot(client)
+    page_says(client, {STARTER: None}, slots={STARTER: "IL"})
+    assert STARTER not in starters(client)
+    # An older page's IL says nothing against the roster read after it.
+    page_says(client, {}, at=NOW - timedelta(hours=1))
+    roster_said(client, {STARTER: None}, {STARTER: slot})
+    assert STARTER in starters(client)
+
+
+def test_a_player_activated_since_the_roster_read_is_not_activated_again(client):
+    """The other way round: on the IL as the roster was read, on the bench on the page."""
+    everyone_plays(client)
+    roster_said(client, {STARTER: "O"}, {STARTER: "IL"})
+    settled(client)
+    before = starters(client)
+    page_says(client, {STARTER: None}, slots={STARTER: "BN"})
+    s = steps(client)
+    assert (s["open"], s["steps"], s["returns"], s["comebacks"]) == (True, [], [], [])
+    # They join the lineup once the roster is read; everyone else's is set as before.
+    assert starters(client) == before and STARTER not in before
+    other = next(iter(sorted(before)))
+    page_says(client, {STARTER: None, other: "O"}, slots={STARTER: "BN"})
+    s = steps(client)
+    assert other not in starters(client) and s["reason"] is None
+    assert str(STARTER) not in s["target"]
 
 
 # --------------------------------------------------------------------------- the moves

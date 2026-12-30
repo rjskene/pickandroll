@@ -296,11 +296,16 @@ def _late_fit(
 
 
 # --------------------------------------------------------------------------- the pickup
-def on_pool(built: Built, pool: Mapping[int, str | None]) -> Built:
+def on_pool(
+    built: Built, pool: Mapping[int, str | None], held: Mapping[int, bool] | None = None
+) -> Built:
     """``built`` judged on the pool's statuses, in memory: my players' as the lineup lays them
     (:func:`season_lineup.on_page`), and each candidate's; one out is no candidate, and one
-    cleared since loses the counts and the return date made for the status before."""
-    roster = season_lineup.on_page(replace(built, real=None), pool).as_read
+    cleared since loses the counts and the return date made for the status before. A player my
+    newest page shows on the IL (``held``, :func:`season_lineup.page_held`) whom the roster still
+    has active is not cleared by the pool: they play no game before they are activated (#563)."""
+    mine = {k: v for k, v in pool.items() if not (held or {}).get(k) or tc.is_out(v)}
+    roster = season_lineup.on_page(replace(built, real=None), mine, held).as_read
     week = roster.horizons["week"][0]
     games = dict(week.games) if week.games is not None else None
     returns = dict(roster.returns)
@@ -365,7 +370,9 @@ def pickup(service: SeasonService, league: str) -> dict[str, Any]:
     today = nba_today(now)
     tips, waiting = _teams(service, today)
     season = service.season(league)
-    built = on_pool(service._built(league, None), kept[1])
+    parts = load_parts(service.data_dir, league)
+    held = season_lineup.page_held(parts, season.settings.my_team_id, today)
+    built = on_pool(service._built(league, None), kept[1], held)
     p = built.problem
     move, reason = None, None
     if p.first_day > today:

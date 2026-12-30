@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from pickandroll.api import season_tipcheck as tc
+from pickandroll.api import season_tipcheck_run as tr
 from pickandroll.api.season_knobs import autopilot_dir
 from pickandroll.api.season_queue import SETTINGS
 from pickandroll.api.seasons import nba_today
@@ -393,6 +394,48 @@ def test_a_player_cleared_on_the_il_with_the_roster_full_does_nothing(client):
     pool_says(client, {STARTER: None})
     [row] = read(client)["leagues"]
     assert (row["open"], row["returns"], row["steps"]) == (False, [], [])
+
+
+def test_a_player_moved_to_the_il_since_the_roster_read_is_not_started_by_the_pool(client):
+    """#563 through the check: the pool has no slots, the newest page's still hold."""
+    roster_said(client, {STARTER: "O"})
+    settled(client)
+    lineups_live(client)
+    page_says(client, {STARTER: "O"}, slots={STARTER: "IL"})
+    pool_says(client, {STARTER: None})
+    # Cleared on the IL: nothing to set, and no lineup refused for it.
+    [row] = read(client)["leagues"]
+    assert (row["open"], row["steps"], row["returns"]) == (False, [], [])
+    assert row["reason"] == "Yahoo's lineup already starts the recommended players"
+    # Another player's news still opens the page, without them.
+    other = next(k for k in sorted(starters(client)) if k != STARTER)
+    pool_says(client, {STARTER: None, other: "O"})
+    [row] = read(client)["leagues"]
+    moved = {k for x in row["steps"] for k in (x["player"], x["with"])}
+    assert row["open"] is True and other in moved and STARTER not in moved
+
+
+def test_a_player_activated_since_the_roster_read_opens_no_page(client):
+    roster_said(client, {STARTER: "O"}, {STARTER: "IL"})
+    settled(client)
+    lineups_live(client)
+    page_says(client, {STARTER: "O"}, slots={STARTER: "BN"})
+    pool_says(client, {STARTER: None})
+    [row] = read(client)["leagues"]
+    assert (row["open"], row["steps"], row["returns"]) == (False, [], [])
+
+
+def test_the_pickup_counts_no_game_of_a_player_on_the_pages_il(client):
+    service = client.app.state.seasons
+    roster_said(client, {STARTER: "O"})
+    built = service._built(LEAGUE, None)
+
+    def status(pool, held):
+        return dict(tr.on_pool(built, {STARTER: pool}, held).as_read.roster)[STARTER].status
+
+    assert status(None, {STARTER: False}) is None
+    assert status(None, {STARTER: True}) == "O"
+    assert status("INJ", {STARTER: True}) == "INJ"
 
 
 def test_a_league_left_by_the_last_check_is_looked_at_again(client):

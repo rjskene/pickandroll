@@ -123,6 +123,10 @@ side (PR 1) is in `api/season_autopilot.py`; the click is the extension's, on th
   - A weekly export's game count gives way for a player who went out, or was cleared, since.
   - For the Lineup view, the steps and the digest's lineup lines alone. The moves, the queue and a
     comeback that needs a drop read the roster's own statuses, as before.
+  - **An IL move since the roster read (#563).** A player that page shows in a held slot while the
+    roster still has them active starts on no day, whatever their status, until the roster is read
+    again. One it shows active while the roster has them on the IL keeps the roster's status, so an
+    activation already made is not asked for again. No add, drop or activation comes of either.
 - **When it runs.** On the daily routine's fragment `#pickandroll-lineup` or the side panel's
   button, never on a page load of its own (`trigger`: `routine`, `routine_late`, `panel`), or on a tip-off check's (`routine_tip`, #560).
 - **The page check (PR 2, extension 0.6.0).** A run posts the team page, then takes the steps only
