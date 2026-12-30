@@ -176,19 +176,28 @@ def ask(
     status: str | None,
     drops: Sequence[int],
     ends: datetime,
+    made: bool = False,
+    names: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """The request for ``player``'s comeback, made when there is none that says the same: None
     when it was made before (open, answered or ended) or when its time is up. The same means the
     slot, the status and the model's drop among the choices, so near ties that change places ask
     nothing new. An open one that says something else is closed as changed first, so one request
     at most is open for a player, and one closed as changed may be asked again (a status that
-    came and went). An approved one is never replaced under the run that follows it."""
+    came and went). An approved one is never replaced under the run that follows it.
+
+    One drop a day at most is asked for a comeback: with ``made`` (a drop of an earlier request is
+    on the log as made, or its answer was never read) nothing is asked again, whatever became of
+    that request, since a roster read before the drop would name somebody else. ``names`` are the
+    players as the pushes and the page call them, kept because a dropped one leaves the roster."""
     drops = list(dict.fromkeys(drops))[:OPTIONS]
     if not drops or player in drops or now >= ends:
         return None
     with _lock:
         requests = read_day(data_dir, day)
         mine = [r for r in requests if r["league"] == league and r["player"] == player]
+        if made or any(r["partial"] for r in mine):
+            return None
         for r in mine:
             if r["state"] == APPROVED:
                 return None
@@ -215,6 +224,7 @@ def ask(
             "reason": None,
             "attempts": 0,
             "partial": None,
+            "names": {str(k): dict(v) for k, v in (names or {}).items()},
             "pushed": {},
         }
         _write(data_dir, day, [*requests, made])

@@ -34,9 +34,6 @@ function savedLayout(): Layout {
   }
 }
 
-/** The landing page (#108): a Layout control (auto, in season, draft season) over the
- * draft-season page or the in-season grid. Auto is the draft-season page while a league's
- * draft runs or is less than fourteen days away. */
 /** The way to the approvals (#565), named as the push names it; nothing while they are off. */
 function ApprovalsEntry({ onOpen }: { onOpen: () => void }) {
   const q = useQuery({ queryKey: ["approvals"], queryFn: api.approvals, refetchInterval: 60_000 });
@@ -49,6 +46,9 @@ function ApprovalsEntry({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+/** The landing page (#108): a Layout control (auto, in season, draft season) over the
+ * draft-season page or the in-season grid. Auto is the draft-season page while a league's
+ * draft runs or is less than fourteen days away. */
 export default function Landing({
   onOpenLeague,
   onOpenSession,

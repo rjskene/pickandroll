@@ -2668,6 +2668,13 @@ class SeasonService:
             season_lineup.sits_read(season_dir(self.data_dir, league)).get(today, frozenset()),
             self._built(league, None).as_read.value,
         )
+        try:
+            made = season_approve_run.drops_made(self, league)
+        except season_approvals.Refusal:
+            made = {}  # the approvals' own step says the day's file does not read
+        for x in found:
+            if x["kind"] == season_obvious.CLEARED and x["player"] in made:
+                x["made"] = made[x["player"]]  # never "and drop another" after an approved drop
         return found, lineup
 
     def _obvious_lines(

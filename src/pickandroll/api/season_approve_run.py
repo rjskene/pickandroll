@@ -30,7 +30,8 @@ from .season_pretip import CENTRAL
 
 TRIGGER = "routine_approved"
 FRAGMENT = "pickandroll-lineup-approved"
-LIVE_MODE = {"mode": "live"}
+#: The outcomes of a drop that is made, or may be.
+MADE = ("dropped", "unconfirmed")
 _ID = re.compile(r"^[0-9a-f]{8}$")
 
 
@@ -48,10 +49,12 @@ class Table:
     untimed: set[str]
     active: frozenset[int]
     protected: frozenset[int] | None
+    #: The names today's requests were made with: a player dropped since is on no roster.
+    named: Mapping[str, Mapping[str, Any]]
 
     @property
     def players(self) -> Mapping[str, Mapping[str, Any]]:
-        return self.lineup["players"]
+        return {**self.named, **self.lineup["players"]}
 
     @property
     def day(self) -> Mapping[str, Any] | None:
@@ -131,14 +134,37 @@ def table(service: Any, league: str) -> Table:
         untimed=set(nba_schedule.without_tip(today, folder)),
         active=frozenset(active),
         protected=None if protected is None else frozenset(protected),
+        named=_names(ap.read_day(service.data_dir, today), league),
     )
+
+
+def _names(requests: Sequence[Mapping[str, Any]], league: str) -> dict[str, Mapping[str, Any]]:
+    return {k: v for r in requests if r["league"] == league for k, v in r["names"].items()}
+
+
+def drops_made(service: Any, league: str) -> dict[int, str]:
+    """The players whose comeback has a drop made today, or one whose answer was never read, by the
+    log of the approved runs, each with the name of the player dropped. The log and not the
+    request says so: the request may have failed or ended since."""
+    today = service.nba_day()
+    names = _names(ap.read_day(service.data_dir, today), league)
+    return {
+        int(str(x["entry"]).split(":")[1]): season_obvious._who(names, x["player"])
+        for d, x in auto.runs(service.data_dir, league, auto.DROP)
+        if d == today
+        and x.get("trigger") == TRIGGER
+        and x.get("outcome") in MADE
+        and auto.is_comeback(x.get("entry"))
+        and x.get("player") is not None
+    }
 
 
 # --------------------------------------------------------------------------- asking
 def drops_for(service: Any, t: Table, player: int, first: int) -> list[int]:
     """The drops a request offers: the model's own (``first``), then the next two it would choose
     with the ones before them kept, on the three weeks (``moves.choose_activation``). One the
-    season guard refuses ends the list, the first included; one that cannot be dropped now is left out."""
+    season guard refuses ends the list, the first included; one that cannot be dropped now is left
+    out."""
     built = service._built(t.league, None)
     p = built.as_read
     worth = season_moves.activation_worth(p, built.scorer)
@@ -171,6 +197,7 @@ def check(service: Any) -> dict[str, Any]:
     ap.expire(service.data_dir, today, now)
     t = table(service, league)
     stop = auto.stopped(service.data_dir)
+    made = drops_made(service, league)
     # Under STOP an Approve is refused, so nothing is asked: the warning says it instead.
     for x in () if stop else t.items:
         # A comeback with no drop needs no approval: it is a lineup fix, not a transaction.
@@ -178,6 +205,7 @@ def check(service: Any) -> dict[str, Any]:
             continue
         if x["tip"] is None or t.yahoo.get(x["player"]) is None:
             continue
+        drops = drops_for(service, t, x["player"], x["drop"])
         ap.ask(
             service.data_dir,
             today,
@@ -186,8 +214,13 @@ def check(service: Any) -> dict[str, Any]:
             player=x["player"],
             slot=x["slot"],
             status=x["status"],
-            drops=drops_for(service, t, x["player"], x["drop"]),
+            drops=drops,
             ends=datetime.fromisoformat(x["tip"]),
+            made=x["player"] in made,
+            names={
+                k: {n: (t.players.get(str(k)) or {}).get(n) for n in ("name", "nba_team")}
+                for k in (x["player"], *drops)
+            },
         )
     requests = ap.read_day(service.data_dir, today)
     by_id = {r["id"]: r for r in requests}

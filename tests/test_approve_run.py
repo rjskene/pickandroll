@@ -515,3 +515,67 @@ def test_the_public_digest_never_names_an_approved_comeback(client, asked):
     assert a.status_code == 200, a.text
     text = a.json()["markdown"]
     assert "omeback" not in "\n".join(x for x in text.splitlines() if LEAGUE in x)
+
+
+# --------------------------------------------------------------------------- one drop a day
+@pytest.mark.parametrize("outcome, end", [("dropped", "failed"), ("unconfirmed", "expired")])
+def test_no_second_drop_is_asked_after_one_made_or_unread(client, asked, monkeypatch, outcome, end):
+    _, r, _ = asked
+    first, other = (o["drop"] for o in r["options"][:2])
+    reply(client, r)
+    clock(client, NOW + timedelta(minutes=2))
+    assert drop_run(client, r, outcome).status_code == 200
+    if end == "failed":
+        page(client, NOW + timedelta(minutes=3), gone=first)
+        clock(client, NOW + timedelta(minutes=3))
+        for _ in range(ap.ATTEMPTS):
+            settle(client, r)
+        # The roster is read as it was before the drop: the player dropped is back on it.
+        page(client, NOW + timedelta(minutes=4))
+    else:
+        ap.finish(client.data_dir, nba_today(NOW), NOW, r["id"], ap.EXPIRED)
+    assert request(client)["state"] == end
+
+    # The model now names somebody else for the same comeback.
+    service = client.app.state.seasons
+    real = service.lineup
+
+    def lineup(*a, **kw):
+        view = real(*a, **kw)
+        alerts = [{**x, "drop": other} if x["player"] == r["player"] else x for x in view["alerts"]]
+        return {**view, "alerts": alerts}
+
+    monkeypatch.setattr(service, "lineup", lineup)
+    out = check(client)
+    assert len(ap.read_day(client.data_dir, nba_today(NOW))) == 1
+    assert [p["stage"] for p in out["push"]] == ["result"] and out["run"] == []
+    # The warning says the player is still held and that a drop may be made; it names no other.
+    text = warn(client)["push"]["markdown"]
+    names = client.get(f"/seasons/{LEAGUE}/lineup").json()["players"]
+    [said] = [
+        x for x in text.splitlines() if names[str(r["player"])]["name"] in x and "still on IL" in x
+    ]
+    assert "may already be made" in said and r["names"][str(first)]["name"] in said
+    assert names[str(other)]["name"] not in said
+
+
+def test_a_dropped_player_keeps_their_name_once_off_the_roster(client, asked, monkeypatch):
+    _, r, _ = asked
+    drop = r["options"][0]["drop"]
+    name = r["names"][str(drop)]["name"]
+    reply(client, r)
+    clock(client, NOW + timedelta(minutes=2))
+    drop_run(client, r)
+
+    settle(client, r)
+    service = client.app.state.seasons
+    real = service.lineup
+
+    def lineup(*a, **kw):
+        view = real(*a, **kw)
+        return {**view, "players": {k: v for k, v in view["players"].items() if k != str(drop)}}
+
+    monkeypatch.setattr(service, "lineup", lineup)
+    [push] = check(client)["push"]
+    assert name in push["title"] and name in push["markdown"]
+    assert name in client.get(BASE).json()["requests"][0]["drop"]

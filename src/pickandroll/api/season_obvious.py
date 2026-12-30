@@ -301,7 +301,12 @@ def line(item: Mapping[str, Any], players: Mapping[str, Mapping[str, Any]], toda
             if status in HEALTHY
             else f"- {who} is {status}, which no longer fits {item['slot']}: activate them"
         )
-        if item["drop"] is None:
+        if item.get("made"):
+            text += (
+                f", but look at your roster first: a drop for them may already be made"
+                f" ({item['made']})"
+            )
+        elif item["drop"] is None:
             text += ", a roster spot is open"
         elif item["drop"] == item["player"]:
             text += " or drop them (the model would drop them)"
