@@ -19,6 +19,7 @@ from .report import Report
 from .steps import (
     LINEUP_WAIT_S,
     MOVES_WAIT_S,
+    PAGE_WAIT_S,
     PRIVATE_LEAGUE,
     SOLVE_TIMEOUT_S,
     YAHOO,
@@ -123,6 +124,11 @@ TIPCHECK_FRAGMENT = "pickandroll-lineup-tip"
 #: request for the next minute, and how long its page has for the drop, the move and the start.
 APPROVE_LOCK_WAIT_S = 2 * 60.0
 APPROVE_WAIT_S = 150.0
+#: A safe lineup fix's page (#565): the steps are built again before each click, then my plain team
+#: page is read.
+FIX_WAIT_S = 60.0
+#: The fixes one pre-tip pass makes at most; the rest wait for the next.
+FIX_RUNS = 6
 #: How long the every-minute run stays quiet after it alerted a failure of its own.
 APPROVE_QUIET = timedelta(minutes=30)
 #: The app's page a push of an approval opens.
@@ -806,10 +812,12 @@ def pretip(ctx: Context, api: str) -> None:
     leaves the slate due for the next check; an attempt that solved and failed only its push is
     pushed again alone. A slate whose window passed without it done fails the check once, with
     an alert: the daily's lineups and suggestions stand. Suggestions only in the private league:
-    nothing is clicked there. Every check, due or not and under STOP too, sends the private
-    league's warning when one is due (#565, :func:`private_warn`)."""
+    nothing is clicked there but the safe lineup fixes, when the user turned them on (#565,
+    :func:`private_fixes`), before the warning and the solve. Every check, due or not and under
+    STOP too, sends the private league's warning when one is due (#565, :func:`private_warn`)."""
     api_check(ctx)
     if (ctx.data_dir / "autopilot" / "STOP").exists():
+        private_fixes(ctx, run=False)  # a change made and not told of
         private_warn(ctx)  # STOP holds the clicks, never a warning (#565)
     stop_check(ctx)
     code, due, _ = ctx.get("/autopilot/pretip/due", 60)
@@ -817,6 +825,7 @@ def pretip(ctx: Context, api: str) -> None:
         ctx.report.failed("pretip_due", f"the due route answered {code}")
         return
     if not due.get("due") or due.get("push_only"):
+        private_fixes(ctx, run=False)
         private_warn(ctx)  # else once the slate's pages are read
     _pretip_missed(ctx, due.get("missed") or [])
     if not due.get("due") and ctx.report.find("pretip_missed") is not None:
@@ -855,6 +864,7 @@ def pretip(ctx: Context, api: str) -> None:
         export_all(ctx, DAILY_WEEK_THIS_NOT_DUE, None, kinds=PRETIP_KINDS)
         private_pages(ctx)
         lineup_pages(ctx)
+        private_fixes(ctx)
     finally:
         private_warn(ctx)  # on the roster just read, or on the last one when that failed
     exports = ctx.report.find("exports")
@@ -929,6 +939,117 @@ def private_warn(ctx: Context, hold: str | None = None) -> None:
     else:
         held = f", held until {hold}" if at is not None else ""
         ctx.report.ok(name, f"{count} items {detail}{held}")
+
+
+def fixes_mode(ctx: Context) -> str:
+    """``private.lineup`` of the executor's file (#565): ``watch``, ``on``, else ``off``."""
+    try:
+        body = json.loads((ctx.data_dir / "autopilot" / "executor.json").read_text())
+        word = body["private"]["lineup"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "off"
+    return word if word in ("watch", "on") else "off"
+
+
+def fixes_owed(ctx: Context) -> bool:
+    """Whether a lineup fix of today may still owe its push: the API's day file has one handed out
+    or made and not pushed. A run cut short after the click leaves one."""
+    path = ctx.data_dir / "autopilot" / "fixes" / f"{ctx.now().date().isoformat()}.json"
+    try:
+        rows = json.loads(path.read_text())["fixes"]
+        return any(
+            r["mode"] == "on"
+            and r["pushed_at"] is None
+            and r["state"] in ("open", "set", "failed", "unread")
+            for r in rows
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def private_fixes(ctx: Context, run: bool = True) -> None:
+    """The private league's safe lineup fixes (#565): the API names the next one, my team page is
+    opened on its fragment, where the extension makes it (``watch``: logs it, clicking nothing),
+    and the API reads from the log what became of it; then the next. Each change made is pushed.
+    ``run`` false (STOP, or no slate due), or the switch off since: no page is opened, and there is
+    a step only when a change may still owe its push. After a page or a settle that failed the
+    owed ones are asked for once more, so a change made is told of in the same pass. The step has
+    counts only: names never reach a report."""
+    word = fixes_mode(ctx)
+    run = run and word != "off"
+    if not run and not fixes_owed(ctx):
+        return
+    name = "fixes"
+    if ctx.dry_run or not ctx.posting:
+        ctx.report.skipped(name, "dry run" if ctx.dry_run else "posting off")
+        return
+    states: list[str] = []
+    bad: list[str] = []
+    sent, reason = 0, None
+    n = 0
+    while True:
+        run = run and n < FIX_RUNS
+        route = "check" if run else "owed"
+        try:
+            code, body, _ = ctx.post_json(f"/autopilot/private/fixes/{route}", None, 180)
+        except Unreachable as exc:
+            code, body = str(exc)[:200], None
+        if code != 200 or not isinstance(body, dict):
+            bad.append(f"the fixes route answered {code}")
+            break
+        for p in body.get("push") or []:
+            ok, detail = _fix_push(ctx, p)
+            sent += ok
+            if detail and detail not in bad:
+                bad.append(detail)
+        reason, x = body.get("reason"), body.get("run")
+        if not run or not isinstance(x, dict):
+            break
+        n += 1
+        rid, page = str(x.get("id")), str(x.get("page"))
+        if not league_page_ok(PRIVATE_LEAGUE, page):
+            bad.append("the page is not the private league's own: not opened")
+            run = False
+            continue
+        openings = [Opening(PRIVATE_LEAGUE, "fix", page, FIX_WAIT_S)]
+        if word == "on":
+            # Today's page once more: the result as Yahoo shows it, for the next fix and the
+            # warning. The extension's own reload, my plain team page, does not carry the day.
+            again = page.split("#")[0]
+            openings.append(Opening(PRIVATE_LEAGUE, "read", again, PAGE_WAIT_S))
+        if not browser_pass(ctx, "fixed", openings):
+            bad.append("the page did not open")
+            run = False
+            continue
+        try:
+            code, body, _ = ctx.post_json(f"/autopilot/private/fixes/{rid}/settle", None, 120)
+        except Unreachable as exc:
+            code, body = str(exc)[:200], None
+        if code != 200 or not isinstance(body, dict):
+            bad.append(f"the settle route answered {code}")
+            run = False
+            continue
+        states.append(str(body.get("state")))
+    counts = ", ".join(f"{states.count(s)} {s}" for s in dict.fromkeys(states))
+    said = f"{word}: {counts or reason or 'nothing to fix'}; {sent} pushed"
+    if bad:
+        ctx.report.failed(name, f"{said}; {'; '.join(bad)[:300]}")
+    else:
+        ctx.report.ok(name, said)
+
+
+def _fix_push(ctx: Context, p: Mapping[str, Any]) -> tuple[bool, str | None]:
+    """One made fix's push, logged as sent: whether it went out, and what went wrong."""
+    if ctx.push is None:
+        return False, "no push channel in this run"
+    ok, detail = ctx.push(str(p["title"]), str(p["markdown"]), high=True)
+    if not ok:
+        return False, detail
+    try:
+        code, _, _ = ctx.post_json(f"/autopilot/private/fixes/{p['id']}/pushed", None, 60)
+    except Unreachable:
+        code = 599
+    return True, None if code == 200 else f"pushed, not logged ({code}): it may go again"
 
 
 def held_until(ctx: Context, hold: str | None) -> datetime | None:

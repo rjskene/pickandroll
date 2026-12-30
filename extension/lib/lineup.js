@@ -34,9 +34,13 @@
     // steps served for that id are run (``approvalOf``).
     "pickandroll-lineup-approved": "routine_approved",
     "pickandroll-lineup-approved-chain": "routine_approved",
+    // One safe lineup fix of the private league (#565): its slate is the fix's id (``fixOf``).
+    "pickandroll-lineup-fix": "routine_fix",
   };
   /** The trigger of an approved request's run (#565). */
   const APPROVED = "routine_approved";
+  /** The trigger of a safe lineup fix's run (#565). */
+  const FIX = "routine_fix";
   /** The slot codes the API's steps use. */
   const SLOT_CODES = new Set(["PG", "SG", "G", "SF", "PF", "F", "C", "Util", "BN", "IL", "IL+", "NA"]);
   const BENCH = "BN";
@@ -64,6 +68,11 @@
    * run ("" when its page names none, which the API refuses); null on any other run. */
   function approvalOf(trigger, slate) {
     return trigger === APPROVED ? slate || "" : null;
+  }
+
+  /** The fix a run's steps are asked with (#565), as ``approvalOf``: null on any other run. */
+  function fixOf(trigger, slate) {
+    return trigger === FIX ? slate || "" : null;
   }
 
   /** ``fragment`` naming ``slate``; as it is without one. */
@@ -854,7 +863,7 @@
     failed: "failed",
     stopped: "stopped by STOP",
   };
-  const TRIGGER_WORDS = { routine: "routine", routine_late: "late routine", routine_moves: "moves pass's comeback", routine_tip: "tip-off check", panel: "side panel" };
+  const TRIGGER_WORDS = { routine: "routine", routine_late: "late routine", routine_moves: "moves pass's comeback", routine_tip: "tip-off check", routine_fix: "lineup fix", panel: "side panel" };
 
   /** The panel's line for the league's last run from this browser (the worker keeps it): "2026-10-24
    * · side panel: would set 2 moves, 3 min ago". ``when`` is its age in words. */
@@ -875,6 +884,7 @@
     slateOf,
     withSlate,
     approvalOf,
+    fixOf,
     slotOf,
     readControls,
     pageProblem,

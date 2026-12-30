@@ -1402,7 +1402,7 @@ export interface LineupRunLog {
   /** The day the run set (or would have set). */
   day: string;
   mode: "dry_run" | "live";
-  trigger: "routine" | "routine_late" | "panel" | "routine_moves" | "routine_tip";
+  trigger: "routine" | "routine_late" | "panel" | "routine_moves" | "routine_tip" | "routine_approved" | "routine_fix";
   outcome: "would_set" | "nothing_to_do" | "skipped" | "set" | "failed" | "stopped";
   reason: string | null;
   steps: LineupStepLog[];

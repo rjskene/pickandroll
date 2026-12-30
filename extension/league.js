@@ -219,7 +219,7 @@
     const stopNow = async () => {
       const brake = await send({ op: "settings" });
       if (brake && brake.ok && brake.data.lineup_executor === "off") return "the browser's brake came on";
-      const r = await send({ op: "lineup_steps", league: page.league, date: steps.date, approval: PR.approvalOf(trigger, slate) });
+      const r = await send({ op: "lineup_steps", league: page.league, date: steps.date, approval: PR.approvalOf(trigger, slate), fix: PR.fixOf(trigger, slate) });
       if (!r || !r.ok) return "the steps did not answer before a change";
       if (r.data.stop) return "STOP came on";
       const m = PR.lineupMode(r.data);
@@ -266,7 +266,7 @@
     const day = controls.date || page.date;
     if (!day) return null;
     const slate = trigger === "panel" ? null : PR.slateOf(location.hash);
-    const r = await send({ op: "lineup_steps", league: page.league, date: day, approval: PR.approvalOf(trigger, slate) });
+    const r = await send({ op: "lineup_steps", league: page.league, date: day, approval: PR.approvalOf(trigger, slate), fix: PR.fixOf(trigger, slate) });
     if (!r || !r.ok) {
       strip(PR.stripText({ error: (r && r.error) || "no answer from the extension" }));
       return null;

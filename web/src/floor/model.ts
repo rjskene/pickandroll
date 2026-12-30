@@ -74,6 +74,7 @@ export const CAST: Readonly<Record<string, Cast>> = {
   cancel: C("mover", "gate", "docks"),
   comebacks: C("mover", "desk", "docks"),
   approved: C("mover", "desk", "docks"),
+  fixed: C("mover", "desk", "docks"),
   // the orchestrator's own, named
   queue_build: C("orchestrator", "desk", "belt"),
   due: C("orchestrator", "belt", "gate"),
@@ -109,9 +110,13 @@ export const routineLabel = (routine: string): string => ROUTINES[routine]?.labe
 /** The orchestrator's own steps at its desk, named in the run reports but not in ``CAST`` (they
  * fall to the orchestrator there): the API check, the read-backs, the posts, the pre-tip's own. */
 export const DESK_STEPS = [
-  "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "warn", "approvals", "settle", "day_file", "lineups_logged",
+  "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "warn", "approvals", "settle", "fixes", "day_file", "lineups_logged",
   "tip_due", "tip_missed", "tip_fields",
 ] as const;
+
+/** The steps ``CAST`` names that a run takes only now and then: in no routine's lanes beforehand, so
+ * no gate says its agent worked when it did not. The pre-tip pass's safe lineup fix (#565). */
+export const OCCASIONAL_STEPS = ["fixed"] as const;
 
 /** Each routine's steps as its run report names them (``scripts/routine.py``), for the gates
  * strip's lanes before a run reports (#472); held to ``CAST`` and ``DESK_STEPS`` by a test. The
@@ -123,7 +128,7 @@ export const ROUTINE_AGENTS: Readonly<Record<string, readonly string[]>> = {
   watchdog: [],
   morning: ["api", "due", "moves", "start_active", "check", "fresh_reads", "comebacks"],
   late: ["api", "lineup", "due", "moves", "start_active", "resolve", "comebacks", "fresh_reads", "check", "status", "trades", "trade_verdicts"],
-  pretip: ["api", "pretip_due", "exports", "private_pages", "lineup_pages", "approvals", "warn", "solve", "push", "day_file", "lineup", "resolve", "check", "status", "lineups_logged"],
+  pretip: ["api", "pretip_due", "exports", "private_pages", "lineup_pages", "fixes", "approvals", "warn", "solve", "push", "day_file", "lineup", "resolve", "check", "status", "lineups_logged"],
   tipcheck: ["api", "tip_missed", "tip_due", "tip_read", "tip_fields", "push", "lineup", "check", "pickup", "day_file"],
   approve: ["api", "approvals", "approved", "settle"],
   "evening-build": ["api", "exports", "refresh", "solve", "queue_build"],

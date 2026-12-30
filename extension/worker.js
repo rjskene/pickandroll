@@ -287,10 +287,11 @@ const ops = {
     return { read };
   },
   /** The lineup executor's steps for my team's page of ``date`` (#170); with ``approval`` those of
-   * the private league's approved request (#565), "" included: the API refuses that one. */
-  async lineup_steps({ league, date, approval = null }) {
+   * the private league's approved request (#565), "" included: the API refuses that one; with
+   * ``fix`` those of one safe lineup fix there, the same way. */
+  async lineup_steps({ league, date, approval = null, fix = null }) {
     // No date: today's, as the API counts it (a comeback's chain asks it for today's page, #318).
-    const q = [...(date ? [`date=${encodeURIComponent(date)}`] : []), ...(approval != null ? [`approval=${encodeURIComponent(approval)}`] : [])].join("&");
+    const q = [...(date ? [`date=${encodeURIComponent(date)}`] : []), ...(approval != null ? [`approval=${encodeURIComponent(approval)}`] : []), ...(fix != null ? [`fix=${encodeURIComponent(fix)}`] : [])].join("&");
     return api(`/seasons/${encodeURIComponent(league)}/lineup/steps${q ? `?${q}` : ""}`, { timeout: 30000 });
   },
   /** The live lineup run on record in this browser for ``league``, null when none. */

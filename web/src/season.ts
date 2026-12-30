@@ -856,6 +856,8 @@ const TRIGGER: Record<LineupRunLog["trigger"] | StartActiveRunLog["trigger"], st
   routine_late: "late routine",
   routine_moves: "moves pass's comeback",
   routine_tip: "tip-off check",
+  routine_approved: "approved move",
+  routine_fix: "lineup fix",
   routine_evening: "evening routine",
   routine_daily: "daily routine",
   panel: "side panel",
