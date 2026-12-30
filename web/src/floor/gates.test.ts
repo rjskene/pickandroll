@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { QueueEntry, QueuePayload, RoutineLivePayload, RoutinePretipDay, RoutineRunLog, RoutineRunsPayload, RoutineStepLog } from "../api.ts";
 import { FROM_MIN, GRACE_MS, LANES, gateTip, gatesOf, stepGateDay, tipCenter } from "./gates.ts";
 import type { Gate } from "./gates.ts";
-import { CAST, DESK_STEPS, ROUTINES, ROUTINE_AGENTS, bentClock, centralAt, centralDate, timeline } from "./model.ts";
+import { CAST, DESK_STEPS, OCCASIONAL_STEPS, ROUTINES, ROUTINE_AGENTS, bentClock, centralAt, centralDate, timeline } from "./model.ts";
 import { sampleWeek } from "./sample.ts";
 
 const ct = (s: string) => Date.parse(`${s}-06:00`);
@@ -76,8 +76,10 @@ test("the gates' table: every routine on a timer has its steps, each step one CA
       assert.ok(s in CAST !== desk.has(s), `${routine}: ${s} is in CAST or the desk's, not both and not neither`);
     }
   }
-  // And every step CAST names is one a routine logs.
-  const logged = new Set(Object.values(ROUTINE_AGENTS).flat());
+  // And every step CAST names is one a routine logs, always or now and then, never both.
+  const planned = new Set(Object.values(ROUTINE_AGENTS).flat());
+  for (const s of OCCASIONAL_STEPS) assert.ok(s in CAST && !planned.has(s), `${s} is in CAST and in no routine's lanes`);
+  const logged = new Set<string>([...planned, ...OCCASIONAL_STEPS]);
   for (const s of Object.keys(CAST)) assert.ok(logged.has(s), `${s} is in no routine`);
   assert.deepEqual(LANES, ["scout", "solver", "orchestrator", "setter", "starter", "mover"]);
 });

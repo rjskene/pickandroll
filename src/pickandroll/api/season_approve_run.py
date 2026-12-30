@@ -397,21 +397,17 @@ def _moved(service: Any, r: Mapping[str, Any], t: Table, landed: bool) -> bool:
     return move is not None and move["drop"] == r["drop"] and _since(move["at"], r)
 
 
-def steps(service: Any, league: str, rid: str, day: date | None = None) -> dict[str, Any]:
-    """The steps of approved request ``rid``, in the form ``lineup/steps`` serves (#170): its drop
-    or its move under ``comebacks``, then the change that starts the player under ``steps``, and
-    nothing else. Anything that does not hold now answers no step and says why."""
-    today, now = service.nba_day(), service.clock()
-    base = service._base(league)[0]
-    team = base.my_team_id
-    stop = auto.stopped(service.data_dir)
-    out: dict[str, Any] = {
+def no_steps(service: Any, league: str, today: date) -> dict[str, Any]:
+    """An answer of ``lineup/steps`` (#170) with nothing to do: today's page of the private league,
+    every key the extension reads there."""
+    team = service._base(league)[0].my_team_id
+    return {
         "league": league,
         "team": team,
         "date": today.isoformat(),
         "page": public.team_url(league, team, today) if team is not None else None,
         "mode": "off",
-        "stop": stop,
+        "stop": auto.stopped(service.data_dir),
         "open": False,
         "reason": None,
         "read": None,
@@ -427,8 +423,16 @@ def steps(service: Any, league: str, rid: str, day: date | None = None) -> dict[
         "comebacks": [],
         "drop_page": public.drop_url(league, team) if team is not None else None,
         "back": public.team_url(league, team) if team is not None else None,
-        "approval": rid,
     }
+
+
+def steps(service: Any, league: str, rid: str, day: date | None = None) -> dict[str, Any]:
+    """The steps of approved request ``rid``, in the form ``lineup/steps`` serves (#170): its drop
+    or its move under ``comebacks``, then the change that starts the player under ``steps``, and
+    nothing else. Anything that does not hold now answers no step and says why."""
+    today, now = service.nba_day(), service.clock()
+    out = {**no_steps(service, league, today), "approval": rid}
+    team, stop = out["team"], out["stop"]
     try:
         if league != service.private_league() or not _ID.match(rid):
             raise ap.Refusal("no such request today", 404)
@@ -488,13 +492,18 @@ def _start_step(t: Table, player: int, out: dict[str, Any]) -> dict[str, Any]:
     if item is None:
         return {**out, "reason": "no spot is empty or idle today: the player stays on the bench"}
     out["steps"] = [{**s, "tip": item["tip"], "group": 0} for s in item["steps"]]
-    slots = {k: slot for k, slot in t.yahoo.items()}
-    for s in item["steps"]:
+    out["target"] = target_of(t, item["steps"])
+    return out
+
+
+def target_of(t: Table, moves: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """The slot each player ``moves`` touch is in after them, where it is not the one read."""
+    slots = dict(t.yahoo)
+    for s in moves:
         slots[s["player"]] = s["to_slot"]
         if s["with"] is not None:
             slots[s["with"]] = s["from_slot"]
-    out["target"] = {str(k): slot for k, slot in slots.items() if slot != t.yahoo.get(k)}
-    return out
+    return {str(k): slot for k, slot in slots.items() if slot != t.yahoo.get(k)}
 
 
 # --------------------------------------------------------------------------- the runs logged

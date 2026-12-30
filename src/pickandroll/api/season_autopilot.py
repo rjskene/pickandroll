@@ -582,9 +582,16 @@ class LineupRun(BaseModel):
     #: ``routine_moves``: a moves pass's comeback alone, before its claims (#403);
     #: ``routine_tip``: a status check before a tip-off (#560).
     #: ``routine_approved``: the private league's approved comeback alone, ``slate`` its request's
-    #: id (#565, ``season_approve_run``).
+    #: id (#565, ``season_approve_run``); ``routine_fix``: one safe lineup fix there
+    #: (``season_fixes``), ``slate`` the fix's id.
     trigger: Literal[
-        "routine", "routine_late", "panel", "routine_moves", "routine_tip", "routine_approved"
+        "routine",
+        "routine_late",
+        "panel",
+        "routine_moves",
+        "routine_tip",
+        "routine_approved",
+        "routine_fix",
     ]
     #: Which of its trigger's runs it is (#560): the pre-tip pass's slate, ``first`` or ``late``,
     #: or when a status check started (``1805``).

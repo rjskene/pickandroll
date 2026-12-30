@@ -116,6 +116,11 @@ not a failure, unless `data/autopilot/approvals/run` exists, and the API keeps t
 an approved request waits. Approvals are off until the user sets `private.approve` to `on` in
 `data/autopilot/executor.json`. Its timer holds no deploy by being due either.
 
+The private league's safe lineup fixes (#565, `docs/AUTOPILOT.md` section 3) need no unit: the
+pre-tip pass makes them. They are off until the user sets `private.lineup` in the same file, first
+to `watch` (logged, nothing clicked), then to `on`. They need the extension at 0.11.23 or later in
+the host's browser; an older one opens the page as a plain visit and changes nothing.
+
 Every Chromium on the profile takes `data/routine/browser.lock` (`flock`, #355): the routines
 when their browser launches, and the sign-in browser (`ops/vm/signin_browser.py`), which
 refuses while a routine holds it. A routine that cannot have it waits (the pre-tip pass 15

@@ -182,6 +182,7 @@ from . import (
     season_autopilot,
     season_cantcut,
     season_decisions,
+    season_fixes,
     season_flags,
     season_hillclimb,
     season_history,
@@ -1430,6 +1431,8 @@ class SeasonService:
         self._base(league)
         if run.trigger == season_approve_run.TRIGGER:
             return season_approve_run.log_lineup(self, league, run)
+        if run.trigger == season_fixes.TRIGGER:
+            return season_fixes.log_lineup(self, league, run)
         mode = leagues.lineup_mode(self.data_dir, league)
         live = (
             season_autopilot.live_check(self.data_dir, league, mode) if run.mode == "live" else None
@@ -2665,7 +2668,7 @@ class SeasonService:
             teams,
             next_game,
             season_lineup.page_held(parts, self._base(league)[0].my_team_id, today),
-            season_lineup.sits_read(season_dir(self.data_dir, league)).get(today, frozenset()),
+            self.sat_today(league),
             self._built(league, None).as_read.value,
         )
         try:
@@ -2757,6 +2760,11 @@ class SeasonService:
 
     def schedule_dir(self) -> Path:
         return self.data_dir / SCHEDULE_DIR
+
+    def sat_today(self, league: str) -> frozenset[int]:
+        """The players today's record sat on purpose (#482)."""
+        sat = season_lineup.sits_read(season_dir(self.data_dir, league))
+        return sat.get(self.nba_day(), frozenset())
 
     # ------------------------------------------------------------------ the approvals (#565)
     def log_approval_push(self, rid: str, stage: str) -> dict[str, Any]:
@@ -4974,9 +4982,15 @@ def register(
         league: str = league_id,
         day: date | None = steps_day_q,
         approval: str | None = Query(None, description="an approved request's id (#565)"),
+        fix: str | None = Query(None, description="a safe lineup fix's id (#565)"),
     ) -> dict[str, Any]:
         """The lineup executor's steps for a day (#170); nothing here sets a lineup. With
-        ``approval`` the private league's approved request's steps, and only those (#565)."""
+        ``approval`` the private league's approved request's steps, and only those, and with
+        ``fix`` one safe lineup fix's (#565)."""
+        if fix is not None:
+            return await asyncio.to_thread(
+                approving, lambda: season_fixes.steps(service, league, fix, day)
+            )
         if approval is not None:
             return await asyncio.to_thread(
                 approving, lambda: season_approve_run.steps(service, league, approval, day)
@@ -5121,6 +5135,21 @@ def register(
     async def post_approval_settle(rid: str = approval_id) -> dict[str, Any]:
         """What a request's run did, from its logs (#565)."""
         return await asyncio.to_thread(approving, lambda: season_approve_run.settle(service, rid))
+
+    @app.post("/autopilot/private/fixes/check")
+    async def post_fixes_check() -> dict[str, Any]:
+        """The next safe lineup fix to run, and the pushes of the ones made (#565)."""
+        return await asyncio.to_thread(approving, lambda: season_fixes.check(service))
+
+    @app.post("/autopilot/private/fixes/{rid}/settle")
+    async def post_fix_settle(rid: str = approval_id) -> dict[str, Any]:
+        """What a fix's run did, from its log (#565)."""
+        return await asyncio.to_thread(approving, lambda: season_fixes.settle(service, rid))
+
+    @app.post("/autopilot/private/fixes/{rid}/pushed")
+    def post_fix_pushed(rid: str = approval_id) -> dict[str, Any]:
+        """A fix's push that went out (#565)."""
+        return approving(lambda: season_fixes.pushed(service, rid))
 
     @app.get("/autopilot/tipcheck/due")
     def get_tipcheck_due() -> dict[str, Any]:

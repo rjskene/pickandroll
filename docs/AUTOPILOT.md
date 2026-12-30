@@ -9,8 +9,8 @@ implement early Monday morning, then repeat the next week."
 The private league is different, in the user's words: "my private league we utilize the
 improvements but all moves need to be made manually by me. so you make the suggestions. i
 ultimately decide and manually make the inputs." Since 2026-12-30 (#565) the user may let the
-obvious moves there be approved from the phone: nothing clicks in that league but a transaction the
-user approved by name, and that is off until the user turns it on (section 3).
+obvious moves there be approved from the phone, and the safe lineup changes be made for them.
+Nothing else clicks in that league, and both are off until the user turns them on (section 3).
 
 ## 1. What runs where
 
@@ -18,7 +18,7 @@ user approved by name, and that is off until the user turns it on (section 3).
 |---|---|---|
 | a public prize league the user has armed | every view, the daily moves solve, the lineup, the scorecard | the extension, in the routine host's browser (the user's own Chrome before the VM move, #225), inside the guardrails below |
 | a public league the user has not armed | the same | nobody; the dashboard shows the recommendations |
-| the private league | the same | the user, by hand, from the Waivers, Strategy and Lineup views and the daily digest; with `private.approve` on, the extension makes a comeback the user approved, and only that (#565, section 3) |
+| the private league | the same | the user, by hand, from the Waivers, Strategy and Lineup views and the daily digest; with `private.approve` on, the extension makes a comeback the user approved; with `private.lineup` on, it makes the safe lineup fixes; nothing else (#565, section 3) |
 
 Arming is per league and is the user's own click on the dashboard, recorded in
 `data/leagues/<id>/armed.json` as the draft's arming was (#67). The user armed every public
@@ -1418,6 +1418,40 @@ phone. It ships off, and off means nothing is asked, shown or served.
   and the public digest leaves the private league's comebacks out.
 - *The routes* are `GET /autopilot/private/approvals` (never cached), `POST .../check`, and `POST
   .../{id}/answer`, `/pushed` and `/settle`.
+
+**The private league's safe lineup fixes (#565).** With `private.lineup` on, the app makes the
+obvious changes that drop nobody and that the user can undo (`season_fixes`). It ships off. The
+pre-tip pass makes them, each slate, once the league's pages are read and before the approvals, the
+warning and the solve, so those start from the roster as fixed.
+- *What it changes*, in this order, one page run each, six at most in a pass:
+  - an active player who is out goes to an open IL slot;
+  - a healthy player (no status, or P) comes off IL to the bench when a roster spot is already open;
+  - a bench player with a game starts in an empty spot, or for a starter who is out or has no game.
+- *What it never does*: drop, add or trade anyone, press Start Active Players, bench a healthy
+  starter with a game, or put a player who may still play on IL.
+- *What it leaves alone*:
+  - a day with a sit on record, the whole day;
+  - a player whose game began, or starts at a time nobody knows;
+  - a player whose comeback the user was asked about, and everything while an approved one runs;
+  - more injured players than open IL slots: who goes is the user's choice.
+- *Once a day.* A change made, or clicked and not confirmed, is not made again that day. Once the
+  user benches a player a fix started, no more spots are filled that day. A run that clicked nothing
+  is tried again ten minutes later at the earliest, three runs in all.
+- *The run* is the lineup executor's (section 2) on its own fragment, `#pickandroll-lineup-fix@<id>`
+  (trigger `routine_fix`, extension 0.11.23).
+  - The page is posted, then `GET /seasons/{league}/lineup/steps?fix=<id>` builds the steps again
+    from that post, and again before the click: the switch, STOP, the roster and the statuses.
+  - Yahoo lists IL among a player's slots only when it takes them there, and the page's check needs
+    that too.
+  - Today's page is read again after the run, so the next fix and the warning see the result.
+  - Without a fix's id, every route still answers that the private league is never touched.
+- *The push*, at high priority, says what moved and why. A click whose result was not read says so and
+  asks the user to look. A change that was not made is not pushed: the warning still covers it.
+- *The knob* is `private.lineup` in `data/autopilot/executor.json`, read at request time: `off`
+  unless it says `watch` or `on`. `watch` opens the page and logs what it would set; it clicks nothing
+  and pushes nothing. STOP stops both. The pass runs only while `pretip.enabled` is on.
+- *The day file* is `data/autopilot/fixes/<date>.json`. The run report's `fixes` step has counts and
+  no names. The routes are `POST /autopilot/private/fixes/check` and `.../{id}/settle` and `/pushed`.
 
 **The browser profile's lock (#355).** Every routine takes `data/routine/browser.lock` (`flock`)
 when its browser launches and gives it back at close; the process ending gives it back too. The

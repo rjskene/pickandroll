@@ -3,7 +3,7 @@
 // ``alert``, which would block the tab, and the routine's pass with it, until someone dismissed
 // it. On an add page opened with a moves fragment (the routine's link, its late or evening pass,
 // or the side panel's), and on a team page opened with a start-active fragment (#215, 0.9.0) or an
-// IL one (#214, 0.9.1), and on my team's drop page opened with a drop fragment (#221, 0.10.0), and on a
+// IL one (#214, 0.9.1) or a lineup fix's (#565, 0.11.23), and on my team's drop page opened with a drop fragment (#221, 0.10.0), and on a
 // claim's page opened with the cancel fragment (#345 PR 2, 0.11.11), and nowhere else, ``alert`` keeps its text on the root element instead, where the executor
 // (lib/moves.js ``alertsOf``, lib/startactive.js) reads it and logs the run with Yahoo's words. A
 // page the user opens by hand keeps Yahoo's alerts. On the claim's page opened with the cancel
@@ -40,6 +40,8 @@
     "pickandroll-il-evening",
     "pickandroll-il-panel",
   ];
+  /** The private league's safe lineup fix (lib/lineup.js, #565, 0.11.23): one may be an IL move. */
+  const FIX_FRAGMENTS = ["pickandroll-lineup-fix"];
   /** The held drop's (lib/drop.js ``DROP_TRIGGERS``, #221 part 3, 0.10.0). */
   const DROP_FRAGMENTS = [
     "pickandroll-drop",
@@ -84,7 +86,7 @@
   }
 
   /** On the add page of ``win`` opened with a moves fragment, the team page opened with a
-   * start-active or IL one, the drop page opened with a drop one, or a claim's page opened with
+   * start-active, IL or lineup-fix one, the drop page opened with a drop one, or a claim's page opened with
    * the cancel one, ``alert`` keeps its text instead of showing it; on the claim's page
    * ``confirm`` keeps its words too and answers yes only under the press's flag, for words that
    * name the cancel (the flag is taken down at once). A fragment may name its pass's slate after an
@@ -93,7 +95,7 @@
     const loc = win.location;
     const hash = String(loc.hash || "").replace(/^#/, "").replace(/@[a-z0-9]{1,8}$/, "");
     const add = ADD_PAGE.test(loc.pathname) && FRAGMENTS.includes(hash);
-    const team = TEAM_PAGE.test(loc.pathname) && (START_ACTIVE_FRAGMENTS.includes(hash) || IL_FRAGMENTS.includes(hash));
+    const team = TEAM_PAGE.test(loc.pathname) && [...START_ACTIVE_FRAGMENTS, ...IL_FRAGMENTS, ...FIX_FRAGMENTS].includes(hash);
     const drop = DROP_PAGE.test(loc.pathname) && DROP_FRAGMENTS.includes(hash);
     const cancel = CLAIM_PAGE.test(loc.pathname) && CANCEL_FRAGMENTS.includes(hash);
     if (!add && !team && !drop && !cancel) return false;
@@ -114,6 +116,6 @@
     return true;
   }
 
-  if (typeof window === "undefined") module.exports = { install, namesCancel, FRAGMENTS, START_ACTIVE_FRAGMENTS, IL_FRAGMENTS, DROP_FRAGMENTS, CANCEL_FRAGMENTS, ATTR, CONFIRMS_ATTR, ARMED_ATTR };
+  if (typeof window === "undefined") module.exports = { install, namesCancel, FRAGMENTS, START_ACTIVE_FRAGMENTS, IL_FRAGMENTS, FIX_FRAGMENTS, DROP_FRAGMENTS, CANCEL_FRAGMENTS, ATTR, CONFIRMS_ATTR, ARMED_ATTR };
   else install(window);
 })();

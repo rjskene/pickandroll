@@ -26,8 +26,9 @@ const select = (name, slot, slots) => ({
 });
 const hidden = (name, value) => ({ name, tag: "input", type: "hidden", value, options: null });
 
-/** My team page's form as the content script extracts it: the crumb's value never read. */
-function form({ drop = [], lock = [], date = DAY } = {}) {
+/** My team page's form as the content script extracts it: the crumb's value never read. ``il``:
+ * the active players Yahoo would take on IL, whose slots list it. */
+function form({ drop = [], lock = [], il = [], date = DAY } = {}) {
   const players = [
     ["1001", "PG", ["PG", "G", "Util", "BN"]],
     ["1002", "SG", ["SG", "G", "Util", "BN"]],
@@ -42,7 +43,9 @@ function form({ drop = [], lock = [], date = DAY } = {}) {
     ["1011", "BN", ["SF", "PF", "F", "Util", "BN"]],
     ["1012", "BN", ["PG", "G", "Util", "BN"]],
     ["1013", "IL", ["IL", "BN"]],
-  ].filter(([k]) => !drop.includes(k));
+  ]
+    .filter(([k]) => !drop.includes(k))
+    .map(([k, slot, slots]) => [k, slot, il.includes(k) ? [...slots, "IL"] : slots]);
   return {
     action: `/nba/${LEAGUE}/${TEAM}/editroster`,
     method: "post",
@@ -366,7 +369,7 @@ test("a refused run is not kept as the last one", async () => {
 
 test("only the live run clicks; no field is set and nothing submitted; the reader loads the executor's library", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(DIR, "manifest.json"), "utf8"));
-  assert.equal(manifest.version, "0.11.22");
+  assert.equal(manifest.version, "0.11.23");
   const reader = manifest.content_scripts.find((c) => c.js.includes("league.js"));
   assert.deepEqual(reader.js, ["lib/league.js", "lib/lineup.js", "lib/moves.js", "lib/startactive.js", "lib/ilmove.js", "lib/drop.js", "lib/claimread.js", "lib/cancel.js", "league.js"]);
   // The moves executor's live claim (``fillClaim``, #171 PR 3) and Start Active's presses
@@ -388,8 +391,8 @@ test("only the live run clicks; no field is set and nothing submitted; the reade
 
 /** league.js on a fake team page: the form from ``form()`` as DOM-like elements, a chrome whose
  * worker answers each op with ``answer``. Returns the messages sent, the strip and the URL. */
-async function visitPage({ hash = "", answer, lock = [], swap: roster = null, plain = false }) {
-  const f = form({ lock });
+async function visitPage({ hash = "", answer, lock = [], il = [], swap: roster = null, plain = false }) {
+  const f = form({ lock, il });
   const elements = f.fields.map((x) => ({
     name: x.name,
     tagName: x.tag.toUpperCase(),
@@ -555,8 +558,8 @@ const SAVED_WORDS = "All changes saved";
  * ``linger`` keeps ``swapactive`` on the first-clicked row for that many looks after the save
  * (Infinity: it never clears). A notice is one element; each save puts up a new one, or with
  * ``sameNotice`` rewrites the one showing in place. Clicks go in ``touched``. */
-function swapDom({ drop = [], empty = [], noShow = [], rowPos = false, answer = "saved", after = 1, alert = null, untargeted = [], lockAfter = [], lock = [], linger = 0, sameNotice = false } = {}) {
-  const f = form({ drop });
+function swapDom({ drop = [], il = [], empty = [], noShow = [], rowPos = false, answer = "saved", after = 1, alert = null, untargeted = [], lockAfter = [], lock = [], linger = 0, sameNotice = false } = {}) {
+  const f = form({ drop, il });
   const eligible = {};
   const rows = [];
   for (const x of f.fields.filter((y) => /^\d+$/.test(y.name))) {
@@ -1615,4 +1618,72 @@ test("the worker: the approval is in the steps' request, an approved move may be
   // Every other pass's move is still made once.
   await p.set("2026-11-16", "comeback:5:routine", null);
   assert.equal((await p.put("2026-11-16", "comeback:5:routine", null)).error, ALREADY);
+});
+
+// ---------------------------------------------------------------- a safe lineup fix (#565)
+const FIX_HASH = `#pickandroll-lineup-fix@${RID}`;
+
+test("a lineup fix's fragment is its own trigger, names its fix, keeps Yahoo's alerts and is never followed by Start Active (#565)", () => {
+  const S = require("../lib/startactive.js");
+  const R = require("../addpage.js");
+  assert.deepEqual([X.triggerOf(FIX_HASH), X.slateOf(FIX_HASH)], ["routine_fix", RID]);
+  assert.deepEqual([X.fixOf("routine_fix", RID), X.fixOf("routine_fix", null), X.fixOf("routine", RID), X.fixOf("routine_approved", RID)], [RID, "", null, null]);
+  assert.equal(X.approvalOf("routine_fix", RID), null);
+  assert.ok(R.FIX_FRAGMENTS.every((f) => X.triggerOf(`#${f}`) === "routine_fix"));
+  assert.equal(R.install({ location: { pathname: `/nba/${LEAGUE}/${TEAM}`, hash: FIX_HASH }, document: { documentElement: {} } }), true);
+  const run = { mode: "live", trigger: "routine_fix", steps: [{ outcome: "set" }] };
+  assert.equal(S.pressAfterLineup(run), false);
+  // No comeback, so no drop, ever starts from one.
+  assert.equal(X.comebackOf({ comebacks: [AT_DROP] }, "routine_fix", "live"), null);
+  assert.equal(X.comebackDropUrl({ drop_page: DROP_PAGE }, "routine_fix", RID), null);
+});
+
+test("a fix to an open IL slot is two clicks, asked for by its id each time, then my team page is read (#565)", async () => {
+  const roster = swapDom({ il: ["1004"], empty: ["IL"], after: 0 });
+  const slots = [...SLOTS, "IL", "IL"];
+  const steps = [{ player: 1004, from_slot: "SF", to_slot: "IL", with: null, tip: null, group: 0 }];
+  const page = comebackWorker({ comebacks: [], steps, slots, target: { 1004: "IL" } });
+  const v = await visitPage({ hash: FIX_HASH, il: ["1004"], answer: page, swap: roster });
+  assert.deepEqual(roster.touched, ["click 1004 SF", "click empty IL"]);
+  assert.equal(roster.lineup()["1004"], "IL");
+  const { record } = v.sent.find((m) => m.op === "lineup_setting");
+  assert.deepEqual([record.trigger, record.slate], ["routine_fix", RID]);
+  const log = v.sent.find((m) => m.op === "lineup_log").run;
+  assert.deepEqual([log.mode, log.trigger, log.slate, log.outcome], ["live", "routine_fix", RID, "set"]);
+  const asked = v.sent.filter((m) => m.op === "lineup_steps");
+  assert.ok(asked.length >= 2);
+  assert.deepEqual([...new Set(asked.map((m) => `${m.fix} ${m.approval}`))], [`${RID} null`]);
+  assert.deepEqual(v.assigned, [BACK_PAGE]);
+  assert.ok(!v.sent.some((m) => m.op === "after_lineup_put"));
+});
+
+test("a fix never clicks when no IL slot is open, when Yahoo offers none, or on a dry run (#565)", async () => {
+  const steps = [{ player: 1004, from_slot: "SF", to_slot: "IL", with: null, tip: null, group: 0 }];
+  const over = { comebacks: [], steps, slots: [...SLOTS, "IL"], target: { 1004: "IL" } };
+  // The one IL slot is taken (1013).
+  let roster = swapDom({ il: ["1004"], after: 0 });
+  let v = await visitPage({ hash: FIX_HASH, il: ["1004"], answer: comebackWorker(over), swap: roster });
+  const run = () => v.sent.find((m) => m.op === "lineup_log").run;
+  assert.deepEqual([roster.touched, run().outcome, run().steps[0].reason], [[], "skipped", "no IL is open on the page"]);
+  // Yahoo lists the IL only for a player it takes there: a healthy one has no such option.
+  roster = swapDom({ il: ["1004"], empty: ["IL"], after: 0 });
+  v = await visitPage({ hash: FIX_HASH, il: ["1004"], answer: comebackWorker({ ...over, slots: [...SLOTS, "IL", "IL"], steps: [{ ...steps[0], player: 1005, from_slot: "PF" }] }), swap: roster });
+  assert.deepEqual([roster.touched, run().outcome, run().steps[0].reason], [[], "skipped", "IL is not among player 1005's slots"]);
+  // Watched: logged, nothing clicked, my team page not loaded again.
+  roster = swapDom({ il: ["1004"], empty: ["IL"], after: 0 });
+  v = await visitPage({ hash: FIX_HASH, il: ["1004"], answer: worker({ steps, slots: [...SLOTS, "IL", "IL"] }), swap: roster });
+  assert.deepEqual([roster.touched, run().mode, run().outcome, run().slate], [[], "dry_run", "would_set", RID]);
+  assert.deepEqual(v.assigned, []);
+});
+
+test("the worker: a fix's id is in the steps' request, and one fix is set once a day (#565)", async () => {
+  const asked = [];
+  const w = loadWorker((f) => (asked.push(f.url), [200, {}]));
+  await w.send({ op: "lineup_steps", league: LEAGUE, date: DAY, approval: null, fix: RID });
+  await w.send({ op: "lineup_steps", league: LEAGUE, fix: "" });
+  assert.deepEqual(asked.map((u) => u.slice(u.indexOf("/steps") + 6)), [`?date=${DAY}&fix=${RID}`, "?fix="]);
+  const p = passWorker("2026-11-16T23:30:00Z");
+  await p.set("2026-11-16", "routine_fix", RID);
+  assert.equal((await p.put("2026-11-16", "routine_fix", RID)).error, ALREADY);
+  await p.set("2026-11-16", "routine_fix", "11111111");
 });
