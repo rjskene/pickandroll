@@ -1261,8 +1261,8 @@ force by their pull time on the Central clock, in every league.
 
 Each attempt is logged on the day file `data/routine/pretip/<date>.json` (`POST
 /autopilot/pretip/runs`). A slate is done only once an attempt's solve and push both completed
-(a late slate whose recommended set is the one pushed for the first slate needs no push; a
-first-slate set that never reached the user is pushed again). A lock skip, a crash or
+(a late slate whose recommended set is the one pushed for the first slate, with no obvious item
+open (#565, below), needs no push; a first-slate set that never reached the user is pushed again). A lock skip, a crash or
 a failed push leaves it due, so the next check tries again until fifteen minutes before the
 tip-off; an attempt that solved and only failed its push is retried as a push alone, opening
 nothing. A slate whose window passes without it done fails the next check once, with an alert
@@ -1337,6 +1337,40 @@ time, at my players whose games have not begun.
   changes and what the user was told. `fields.json` beside it has the names of the pool's fields
   the app does not read, each logged once, never a value: a "not starting" flag would show there,
   and nothing acts on it.
+
+**The private league's obvious list (#565).** A player healthy again sat on the IL while the pre-tip
+push listed adds and drops alone, and the game was lost. The list is what the user would fix at a
+glance, made from the Lineup view (`season_obvious.items`). Warnings only: nothing is clicked.
+- *What is on it*, those that cost a game today first:
+  - a player in a held slot whose status no longer fits it, with their next game and the drop the
+    model would make;
+  - a starter who is out, or whose team has no game today, while a bench player with a game can take
+    the spot, moving others over when that is what it takes;
+  - an empty starting spot a bench player with a game can take;
+  - an active player whose status fits an open held slot.
+- *What is not*: a healthy starter with a game is never benched for it, a sit the lineup chose is
+  left alone, a player whose game began stays, and so does one whose week has no game left by the
+  weekly export's count (starter or bench). A player activated by hand since the roster was read is
+  not asked for again when a newer page of the team shows it.
+- *It opens the pre-tip push*, under "Do first:". The moves below it are solved as if this week's
+  comebacks and their drops were made, and the push says so, naming each. While an item is open the
+  late slate is pushed even when its moves are the first slate's. The tip-off check's push opens
+  with the held-slot items its own news does not cover.
+- *A push of its own*, at high priority, for the items that cost a game today: every lineup spot,
+  and a cleared player only when healthy (no status, or P), with a game today that has not begun,
+  and not one the model would drop. One still Questionable is on the list and gets no push.
+  - The daily sends it after its solve; ntfy holds it until 07:00 Central. The pre-tip check
+    (every five minutes, 09:00 to 20:55) sends it otherwise: after a due slate's pages are read,
+    else on the last roster read. It does so with `pretip.enabled` off and under STOP, which holds
+    clicks and not warnings.
+  - An item is pushed when first seen and once more inside the last hour before its tip-off, half an
+    hour apart at least, never a third time that day. One first seen inside that hour gets one push.
+  - A push that failed is not counted as sent: the next check tries again.
+- *The knob* is `private.warn` in `data/autopilot/executor.json`, read at request time: `on` unless
+  it says `off`, which also takes the list out of the other two pushes.
+- *The routes* are `GET /autopilot/private/warn` (the items, and the push due now) and `POST
+  /autopilot/private/warn/runs`. The day file is `data/routine/warn/<date>.json`: when each item was
+  sent, and every attempt. The run report's `warn` step has counts and no names.
 
 **The browser profile's lock (#355).** Every routine takes `data/routine/browser.lock` (`flock`)
 when its browser launches and gives it back at close; the process ending gives it back too. The

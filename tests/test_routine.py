@@ -130,6 +130,7 @@ def base_answers(over=None):
         ),
         ("GET", "/autopilot/start-active/due"): (200, {"stop": False, "leagues": []}),
         ("GET", "/seasons/inputs"): (200, {"stale": False, "inputs": []}),
+        ("GET", "/autopilot/private/warn"): (200, {"on": True, "items": [], "push": None}),
     }
     for k in PUBLIC + ["31822"]:
         # Points leagues to the trades step unless a test says otherwise (#535): nothing opens.

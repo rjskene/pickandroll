@@ -93,6 +93,8 @@ EVENING_HARD_STOP = "22:58"
 #: the evening): Basketball Monster's Remaining Week then lists only the players with a game.
 DAILY_WEEK_THIS_NOT_DUE = (6,)
 EVENING_WEEK_THIS_NOT_DUE = (5, 6)
+#: The daily's private warning (#565) reaches the phone no earlier than this.
+WARN_NOT_BEFORE = "07:00"
 MONDAY = 0
 #: The pre-tip pass's exports (#355): the rest of the season and this week, under the daily's
 #: not-due rule for this week.
@@ -624,6 +626,7 @@ def daily(ctx: Context, api: str) -> None:
     refresh_all(ctx, pub, DAILY_RETRY_BEFORE)
     inputs_check(ctx)
     solve_all(ctx, all_leagues(rows))
+    private_warn(ctx, hold=WARN_NOT_BEFORE)
     passes_from = ctx.now()
     sa = start_active_plan(ctx, "pickandroll-start-active-daily")
     opened = browser_pass(ctx, "start_active", sa)
@@ -790,13 +793,18 @@ def pretip(ctx: Context, api: str) -> None:
     leaves the slate due for the next check; an attempt that solved and failed only its push is
     pushed again alone. A slate whose window passed without it done fails the check once, with
     an alert: the daily's lineups and suggestions stand. Suggestions only in the private league:
-    nothing is clicked there."""
+    nothing is clicked there. Every check, due or not and under STOP too, sends the private
+    league's warning when one is due (#565, :func:`private_warn`)."""
     api_check(ctx)
+    if (ctx.data_dir / "autopilot" / "STOP").exists():
+        private_warn(ctx)  # STOP holds the clicks, never a warning (#565)
     stop_check(ctx)
     code, due, _ = ctx.get("/autopilot/pretip/due", 60)
     if code != 200 or not isinstance(due, dict):
         ctx.report.failed("pretip_due", f"the due route answered {code}")
         return
+    if not due.get("due") or due.get("push_only"):
+        private_warn(ctx)  # else once the slate's pages are read
     _pretip_missed(ctx, due.get("missed") or [])
     if not due.get("due") and ctx.report.find("pretip_missed") is not None:
         return
@@ -827,11 +835,15 @@ def pretip(ctx: Context, api: str) -> None:
         busy = getattr(browser, "busy", None)
         if busy:
             ctx.report.skipped("browser", f"{busy}: the {slate} slate stays due")
+            private_warn(ctx)
             _pretip_log(ctx, {**attempt, "outcome": "skipped", "reason": busy})
             return
-    export_all(ctx, DAILY_WEEK_THIS_NOT_DUE, None, kinds=PRETIP_KINDS)
-    private_pages(ctx)
-    lineup_pages(ctx)
+    try:
+        export_all(ctx, DAILY_WEEK_THIS_NOT_DUE, None, kinds=PRETIP_KINDS)
+        private_pages(ctx)
+        lineup_pages(ctx)
+    finally:
+        private_warn(ctx)  # on the roster just read, or on the last one when that failed
     exports = ctx.report.find("exports")
     lines = dict((exports.data.get("lines") if exports else None) or {})
     pulls = {
@@ -853,6 +865,59 @@ def pretip(ctx: Context, api: str) -> None:
         logged = ctx.notes.get("pretip_logged")
         if logged is not None:
             _pretip_log(ctx, {**logged, "lineups_at": ctx.now().isoformat()}, "lineups_logged")
+
+
+def private_warn(ctx: Context, hold: str | None = None) -> None:
+    """The private league's warning (#565): the obvious items that cost a game today, pushed at
+    high priority, each at most twice a day; the API says which are due. The step names counts
+    only, since a failed step's words reach the public ops issue. A push that fails is tried on
+    the next check. ``hold`` (``HH:MM`` Central): a push made earlier is held by ntfy until then,
+    so the 05:00 daily wakes nobody."""
+    name = "warn"
+    try:
+        code, body, _ = ctx.get("/autopilot/private/warn", 120)
+    except Unreachable as exc:
+        code, body = str(exc)[:200], None
+    if code != 200 or not isinstance(body, dict):
+        ctx.report.failed(name, f"the warnings route answered {code}: nothing pushed")
+        return
+    push, found = body.get("push"), body.get("items") or []
+    if not push:
+        ctx.report.skipped(
+            name,
+            f"{len(found)} obvious items open, none to push now"
+            if body.get("on")
+            else "the warnings are off (executor.json private.warn)",
+        )
+        return
+    count = len(push["items"])
+    if ctx.dry_run or not ctx.posting:
+        why = "dry run" if ctx.dry_run else "posting off"
+        ctx.report.skipped(name, f"{why}: {count} items not pushed")
+        return
+    now = ctx.now()
+    at = None
+    if hold is not None and before(now, hold):
+        hour, minute = map(int, hold.split(":"))
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if ctx.push is None:
+        ok, detail = False, "no push channel in this run"
+    else:
+        ok, detail = ctx.push(str(push["title"]), str(push["markdown"]), high=True, at=at)
+    run = {"at": now.isoformat(), "outcome": "pushed" if ok else "failed", "items": push["items"]}
+    try:
+        code, _, _ = ctx.post_json(
+            "/autopilot/private/warn/runs", run if ok else {**run, "reason": detail[:600]}, 60
+        )
+    except Unreachable:
+        code = 599
+    if not ok:
+        ctx.report.failed(name, f"{count} items not pushed: {detail}; the next check tries again")
+    elif code != 200:
+        ctx.report.failed(name, f"{count} items pushed, not logged ({code}): they may go again")
+    else:
+        held = f", held until {hold}" if at is not None else ""
+        ctx.report.ok(name, f"{count} items {detail}{held}")
 
 
 def _pretip_missed(ctx: Context, missed: Sequence[Mapping[str, Any]]) -> None:
@@ -926,7 +991,8 @@ def _pretip_push(
     moves = [{"add": m["add"], "drop": m.get("drop")} for m in body.get("moves") or []]
     attempt = {**attempt, "moves": moves, "pulls": dict(pulls)}
     first = due.get("first_moves")
-    if slate == "late" and first is not None and _same(moves, first):
+    # An obvious item still open is said again before the late slate (#565).
+    if slate == "late" and first is not None and _same(moves, first) and not body.get("obvious"):
         ctx.report.ok("push", "the late slate's set is the first's: nothing pushed")
         _pretip_log(ctx, {**attempt, "outcome": "done", "unchanged": True})
         return

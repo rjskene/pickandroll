@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import urllib.request
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -26,9 +27,12 @@ def ntfy_pusher(
     timeout: float = TIMEOUT_S,
 ) -> Pusher:
     """A push to the user's ntfy topic: ``(title, text)`` to (ok, detail). The detail never
-    holds the topic."""
+    holds the topic. ``high``: ntfy's high priority. ``at``: ntfy holds the message until then
+    (ten seconds to three days ahead)."""
 
-    def push(title: str, text: str) -> tuple[bool, str]:
+    def push(
+        title: str, text: str, high: bool = False, at: datetime | None = None
+    ) -> tuple[bool, str]:
         path = Path(conf) / TOPIC_FILE
         try:
             topic = "".join(path.read_text().split())
@@ -44,6 +48,8 @@ def ntfy_pusher(
                 "Title": title.encode("ascii", "replace").decode(),
                 "Tags": "basketball",
                 "Markdown": "yes",
+                **({"Priority": "high"} if high else {}),
+                **({"At": str(int(at.timestamp()))} if at is not None else {}),
             },
             method="POST",
         )

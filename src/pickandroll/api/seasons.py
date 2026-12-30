@@ -189,6 +189,7 @@ from . import (
     season_lineup_moves,
     season_matchup,
     season_moves,
+    season_obvious,
     season_offers,
     season_outlook,
     season_passes,
@@ -2598,11 +2599,14 @@ class SeasonService:
         names = {k: pl.name for k, pl in players.items()}
         teams = {k: pl.nba_team for k, pl in players.items()}
         exports = exports_in_force(self.data_dir, season_pretip.CENTRAL)
+        found, first = self._obvious_lines(league, today, moves)
         return {
             "league": league,
             "date": today.isoformat(),
             "status": best.get("status"),
             "moves": [{"add": m["add"], "drop": m["drop"]} for m in moves],
+            # The open obvious items (#565): the late slate's push is sent while there is one.
+            "obvious": found,
             "exports": exports,
             "markdown": season_pretip.markdown(
                 league,
@@ -2614,8 +2618,111 @@ class SeasonService:
                 str(best.get("status")),
                 best.get("checks"),
                 best.get("plan_ahead"),
+                first,
             ),
         }
+
+    # ------------------------------------------------------------------ the obvious list (#565)
+    def _obvious(
+        self, league: str, lineup: dict[str, Any] | None = None
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """The private league's obvious items now (``season_obvious.items``) and the Lineup view
+        they come from (``lineup``, the tip-off check's own, when given). Nothing is solved and
+        no page is read."""
+        lineup = self.lineup(league, None, None) if lineup is None else lineup
+        now = self.clock()
+        today = nba_today(now)
+        folder = self.data_dir / SCHEDULE_DIR
+        copies: dict[date, tuple[set[str], dict[str, str]]] = {}
+        for n in range(season_obvious.NEXT_DAYS + 1):
+            day = today + timedelta(days=n)
+            teams = nba_schedule.load_teams(day, folder)
+            if teams is not None:
+                copies[day] = (set(teams), nba_schedule.load_tips(day, folder) or {})
+
+        def next_game(team: str | None) -> tuple[date, datetime | None] | None:
+            for day, (teams, tips) in copies.items():
+                tip = season_autopilot.tip_at(tips, team)
+                if team in teams and (tip is None or tip > now):
+                    return day, tip
+            return None
+
+        parts = load_parts(self.data_dir, league)
+        teams, tips = copies.get(today, (None, None))
+        found = season_obvious.items(
+            lineup,
+            today,
+            now,
+            tips,
+            teams,
+            next_game,
+            season_lineup.page_held(parts, self._base(league)[0].my_team_id, today),
+            season_lineup.sits_read(season_dir(self.data_dir, league)).get(today, frozenset()),
+            self._built(league, None).as_read.value,
+        )
+        return found, lineup
+
+    def _obvious_lines(
+        self, league: str, today: date, moves: Sequence[Mapping[str, Any]]
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """The items and their lines for the pre-tip push, with what the ``moves`` below them
+        count as made. A list that could not be made says so: the push still goes."""
+        if not season_obvious.warn_on(self.data_dir):
+            return [], []
+        try:
+            found, lineup = self._obvious(league)
+            players = dict(lineup["players"])
+            lines = [season_obvious.line(x, players, today) for x in found]
+            if moves:
+                built = season_moves.logged_activation(
+                    self._built(league, None), self._day_activation(league, today)
+                )
+                p = built.problem
+                back = mv.comebacks(p, "week", [mv.Move(m["add"], m["drop"]) for m in moves])
+                for k, x in (*p.roster, *p.held, *p.candidates):
+                    players.setdefault(str(k), {"name": x.name, "nba_team": x.nba_team})
+                rows = season_moves.comebacks_rows(back)
+                lines += season_obvious.assumed(rows, players, today)
+        except Exception as exc:  # noqa: BLE001 - the suggestions still go, and say what is missing
+            LOG.warning("league %s: no obvious list: %s: %s", league, type(exc).__name__, exc)
+            return [], ["- The roster check failed: look at your IL and your lineup yourself"]
+        return found, lines
+
+    def private_warn(self) -> dict[str, Any]:
+        """The private league's warnings (#565): its obvious items, and under ``push`` the title
+        and text of those that cost a game today and were not sent yet at this stage
+        (``season_obvious.due``), None when there is none to send."""
+        league = self.private_league()
+        now = self.clock()
+        today = nba_today(now)
+        out: dict[str, Any] = {
+            "league": league,
+            "date": today.isoformat(),
+            "on": season_obvious.warn_on(self.data_dir),
+            "items": [],
+            "push": None,
+        }
+        if league is None or not out["on"]:
+            return out
+        out["items"], lineup = self._obvious(league)
+        sent = season_obvious.read_day(self.data_dir, today)["sent"]
+        ready = season_obvious.due(out["items"], sent, now)
+        if ready:
+            day = next((d for d in lineup["days"] if d["date"] == today.isoformat()), None) or {}
+            read_at = (day.get("yahoo") or {}).get("read_at")
+            title, text = season_obvious.warning(
+                [x for x, _ in ready], lineup["players"], today, read_at
+            )
+            out["push"] = {
+                "title": title,
+                "markdown": text,
+                "items": [{"key": x["key"], "stage": stage} for x, stage in ready],
+            }
+        return out
+
+    def log_warn_run(self, run: season_obvious.WarnRun) -> dict[str, Any]:
+        """One warning push, on today's day file."""
+        return season_obvious.record(self.data_dir, nba_today(self.clock()), run)
 
     def log_pretip_run(self, run: season_pretip.PretipRun) -> dict[str, Any]:
         """One attempt of a slate's pass, on today's day file; the slate is done only by
@@ -4912,6 +5019,16 @@ def register(
     def post_pretip_run(run: season_pretip.PretipRun) -> dict[str, Any]:
         """One attempt of a slate's pre-tip pass, for the day file (#355)."""
         return service.log_pretip_run(run)
+
+    @app.get("/autopilot/private/warn")
+    async def get_private_warn() -> dict[str, Any]:
+        """The private league's obvious items and the warning to push now, if any (#565)."""
+        return await asyncio.to_thread(service.private_warn)
+
+    @app.post("/autopilot/private/warn/runs")
+    def post_private_warn_run(run: season_obvious.WarnRun) -> dict[str, Any]:
+        """One warning push, for the day file (#565)."""
+        return service.log_warn_run(run)
 
     @app.get("/autopilot/tipcheck/due")
     def get_tipcheck_due() -> dict[str, Any]:

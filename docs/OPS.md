@@ -87,7 +87,11 @@ cp ~/pickandroll/ops/vm/pickandroll-routine@.service ~/pickandroll/ops/vm/pickan
 (`install.sh --cutover` does the same with every unit, and restarts the API.) The timer is
 harmless on its own: a check with no slate due is refused (exit 3, not a failure) before any
 browser, lock or report, and no slate is due while `pretip.enabled` is false in
-`data/autopilot/executor.json`, which stays false until the user turns the pass on.
+`data/autopilot/executor.json`, which stays false until the user turns the pass on. The one thing a
+check does without a slate is the private league's warning (#565, `docs/AUTOPILOT.md` section 3): it
+asks the API, and pushes to the ntfy topic when an obvious item costs a game today. The refused
+run's journal line has the `warn` step. It is on unless `private.warn` is `off` in the same file,
+needs no unit of its own, and goes on under STOP.
 
 The tip-off check's (#560, `pickandroll-routine@tipcheck.timer`, every five minutes 09:00 to
 22:55 Central) goes in the same way, once:
