@@ -1,7 +1,8 @@
-// The daily automation track (#286): ten steps on the hour line, Central time. The whole day
+// The daily automation track (#286): eleven steps on the hour line, Central time. The whole day
 // first under one sweeping clock, then the day one gate at a time: the sign-in check, the daily
-// chain, the watchdog and its host, the execute time and one entry's day, the morning pass, the
-// late pass, the pre-tip pass (#355), the evening build and the evening pass with its hard stop.
+// chain, the watchdog and its host, the private league's warnings (#565), the execute time and
+// one entry's day, the morning pass, the late pass, the pre-tip pass (#355), the evening build and
+// the evening pass with its hard stop.
 import type { Track } from "../types";
 
 export const daily: Track = {
@@ -9,8 +10,8 @@ export const daily: Track = {
   title: "Daily play",
   short: "Daily",
   lede: "Central time. The armed public leagues run from a VM; the pinned private league (31822) gets suggestions only.",
-  labels: ["The day", "Sign-in", "Daily", "Watchdog", "Execute", "Morning pass", "Late pass", "Pre-tip", "Evening build", "Evening pass"],
-  hours: [null, 4.83, 5, 6.75, 9, 9.25, 15, 17, 21, 22.67],
+  labels: ["The day", "Sign-in", "Daily", "Watchdog", "Warnings", "Execute", "Morning pass", "Late pass", "Pre-tip", "Evening build", "Evening pass"],
+  hours: [null, 4.83, 5, 6.75, 7, 9, 9.25, 15, 17, 21, 22.67],
   steps: [
     {
       id: "the-day",
@@ -114,7 +115,7 @@ export const daily: Track = {
             "the exports through the signed-in browser; the private league's pages opened read-only",
             "every public league refreshed from Yahoo, paced, with a retry pass before 05:45",
             "then [return-date|return dates], box scores and the [schedule-check|schedule check]: one stale fails the step, nothing stops",
-            "the moves solve per league, 90 seconds each, with its decision-log entry; Start Active where due",
+            "the moves solve per league, 90 s each, a decision-log entry; the private [warning]; Start Active",
             "lineups for today and tomorrow, a cleared IL player's comeback with its drop first",
             "a league whose roster changed is solved again; then the [queue], my trade offers and the digest",
           ],
@@ -197,6 +198,55 @@ export const daily: Track = {
           ],
         },
         read: [{ text: "A stamp over 72 hours old means the nightly copies to the Mac have stopped" }],
+      },
+    },
+    {
+      id: "warn",
+      title: "The private league's warnings: what to fix first",
+      kicker: "07:00 · then every five minutes to 20:55",
+      figure: "warnings",
+      bullets: [
+        {
+          text: "The pinned private league (31822): the fixes seen at a glance, as [do-first|Do first]; on unless turned off",
+          sub: ["from the Lineup view, worst first; warnings only, nothing is clicked"],
+        },
+        {
+          text: "On the list, each with the fix to make",
+          sub: [
+            "a player healthy again still on the IL: their next game and the model's drop",
+            "a starter out or with no game, while a bench player with a game can take the spot",
+            "an empty starting spot the bench can fill; an active player who fits an open IL slot",
+          ],
+        },
+        {
+          text: "Never on it: a healthy starter with a game benched, a sit the lineup chose, a game begun",
+          sub: ["nor a player with no game left this week; one activated by hand is not asked for again"],
+        },
+        {
+          text: "One costing a game today: a high-priority [warning]",
+          sub: [
+            "a lineup item; a cleared player only when healthy, their game not begun, and not the model's drop",
+            "pushed when first seen, once more in the hour before its tip-off; never a third time that day",
+            "the daily's held to 07:00; then each pre-tip check sends it, the pass on or off, under STOP too",
+          ],
+        },
+      ],
+      source: ["api/season_obvious.py · the list, the warning, due", "routine/routines.py · private_warn", "docs/AUTOPILOT.md §3 · the private league's obvious list"],
+      example: {
+        title: "A player healthy again left on the IL, with an 18:00 tip-off",
+        lead: [{ text: "Player C is cleared but still sits on the IL; the roster is full", sub: ["the pre-tip pass on; the times are made up"] }],
+        table: {
+          head: ["Time", "who", "what happened"],
+          rows: [
+            ["05:40", "the daily", "Player C healthy, still on the IL, a game at 18:00: a warning, held to 07:00"],
+            ["07:00", "the user's phone", "Player C is still on the IL, game at 18:00: activate them, drop Player F"],
+            ["09:00 to 16:55", "each check", "already warned: nothing pushed"],
+            ["17:00", "a check, the last hour", "the second warning, and the last today"],
+            ["17:00", "the pre-tip push", "opens with Do first; its moves count Player C back, Player F dropped"],
+            ["18:00", "the tip-off", "Player C's game begun: no more warnings today"],
+          ],
+        },
+        read: [{ text: "Had Player C been Questionable, they would be listed under Do first with no push of their own" }],
       },
     },
     {
@@ -360,7 +410,7 @@ export const daily: Track = {
       bullets: [
         {
           text: "Off until the user turns it on; a check every five minutes from 09:00 asks if a slate is due",
-          sub: ["while it is on, the late pass leaves today's lineups to it"],
+          sub: ["while it is on, the late pass leaves today's lineups to it", "on or off, each check also sends a [warning] that is due"],
         },
         {
           text: "A slate is due from an hour before its tip-off until 15 minutes before",
@@ -371,7 +421,7 @@ export const daily: Track = {
         },
         {
           text: "Due: the private league's exports, pages and solve; its suggestions pushed to the user privately",
-          sub: ["suggestions only: nothing is clicked in the private league"],
+          sub: ["the push opens with [do-first|Do first]; nothing is clicked in the private league"],
         },
         {
           text: "Then the public leagues' lineups for today, once a slate",

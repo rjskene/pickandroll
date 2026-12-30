@@ -470,6 +470,85 @@ export function EveningPass() {
   );
 }
 
+/** The private league's warnings (#565): the daily's push held to 07:00, the pre-tip check every
+ * five minutes from 09:00 to 20:55, a second push inside the hour before an 18:00 tip-off. */
+export function Warnings() {
+  const t0 = 5 * 60;
+  const t1 = 21 * 60;
+  const x = (m: number) => 30 + ((m - t0) * 370) / (t1 - t0);
+  const ticks: number[] = [];
+  for (let m = t0; m <= t1; m += 60) ticks.push(m);
+  const seen = x(5 * 60 + 40);
+  const last = x(17 * 60);
+  const tip = x(18 * 60);
+  return (
+    <svg viewBox="0 0 420 236" role="img" aria-label="The private league's warnings: a push when an item is first seen, the daily's held to 07:00, and once more in the hour before its tip-off; nothing is clicked">
+      <Arrow id="ex-ah-warn" />
+      <text className="sm" x="30" y="16">
+        a check every 5 min, 09:00 to 20:55, the pre-tip pass on or off
+      </text>
+      <rect className="band g" x={x(9 * 60)} y="56" width={x(20 * 60 + 55) - x(9 * 60)} height="12" rx="3" />
+      <rect className="band a" x={last} y="46" width={tip - last} height="32" rx="4" />
+      <line className="axis" x1="30" y1="62" x2="400" y2="62" />
+      {ticks.map((m) => (
+        <line key={m} className="ref" x1={x(m)} y1="58" x2={x(m)} y2="66" />
+      ))}
+      <circle className="dot" cx={seen} cy="62" r="5" />
+      <circle className="dot" cx={last} cy="62" r="5" />
+      <circle className="dot m" cx={tip} cy="62" r="5" />
+      <text className="sm" x={tip} y="40" textAnchor="middle">
+        18:00 tip
+      </text>
+      <text className="ac sm" x={seen} y="82" textAnchor="middle">
+        05:40
+      </text>
+      <text className="sm" x={x(7 * 60)} y="82" textAnchor="middle">
+        07:00
+      </text>
+      <text className="sm" x={x(9 * 60)} y="82" textAnchor="middle">
+        09:00
+      </text>
+      <text className="ac sm" x={last} y="82" textAnchor="middle">
+        17:00
+      </text>
+      <text className="sm" x="400" y="82" textAnchor="end">
+        21:00
+      </text>
+      <path className="arrow" d={`M${seen} 88L117 118`} markerEnd="url(#ex-ah-warn)" />
+      <path className="arrow" d={`M${last} 88L312 118`} markerEnd="url(#ex-ah-warn)" />
+      <rect className="node" x="30" y="122" width="175" height="54" rx="7" />
+      <rect className="node" x="225" y="122" width="175" height="54" rx="7" />
+      <text className="lbl xs" x="117" y="138" textAnchor="middle">
+        1st push
+      </text>
+      <text className="sm" x="117" y="153" textAnchor="middle">
+        when the item is first seen
+      </text>
+      <text className="sm" x="117" y="167" textAnchor="middle">
+        the daily's held to 07:00
+      </text>
+      <text className="lbl xs" x="312" y="138" textAnchor="middle">
+        2nd push, the last
+      </text>
+      <text className="sm" x="312" y="153" textAnchor="middle">
+        in the hour before its tip-off
+      </text>
+      <text className="sm" x="312" y="167" textAnchor="middle">
+        30 min after the 1st at least
+      </text>
+      <text className="ac sm" x="30" y="196">
+        Do first, worst first: a healthy player on the IL,
+      </text>
+      <text className="ac sm" x="30" y="210">
+        a starter out or with no game, an empty spot, an open IL slot
+      </text>
+      <text className="sm" x="30" y="226">
+        a push only for a game lost today; nothing is clicked
+      </text>
+    </svg>
+  );
+}
+
 /** The pre-tip pass (#355): the five-minute check from 09:00, each slate due from an hour before
  * its tip-off to fifteen minutes before, no start after 20:40; the example's tip-offs at 18:00
  * and 21:00. */
@@ -517,7 +596,7 @@ export function PreTip() {
         after the first gets its own pass; no pass starts after 20:40
       </text>
       <text className="ac sm" x="30" y="172">
-        the private league: exports, pages, solve, suggestions pushed; clicks nothing
+        the private league: exports, pages, solve; a push opening Do first; clicks nothing
       </text>
       <text className="ac sm" x="30" y="186">
         then the public leagues' lineups for today, once a slate

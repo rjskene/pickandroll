@@ -1,9 +1,10 @@
 // The shared day line (#283, #286): the day's actions as lanes on one 24-hour axis, Central
 // time; a weekday, a Sunday or a Monday, with or without a live draft room on the API. The
 // windows, the execute time, the veto rule, the tip-off lock, the hard stop, the Sunday turn and
-// the pre-tip pass's slate are the routines' (routine/routines.py, api/season_pretip.py,
-// season/autopilot.py, docs/AUTOPILOT.md); the run lengths, the 05:40 entry and the 18:00
-// tip-off are an example day, the pre-tip pass shown on. The last lane is the deploy's own guard
+// the pre-tip pass's slate and the private league's warnings are the routines' (routine/routines.py,
+// api/season_pretip.py, api/season_obvious.py, season/autopilot.py, docs/AUTOPILOT.md); the run
+// lengths, the 05:40 entry, the warned player and the 18:00 tip-off are an example day, the
+// pre-tip pass shown on. The last lane is the deploy's own guard
 // (ops/vm/update.sh). No React, so the test runs under Node.
 import { M, hhmm } from "./lane.ts";
 import type { Lane, Seg } from "./lane.ts";
@@ -41,6 +42,10 @@ function routine(w: Win, runEnd: number, runL: string, openL: string, closedL?: 
  * until fifteen minutes before). */
 const TIP = M(18);
 const PRETIP_RUN: Win = [TIP - 60, TIP - 50];
+/** The private league's warning (#565): the daily's push after its solve, held to 07:00, then the
+ * pre-tip check's every five minutes to 20:55. */
+const WARN_SEEN = M(5, 25);
+const WARN_END = M(20, 55);
 
 /** How long before a routine timer fires the deploy is refused (update.sh's 600 s). */
 const SOON = 10;
@@ -106,7 +111,7 @@ export function dayLanes(day: Day, room: boolean): Lane[] {
   return [
     { name: "nightly copy", sub: "03:30 · after the cut-over", segs: point(M(3, 30), "the VM's data folder copied to the Mac: adds and updates, never deletes", "copied at 03:30; the watchdog checks the stamp at 06:45", "waits for its 03:30 timer") },
     { name: "sign-in check", sub: "04:50 · both sites", segs: point(M(4, 50), "one page a site: the private league's My Team link, the projection source's Logout link; a page that did not load tried three times", "both signed in; a site out would post an alert naming the one command the user runs on the Mac", "waits for its 04:50 timer") },
-    { name: "daily chain", sub: "window 05:00 to 06:20", segs: routine(WIN.daily, M(5, 30), "exports → the private league's pages → every public league refreshed, paced, the schedule checked → the inputs checked → the solves → Start Active → lineups today and tomorrow, comebacks drop first → a changed roster solved again → the queue → my trade offers read and judged → the digest", "window open to 06:20: a retry pass before 05:45 for a league the refresh missed") },
+    { name: "daily chain", sub: "window 05:00 to 06:20", segs: routine(WIN.daily, M(5, 30), "exports → the private league's pages → every public league refreshed, paced, the schedule checked → the inputs checked → the solves → the private warning, held to 07:00 → Start Active → lineups today and tomorrow, comebacks drop first → a changed roster solved again → the queue → my trade offers read and judged → the digest", "window open to 06:20: a retry pass before 05:45 for a league the refresh missed") },
     { name: "watchdog", sub: "06:45", segs: point(M(6, 45), "today's daily marker with no failed step, the API answering, the Mac's copy stamp under 72 hours old", "checked at 06:45; anything else posts an alert and a line on the ops issue", "waits for 06:45") },
     { name: "Monday recorder", sub: "window 06:00 to 12:00, Mondays", segs: mon ? routine(WIN.monday, M(6, 20), "last week recorded; the scorecard, projected against actual; the hill-climb's verdict and at most one change; the week's first queue under the new setting", "window open to 12:00") : [{ a: 0, b: DAY_END, k: "block", l: "not a Monday: the recorder runs once a week" }] },
     {
@@ -129,10 +134,26 @@ export function dayLanes(day: Day, room: boolean): Lane[] {
       marks: [{ at: TIP, k: "tick" }],
       segs: [
         { a: 0, b: WIN.pretip[0], k: "block", l: "before 09:00: its five-minute check has not begun" },
-        { a: WIN.pretip[0], b: PRETIP_RUN[0], k: "idle", l: "checked every five minutes: no slate is due until an hour before the 18:00 tip-off" },
-        { a: PRETIP_RUN[0], b: PRETIP_RUN[1], k: "run", l: "the 18:00 slate due: the private league's exports, pages and solve, its suggestions pushed to the user; then the public leagues' lineups for today, once" },
+        { a: WIN.pretip[0], b: PRETIP_RUN[0], k: "idle", l: "checked every five minutes: no slate is due until an hour before the 18:00 tip-off; a due warning is sent either way" },
+        { a: PRETIP_RUN[0], b: PRETIP_RUN[1], k: "run", l: "the 18:00 slate due: the private league's exports, pages and solve, its suggestions pushed to the user under Do first; then the public leagues' lineups for today, once" },
         { a: PRETIP_RUN[1], b: WIN.pretip[1], k: "after", l: "the slate done; a later tip-off, 150 min or more after the first, would get its own pass, none starting after 20:40" },
         { a: WIN.pretip[1], b: DAY_END, k: "block", l: "its check window closed at 21:00, before the evening build" },
+      ],
+    },
+    {
+      name: "private warning",
+      sub: "the daily's, then each pre-tip check",
+      marks: [{ at: TIP, k: "tick" }],
+      segs: [
+        { a: 0, b: WARN_SEEN, k: "idle", l: "waits for the daily's solve" },
+        { a: WARN_SEEN, b: WARN_SEEN + 3, k: "run", w: "pushed", l: "the daily: a healthy player still on the IL, a game at 18:00; pushed at high priority" },
+        { a: WARN_SEEN + 3, b: M(7), k: "block", w: "held", l: "held by the push service until 07:00, so the daily wakes nobody" },
+        { a: M(7), b: WIN.pretip[0], k: "after", l: "on the user's phone since 07:00; nothing is clicked" },
+        { a: WIN.pretip[0], b: TIP - 60, k: "idle", l: "checked every five minutes, the pass on or off: already warned, nothing pushed" },
+        { a: TIP - 60, b: TIP - 57, k: "run", w: "pushed", l: "the hour before the 18:00 tip-off: the second push, and the last today" },
+        { a: TIP - 57, b: TIP, k: "after", l: "pushed twice: never a third time today" },
+        { a: TIP, b: WARN_END, k: "idle", l: "the game begun: no more warnings for it; a new item is still pushed when first seen" },
+        { a: WARN_END, b: DAY_END, k: "block", l: "the last check was at 20:55; the next warning is tomorrow's daily" },
       ],
     },
     { name: "evening build", sub: "window 21:00 to 21:30", segs: routine(WIN.build, M(21, 15), "exports again, every public league re-read and re-solved, the queue rebuilt on the day's information (struck and executed entries kept by id), each placed claim judged again", "window open to 21:30") },
