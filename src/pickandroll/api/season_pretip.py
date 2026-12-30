@@ -14,8 +14,7 @@ A slate is due from its start (its tip-off less the lead) until fifteen minutes 
 tip-off. The day file ``data/routine/pretip/<date>.json`` keeps every attempt of each slate, and
 a slate is done only once an attempt's solve and push both completed (a late slate whose
 recommended set is the one pushed for the first slate, with no obvious item open (#565), needs no
-push). A lock skip, a crash or a failed push
-leaves it due, so the next tick of the check timer tries again until fifteen minutes before the
+push). A lock skip, a crash or a failed push leaves it due, so the next tick of the check timer tries again until fifteen minutes before the
 tip-off; an attempt that solved and only failed to push is retried as a push alone. A slate
 whose window passed without it done is named once under ``missed`` (logged ``missed`` by the
 check, which alerts), and the day keeps the daily's lineups and the 05:00 suggestions.
@@ -380,9 +379,9 @@ def markdown(
     """The push's text: the league's recommended set (or why there is none) and the inputs' line.
     With ``checks`` (#494) ``moves`` are the ones that pass the queue's checks: the floor in force
     is named, and when none passes the push says why (the adds not read, or no move clearing).
-    With ``plan_ahead`` (#526) the list is for the day the adds reset, and says so first. ``first`` are the lines
-    that open the push (#565, ``season_obvious``): what the user would fix at a glance, and what
-    the moves below already count as made."""
+    With ``plan_ahead`` (#526) the list is for the day the adds reset, and says so first.
+    ``first`` are the lines that open the push (#565, ``season_obvious``): what the user would fix
+    at a glance, and what the moves below already count as made."""
     lines = ["Do first:", *first, ""] if first else []
     lines += [f"League {league}, pre-tip suggestions for {day:%a %b} {day.day}:"]
     if status == "solved" and plan_ahead and plan_ahead.get("from"):

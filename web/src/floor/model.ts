@@ -107,7 +107,7 @@ export const routineLabel = (routine: string): string => ROUTINES[routine]?.labe
 /** The orchestrator's own steps at its desk, named in the run reports but not in ``CAST`` (they
  * fall to the orchestrator there): the API check, the read-backs, the posts, the pre-tip's own. */
 export const DESK_STEPS = [
-  "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "day_file", "lineups_logged",
+  "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "warn", "day_file", "lineups_logged",
   "tip_due", "tip_missed", "tip_fields",
 ] as const;
 
