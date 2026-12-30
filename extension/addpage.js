@@ -49,6 +49,7 @@
     "pickandroll-drop-comeback",
     "pickandroll-drop-comeback-late",
     "pickandroll-drop-comeback-moves",
+    "pickandroll-drop-approved",
   ];
   /** The claim's cancel (lib/cancel.js ``CANCEL_TRIGGERS``, #345 PR 2, 0.11.11). */
   const CANCEL_FRAGMENTS = ["pickandroll-claim-cancel"];

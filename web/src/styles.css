@@ -1449,3 +1449,13 @@ button.ex-play.on { background: var(--accent); color: var(--accent-ink); border-
 .fl-svg .fl-slot { font-size: 8.5px; fill: var(--dim); } .fl-svg .fl-nm { font-size: 10.5px; fill: var(--text); } .fl-svg .fl-tile.open .fl-nm { fill: var(--dim); font-style: italic; }
 .fl-legend .fl-term { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
 .fl-legend .fl-term:hover, .fl-legend .fl-term:focus-visible { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-2); }
+
+/* The approval page (#565), read and tapped on a phone. */
+.approve { flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 560px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.approve p { margin: 0; line-height: 1.45; }
+.approve-request { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.approve-request h2 { margin: 0; font-size: 17px; }
+.approve-option { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.approve-option p { min-width: 0; }
+.approve-option button { min-height: 44px; min-width: 104px; flex-shrink: 0; }
+.approve p.accent { color: var(--accent); }

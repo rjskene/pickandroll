@@ -524,3 +524,43 @@ def test_a_warning_goes_out_at_high_priority_and_held_until_its_time(tmp_path):
     assert sent[0].get_header("Priority") == "high"
     assert sent[0].get_header("At") == str(int(at("07:00").timestamp()))
     assert sent[1].get_header("Priority") is None and sent[1].get_header("At") is None
+
+
+# --------------------------------------------------------------------------- the start of one player
+def start(view, player, now=NOON, drop=None):
+    return ob.start_of(view, DAY, now, TIPS, ("LAL", "BOS", "GSW"), player, drop)
+
+
+def test_a_returned_player_takes_an_empty_spot_or_an_idle_starters_and_never_a_healthy_ones():
+    playing = [1, 2, 4, 5, 7]
+    # Every spot has a healthy starter with a game.
+    assert start(lineup({**FULL, 7: "BN"}, playing=playing), 7) is None
+    # A starter who is out, and one without a game today, make room.
+    for spots, statuses in (
+        ({**FULL, 7: "BN"}, {4: "O"}),
+        ({1: "PG", 2: "C", 3: "UTIL", 7: "BN"}, {}),
+    ):
+        item = start(lineup(spots, statuses, playing=playing), 7)
+        assert item["start"] == [7] and item["sit"] == [k for k, s in spots.items() if s == "UTIL"]
+    item = start(lineup({1: "PG", 2: "C", 7: "BN"}, playing=playing), 7)
+    assert item["sit"] == [] and item["steps"][-1]["to_slot"] == "UTIL"
+
+
+def test_the_start_is_the_asked_players_alone():
+    # Another bench player could take the spot: only the one asked about is placed.
+    view = lineup({1: "PG", 2: "C", 5: "BN", 7: "BN"}, playing=[1, 2, 5, 7])
+    assert [start(view, k)["start"] for k in (5, 7)] == [[5], [7]]
+    assert start(view, 6) is None
+
+
+def test_the_start_named_before_the_drop_counts_the_spot_it_frees():
+    view = lineup({**FULL, 7: "IL"}, playing=[1, 2, 4, 5])
+    item = start(view, 7, drop=4)
+    assert item["steps"][-1]["to_slot"] == "UTIL" and item["sit"] == []
+    # A drop from the bench frees no spot.
+    assert start(view, 7, drop=5) is None
+
+
+def test_no_start_once_the_players_game_began():
+    late = datetime.fromisoformat(SIX) + timedelta(minutes=1)
+    assert start(lineup({1: "PG", 2: "C", 7: "BN"}, playing=[1, 2, 7]), 7, now=late) is None

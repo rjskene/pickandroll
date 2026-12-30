@@ -286,11 +286,12 @@ const ops = {
     await chrome.storage.session.set({ [readKey(league)]: read });
     return { read };
   },
-  /** The lineup executor's steps for my team's page of ``date`` (#170). */
-  async lineup_steps({ league, date }) {
+  /** The lineup executor's steps for my team's page of ``date`` (#170); with ``approval`` those of
+   * the private league's approved request (#565), "" included: the API refuses that one. */
+  async lineup_steps({ league, date, approval = null }) {
     // No date: today's, as the API counts it (a comeback's chain asks it for today's page, #318).
-    const q = date ? `?date=${encodeURIComponent(date)}` : "";
-    return api(`/seasons/${encodeURIComponent(league)}/lineup/steps${q}`, { timeout: 30000 });
+    const q = [...(date ? [`date=${encodeURIComponent(date)}`] : []), ...(approval != null ? [`approval=${encodeURIComponent(approval)}`] : [])].join("&");
+    return api(`/seasons/${encodeURIComponent(league)}/lineup/steps${q ? `?${q}` : ""}`, { timeout: 30000 });
   },
   /** The live lineup run on record in this browser for ``league``, null when none. */
   async lineup_record({ league }) {
@@ -306,7 +307,8 @@ const ops = {
    * pass's lineup run right after one always comes, since the roster changed (#318). A moves
    * pass's comeback-only run (#403) sets only a player still cleared on IL, never the day's lineup,
    * so the late pass's comes after the morning's. Runs of one trigger that name different slates
-   * (the pre-tip pass's two, a check's tip-off, #560) are different passes. */
+   * (the pre-tip pass's two, a check's tip-off, #560) are different passes. An approved request's
+   * move (#565) is tried again by the next run: the API serves it only while the player is still on IL. */
   lineup_setting({ league, record }, sender) {
     const run = setting.then(async () => {
       const key = lineupRanKey(league);
@@ -316,7 +318,7 @@ const ops = {
       const on = passDate(at);
       const earlier = (prev ? [...(prev.ran || []), prev] : []).filter((r) => passDate(r.at) === on);
       const chained = prev && earlier.includes(prev) && prev.run_trigger === record.trigger && prev.day === record.day;
-      const again = chained || self.PickAndRoll.comebackOnly(record.trigger);
+      const again = chained || self.PickAndRoll.comebackOnly(record.trigger) || /^comeback:\d+:routine_approved$/.test(record.trigger);
       if (!again && earlier.some((r) => r.day === record.day && r.trigger === record.trigger && (r.slate || null) === (record.slate || null))) throw new Error("this pass set the lineup already today");
       const ran = earlier.map(({ day, trigger, slate, at: when }) => ({ day, trigger, ...(slate ? { slate } : {}), at: when }));
       const kept = { ...record, league: String(league), prev: prev ? { ...prev, prev: null } : null, ran, logged: false, tab: sender && sender.tab ? sender.tab.id : null, at };

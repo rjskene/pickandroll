@@ -738,3 +738,51 @@ test("the worker's guard: a comeback's refused drop goes again on a later pass, 
   assert.equal((await w.send({ op: "drop_log", league: LEAGUE, run: run("dropped", "routine_late") })).ok, true);
   for (const t of ["routine", "routine_late"]) assert.equal((await w.send({ op: "drop_dropping", league: LEAGUE, record: record(t) })).error, "this drop is dropped today");
 });
+
+// ---------------------------------------------------------------- an approved request (#565)
+const RID = "0a1b2c3d";
+const approvedUrl = `${SITE}${PAGE}#pickandroll-drop-approved@${RID}`;
+
+test("an approved drop takes its item, day and mode from the request's steps, never the moves executor (#565)", async () => {
+  const v = await visit({ url: approvedUrl, answer: worker(due({ mode: "off" }, []), { steps: chainSteps(undefined, { date: DAY }) }) });
+  const { record } = v.sent.find((m) => m.op === "drop_dropping");
+  assert.deepEqual([record.entry, record.player, record.trigger, record.slate, record.day], ["comeback:5", HELD, "routine_approved", RID, DAY]);
+  assert.ok(!v.sent.some((m) => m.op === "moves_due"));
+  assert.deepEqual([...new Set(v.sent.filter((m) => m.op === "lineup_steps").map((m) => m.approval))], [RID]);
+  assert.deepEqual(v.assigned, []);
+});
+
+test("a request that does not hold drops nobody and goes nowhere (#565)", async () => {
+  for (const over of [{ mode: "off", reason: "not approved" }, { mode: "off", stop: true, reason: "STOP is on" }]) {
+    const v = await visit({ url: approvedUrl, answer: worker(due(LIVE, []), { steps: chainSteps(undefined, { date: DAY, ...over }) }) });
+    assert.deepEqual([v.touched, v.assigned], [[], []]);
+    assert.ok(!v.sent.some((m) => m.op === "drop_dropping" || m.op === "drop_log"));
+  }
+  // Without an id the steps are asked with none: the API refuses them.
+  const v = await visit({ url: `${SITE}${PAGE}#pickandroll-drop-approved`, answer: worker(due(LIVE, []), { steps: chainSteps(undefined, { mode: "off" }) }) });
+  assert.equal(v.sent.find((m) => m.op === "lineup_steps").approval, "");
+  assert.deepEqual(v.touched, []);
+});
+
+test("an approved drop that landed goes back to the dated page with the request's id (#565)", async () => {
+  const v = await visit({
+    url: `${SITE}${TEAM_PAGE}?_global_alerts=${D.DROP_ERRNO}`,
+    answer: worker(due(), { landing: landing({ trigger: "routine_approved", slate: RID }) }),
+    notices: ["You have successfully dropped Player A"],
+  });
+  assert.deepEqual(v.assigned, [`${DATED}#pickandroll-lineup-approved@${RID}`]);
+  assert.equal(v.sent.find((m) => m.op === "lineup_steps").approval, RID);
+});
+
+test("an approved drop that was skipped is tried again; one that landed, was refused or unread is not (#565)", () => {
+  const record = { day: DAY, mode: "live", trigger: "routine_approved", entry: "comeback:5", logged: true, outcome: "skipped" };
+  assert.equal(D.ranToday(record, DAY, "live", "routine_approved"), false);
+  for (const outcome of ["dropped", "failed", "unconfirmed"]) assert.equal(D.ranToday({ ...record, outcome }, DAY, "live", "routine_approved"), true);
+  assert.equal(D.ranToday({ ...record, logged: false }, DAY, "live", "routine_approved"), true);
+});
+
+test("nothing in the queue follows an approved drop (#565)", () => {
+  const d = { il_first: [{ entry: ENTRY, page: `/nba/${LEAGUE}/${TEAM}` }], entries: [] };
+  assert.ok(D.dropNext(d, ENTRY, "routine"));
+  assert.equal(D.dropNext(d, ENTRY, "routine_approved"), null);
+});

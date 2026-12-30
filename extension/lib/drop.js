@@ -30,6 +30,8 @@
     "pickandroll-drop-comeback": "routine",
     "pickandroll-drop-comeback-late": "routine_late",
     "pickandroll-drop-comeback-moves": "routine_moves",
+    // The private league's approved comeback (#565): its item is the approved request's alone.
+    "pickandroll-drop-approved": "routine_approved",
   };
   const DROP_THEN = {
     routine: { il: "pickandroll-il", moves: "pickandroll-moves" },
@@ -38,6 +40,8 @@
     panel: { il: "pickandroll-il-panel", moves: "pickandroll-moves-panel" },
     // A moves pass's comeback drop (#403) goes back to its chain, never on to an entry.
     routine_moves: { il: "pickandroll-il", moves: "pickandroll-moves" },
+    // An approved drop (#565) only goes back to its chain: nothing in the queue follows it.
+    routine_approved: null,
   };
   /** Yahoo's drop page (step 0c): the form, its stage, the row's button and the attribute naming
    * its player, the row's name link, and the confirm's submit. */
@@ -112,11 +116,12 @@
   /** Whether the run on record for the item (``record``, the worker's) rules it out of this
    * visit: a live drop submitted or holding (``dropHolds``) that day; otherwise a run of this mode
    * logged that day by this pass (``trigger``), so one pass takes each item once and a later pass
-   * retries a skip. */
+   * retries a skip. An approved request's run (#565) comes again each minute until it is settled:
+   * its skip, which submitted nothing, is tried again. */
   function ranToday(record, day, mode, trigger) {
     if (!record || record.day !== day) return false;
     if (record.mode === "live" && (!record.logged || dropHolds(record, trigger))) return true;
-    return record.mode === mode && record.trigger === trigger;
+    return trigger !== "routine_approved" && record.mode === mode && record.trigger === trigger;
   }
 
   /** The page as the content script read it (``{path, form, stage, rows: [{player, name,
@@ -310,6 +315,7 @@
    * move on my team page when it is behind one, else its add page, with the trigger's fragment;
    * null when the due answer lists neither (its add waits, or the drop did not land). */
   function dropNext(due, entry, trigger, site = "https://basketball.fantasysports.yahoo.com") {
+    if (DROP_THEN[trigger] === null) return null;
     const then = DROP_THEN[trigger] || DROP_THEN.routine;
     const at = (page, hash) => {
       const u = new URL(page, site);

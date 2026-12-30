@@ -156,9 +156,10 @@
   /** Whether the lineup run just logged (``run``, null when its log failed) wants the press after
    * it (``after_lineup``, #289): a live run with a swap set. The press is made from today's page
    * (``afterLineupUrl``), only after a later day's set, and still goes through the due's need
-   * rule, STOP, the mode and the same-day guard there. */
+   * rule, STOP, the mode and the same-day guard there. Never after an approved request's run
+   * (#565): it would write over the lineups the user set. */
   function pressAfterLineup(run) {
-    return Boolean(run && run.mode === "live" && (run.steps || []).some((x) => x.outcome === "set"));
+    return Boolean(run && run.mode === "live" && run.trigger !== "routine_approved" && (run.steps || []).some((x) => x.outcome === "set"));
   }
 
   /** Today's team page with the after-lineup fragment, from the due row's ``page`` (today's). */

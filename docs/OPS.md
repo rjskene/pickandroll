@@ -24,7 +24,7 @@ copied to the Mac; the routines open pages and the extension acts, no session cl
 | data | `~/pickandroll/data/`, the only copy that counts after cut-over; `data/routine/` holds the runner's marker, run logs, profile, downloads and screens |
 | the extension's worker | the profile keeps a compiled copy of the extension's background worker (`Default/Service Worker`) and runs it on every launch: `--load-extension` reads the manifest and the content scripts from the checkout again, never the worker. The runner drops that folder before a launch whenever the extension's files changed since the stamp in the profile (`.pickandroll-extension`); the sign-ins and the extension's own records are kept. Until that guard, the droplet ran the worker of 2026-10-29 under extension 0.11.2, and the first live late pass (2026-11-02) skipped every lineup set with "no answer from the extension" (#301) |
 | a lineup page | open thirty seconds (`LINEUP_WAIT_S`, as for Start Active): the extension posts the page about four seconds in, then sets each change and reads Yahoo's answer before the next. Eight seconds cut five of nine live late runs off mid-set on 2026-11-02 (#301); a run cut off leaves its record unlogged, the next visit logs it as failed a minute later, and the same pass does not set that league again that day |
-| settings | `~/.config/pickandroll/`: `ntfy_topic`, `ops_issue`, `routine.env` (the user's files; `install.sh` writes a README there) |
+| settings | `~/.config/pickandroll/`: `ntfy_topic`, `app_url`, `ops_issue`, `routine.env` (the user's files; `install.sh` writes a README there) |
 | the moves solve | every league's, the private one's included, keeps to the moves budget (`moves_budget_s` in the autopilot settings file, 90 s by default, read at each solve: no restart) and answers the best sets found by then, its `search.note` saying how many searches finished, and the `solve` step's detail naming the leagues the budget cut or whose search stopped on a cycle (#364); a solve whose client went stops and is never kept, and the Moves view never waits on one (#306). Measured 2026-11-03: the private league's solve takes 13.6 s here against 3.7 s on the Mac (each evaluation about four times slower on this host), the largest public league's 6.1 s. Before the budget, `--skip-solve 31822` in `ROUTINE_FLAGS` left that league's solve out here, after a run of 2026-10-29 went thirty minutes without finishing; once #306 merged, the cut-over's `ROUTINE_FLAGS=--skip-solve 31822` in `routine.env` was emptied by hand on this host, the file before kept beside it as `routine.env.pre-306` |
 
 `systemctl --user` over ssh needs the user manager's environment:
@@ -104,6 +104,18 @@ It is refused the same way while `tipcheck.mode` is `off` in `data/autopilot/exe
 which it is until the user sets it. Neither five-minute timer holds a deploy by being due; a
 check that is running does.
 
+The approvals' (#565, `pickandroll-routine@approve.timer`, every minute 07:00 to 22:59 Central)
+goes in once too, with a service file of its own beside the template's:
+
+```bash
+cp ~/pickandroll/ops/vm/pickandroll-routine@approve.service ~/pickandroll/ops/vm/pickandroll-routine@approve.timer ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now pickandroll-routine@approve.timer
+```
+
+That service has the template's lines and a `ConditionPathExists`: systemd skips the start, which is
+not a failure, unless `data/autopilot/approvals/run` exists, and the API keeps that file only while
+an approved request waits. Approvals are off until the user sets `private.approve` to `on` in
+`data/autopilot/executor.json`. Its timer holds no deploy by being due either.
+
 Every Chromium on the profile takes `data/routine/browser.lock` (`flock`, #355): the routines
 when their browser launches, and the sign-in browser (`ops/vm/signin_browser.py`), which
 refuses while a routine holds it. A routine that cannot have it waits (the pre-tip pass 15
@@ -136,6 +148,12 @@ status` on the host lists it (an HTTPS port of the host's MagicDNS name proxied 
 itself binds 127.0.0.1 and nothing opens a port on the public interface; a device off the
 tailnet reaches neither. Recreating the entry, should it be lost, is the user's command on the
 host (`tailscale serve --bg --https=<port> http://127.0.0.1:8000`, as the Tailscale operator).
+
+An approval's push (#565) has no link by default: it says "open the app: Approvals". For a link, the
+user puts the dashboard's address, `/app` included, on one line in `~/.config/pickandroll/app_url`,
+beside the ntfy topic. That is the user's choice alone, since ntfy's server then holds the private
+address with the message. It is read when a push goes out, never logged, and never in the
+repository. The phone must be on the tailnet to open the page either way.
 
 After a web PR merges, `update.sh` (or `install.sh`) rebuilds; the API serves the new files
 without a restart. During the soak the host's dashboard shows the host's own copy of `data/`

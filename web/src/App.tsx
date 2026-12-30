@@ -13,6 +13,7 @@ import ProgressScreen from "./components/ProgressScreen";
 import HistoryScreen from "./components/HistoryScreen";
 import QueueScreen from "./components/QueueScreen";
 import SeasonScreen from "./components/SeasonScreen";
+import ApproveScreen from "./components/ApproveScreen";
 import ExplainScreen from "./explain/ExplainScreen";
 import Wordmark from "./components/Wordmark";
 import { RoomFeed, SyncButton } from "./components/YahooSync";
@@ -215,6 +216,8 @@ export default function App() {
   const [record, setRecord] = useState(() => location.pathname === view("history"));
   // The Explain screen (#283) at /explain, its place (track and step) in the hash.
   const [explain, setExplain] = useState(() => location.pathname === view("explain"));
+  // The approval page (#565) at /approve, opened from a push's link on the phone.
+  const [approve, setApprove] = useState(() => location.pathname === view("approve"));
   const [solveEvents, setSolveEvents] = useState<SolveEvent[]>([]);
   const [survival, setSurvival] = useState<SurvivalEvent | null>(null);
   // The extension's latest events from the room, oldest first, since this page opened.
@@ -245,7 +248,7 @@ export default function App() {
 
   // A live room opens straight into its draft the first time the page loads without a session
   // (#74); "switch draft" comes back to the landing page and stays there.
-  const autoOpened = useRef(!!sessionId || !!leagueId || progress || queue || record || explain);
+  const autoOpened = useRef(!!sessionId || !!leagueId || progress || queue || record || explain || approve);
   const rooms = useQuery({ queryKey: ["rooms"], queryFn: api.rooms, enabled: !sessionId, refetchInterval: 5000 });
   useEffect(() => {
     if (autoOpened.current || sessionId || !rooms.data) return;
@@ -261,10 +264,10 @@ export default function App() {
     if (leagueId && !sessionId) url.searchParams.set("league", leagueId);
     else url.searchParams.delete("league");
     url.pathname =
-      sessionId || leagueId ? BASE_PATH : progress ? view("progress") : queue ? view("queue") : record ? view("history") : explain ? view("explain") : BASE_PATH;
+      sessionId || leagueId ? BASE_PATH : progress ? view("progress") : queue ? view("queue") : record ? view("history") : explain ? view("explain") : approve ? view("approve") : BASE_PATH;
     if (!explain) url.hash = "";
     history.replaceState(null, "", url);
-  }, [sessionId, leagueId, progress, queue, record, explain]);
+  }, [sessionId, leagueId, progress, queue, record, explain, approve]);
 
   // Live feed: any pick (manual, simulated or from Yahoo) invalidates the board, picks and
   // session; a finished background solve invalidates the recommendation and the score. A Yahoo
@@ -372,7 +375,9 @@ export default function App() {
     setQueue(false);
     setRecord(false);
     setExplain(false);
+    setApprove(false);
   };
+  if (!sessionId && approve) return <ApproveScreen onHome={goHome} />;
   if (!sessionId && leagueId)
     return (
       <SeasonScreen key={leagueId} league={leagueId} view={leagueView ?? undefined} onBack={leaveLeague} onHome={goHome} onLeague={openLeague} onProgress={openProgress} onExplain={openExplain} />
@@ -382,7 +387,7 @@ export default function App() {
   if (!sessionId && record) return <HistoryScreen onBack={() => setRecord(false)} onOpenLeague={(league) => openLeague(league)} onProgress={openProgress} onExplain={openExplain} />;
   if (!sessionId && explain) return <ExplainScreen onBack={() => setExplain(false)} onProgress={openProgress} />;
   if (!sessionId || !session.data)
-    return <Landing onOpenLeague={openLeague} onOpenSession={setSessionId} onProgress={openProgress} onQueue={openQueue} onHistory={openHistory} onExplain={openExplain} error={session.error} />;
+    return <Landing onOpenLeague={openLeague} onOpenSession={setSessionId} onProgress={openProgress} onQueue={openQueue} onHistory={openHistory} onExplain={openExplain} onApprove={() => setApprove(true)} error={session.error} />;
   return (
     <DraftProvider
       session={session.data}
