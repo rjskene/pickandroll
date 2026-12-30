@@ -5141,6 +5141,11 @@ def register(
         """The next safe lineup fix to run, and the pushes of the ones made (#565)."""
         return await asyncio.to_thread(approving, lambda: season_fixes.check(service))
 
+    @app.post("/autopilot/private/fixes/owed")
+    async def post_fixes_owed() -> dict[str, Any]:
+        """The pushes of the fixes made, and no fix to run (#565)."""
+        return await asyncio.to_thread(approving, lambda: season_fixes.check(service, run=False))
+
     @app.post("/autopilot/private/fixes/{rid}/settle")
     async def post_fix_settle(rid: str = approval_id) -> dict[str, Any]:
         """What a fix's run did, from its log (#565)."""

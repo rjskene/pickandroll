@@ -817,6 +817,7 @@ def pretip(ctx: Context, api: str) -> None:
     STOP too, sends the private league's warning when one is due (#565, :func:`private_warn`)."""
     api_check(ctx)
     if (ctx.data_dir / "autopilot" / "STOP").exists():
+        private_fixes(ctx, run=False)  # a change made and not told of
         private_warn(ctx)  # STOP holds the clicks, never a warning (#565)
     stop_check(ctx)
     code, due, _ = ctx.get("/autopilot/pretip/due", 60)
@@ -824,6 +825,7 @@ def pretip(ctx: Context, api: str) -> None:
         ctx.report.failed("pretip_due", f"the due route answered {code}")
         return
     if not due.get("due") or due.get("push_only"):
+        private_fixes(ctx, run=False)
         private_warn(ctx)  # else once the slate's pages are read
     _pretip_missed(ctx, due.get("missed") or [])
     if not due.get("due") and ctx.report.find("pretip_missed") is not None:
@@ -949,13 +951,33 @@ def fixes_mode(ctx: Context) -> str:
     return word if word in ("watch", "on") else "off"
 
 
-def private_fixes(ctx: Context) -> None:
+def fixes_owed(ctx: Context) -> bool:
+    """Whether a lineup fix of today may still owe its push: the API's day file has one handed out
+    or made and not pushed. A run cut short after the click leaves one."""
+    path = ctx.data_dir / "autopilot" / "fixes" / f"{ctx.now().date().isoformat()}.json"
+    try:
+        rows = json.loads(path.read_text())["fixes"]
+        return any(
+            r["mode"] == "on"
+            and r["pushed_at"] is None
+            and r["state"] in ("open", "set", "failed", "unread")
+            for r in rows
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def private_fixes(ctx: Context, run: bool = True) -> None:
     """The private league's safe lineup fixes (#565): the API names the next one, my team page is
     opened on its fragment, where the extension makes it (``watch``: logs it, clicking nothing),
     and the API reads from the log what became of it; then the next. Each change made is pushed.
-    Off, there is no step. The step has counts only: names never reach a report."""
+    ``run`` false (STOP, or no slate due), or the switch off since: no page is opened, and there is
+    a step only when a change may still owe its push. After a page or a settle that failed the
+    owed ones are asked for once more, so a change made is told of in the same pass. The step has
+    counts only: names never reach a report."""
     word = fixes_mode(ctx)
-    if word == "off":
+    run = run and word != "off"
+    if not run and not fixes_owed(ctx):
         return
     name = "fixes"
     if ctx.dry_run or not ctx.posting:
@@ -964,9 +986,12 @@ def private_fixes(ctx: Context) -> None:
     states: list[str] = []
     bad: list[str] = []
     sent, reason = 0, None
-    for n in range(FIX_RUNS + 1):
+    n = 0
+    while True:
+        run = run and n < FIX_RUNS
+        route = "check" if run else "owed"
         try:
-            code, body, _ = ctx.post_json("/autopilot/private/fixes/check", None, 180)
+            code, body, _ = ctx.post_json(f"/autopilot/private/fixes/{route}", None, 180)
         except Unreachable as exc:
             code, body = str(exc)[:200], None
         if code != 200 or not isinstance(body, dict):
@@ -978,12 +1003,14 @@ def private_fixes(ctx: Context) -> None:
             if detail and detail not in bad:
                 bad.append(detail)
         reason, x = body.get("reason"), body.get("run")
-        if not isinstance(x, dict) or n == FIX_RUNS:
+        if not run or not isinstance(x, dict):
             break
+        n += 1
         rid, page = str(x.get("id")), str(x.get("page"))
         if not league_page_ok(PRIVATE_LEAGUE, page):
             bad.append("the page is not the private league's own: not opened")
-            break
+            run = False
+            continue
         openings = [Opening(PRIVATE_LEAGUE, "fix", page, FIX_WAIT_S)]
         if word == "on":
             # Today's page once more: the result as Yahoo shows it, for the next fix and the
@@ -992,14 +1019,16 @@ def private_fixes(ctx: Context) -> None:
             openings.append(Opening(PRIVATE_LEAGUE, "read", again, PAGE_WAIT_S))
         if not browser_pass(ctx, "fixed", openings):
             bad.append("the page did not open")
-            break
+            run = False
+            continue
         try:
             code, body, _ = ctx.post_json(f"/autopilot/private/fixes/{rid}/settle", None, 120)
         except Unreachable as exc:
             code, body = str(exc)[:200], None
         if code != 200 or not isinstance(body, dict):
             bad.append(f"the settle route answered {code}")
-            break
+            run = False
+            continue
         states.append(str(body.get("state")))
     counts = ", ".join(f"{states.count(s)} {s}" for s in dict.fromkeys(states))
     said = f"{word}: {counts or reason or 'nothing to fix'}; {sent} pushed"

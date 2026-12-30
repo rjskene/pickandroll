@@ -472,6 +472,125 @@ def test_a_run_whose_log_was_lost_counts_as_made_once_the_item_is_gone(client):
     assert push["id"] == rid and "was not read" in push["markdown"]
 
 
+def cut_short(client, *, logged) -> tuple[str, int]:
+    """A fix made on the page whose run never got to settle: a healthy player off IL."""
+    k = one(client, "BN")
+    roster_said(client, {k: None}, {k: "IL"})
+    rid = check(client)["run"]["id"]
+    done = moves(steps(client, rid))
+    page(client, NOW + timedelta(minutes=1), slots={k: "BN"})
+    clock(client, NOW + timedelta(minutes=2))
+    if logged:
+        assert log(client, rid, done).status_code == 200
+    return rid, k
+
+
+@pytest.mark.parametrize("held", [None, "STOP", "off"])
+@pytest.mark.parametrize("logged", [True, False])
+def test_a_change_made_and_never_settled_is_pushed_once_and_not_made_again(client, logged, held):
+    """The run died after the click, or the settle did not answer. STOP and the switch off hold
+    the clicks, never the word that a change was made."""
+    rid, k = cut_short(client, logged=logged)
+    if held == "STOP":
+        (autopilot_dir(client.data_dir) / "STOP").write_text("")
+    elif held == "off":
+        switch(client, "off")
+    out = check(client)
+    [push] = out["push"]
+    [row] = fx.read_day(client.data_dir, nba_today(NOW))
+    assert (out["run"], push["id"], row["state"]) == (None, rid, "set" if logged else "unread")
+    assert ("Lineup changed" if logged else "not confirmed") in push["title"]
+    assert client.post(f"{BASE}/{rid}/pushed").status_code == 200
+    # Lifted, and undone by the user: the app leaves it alone, and does not push again.
+    (autopilot_dir(client.data_dir) / "STOP").unlink(missing_ok=True)
+    switch(client)
+    for minutes in (20, 60):
+        page(client, NOW + timedelta(minutes=minutes), slots={k: "IL"})
+        clock(client, NOW + timedelta(minutes=minutes + 1))
+        out = check(client)
+        assert (out["run"], out["push"]) == (None, [])
+
+
+def test_a_logged_run_never_settled_is_not_made_again_when_undone_before_the_next_look(client):
+    rid, k = cut_short(client, logged=True)
+    page(client, NOW + timedelta(minutes=20), slots={k: "IL"})
+    clock(client, NOW + timedelta(minutes=21))
+    out = check(client)
+    assert out["run"] is None and [p["id"] for p in out["push"]] == [rid]
+
+
+def test_an_older_runs_log_does_not_hide_a_later_lost_one(client):
+    """The first run clicked nothing and said so; the second made the change and its log was lost."""
+    k = one(client, "BN")
+    roster_said(client, {k: None}, {k: "IL"})
+    rid = check(client)["run"]["id"]
+    log(client, rid, moves(steps(client, rid)), "skipped")
+    clock(client, NOW + timedelta(minutes=11))
+    assert check(client)["run"]["id"] == rid
+    page(client, NOW + timedelta(minutes=12), slots={k: "BN"})
+    clock(client, NOW + timedelta(minutes=13))
+    [push] = check(client)["push"]
+    assert push["id"] == rid and "not confirmed" in push["title"]
+
+
+def test_an_older_runs_log_is_not_read_as_the_new_ones(client):
+    """Nothing to do at first, then the item came back: the second run's log is still to come."""
+    k = one(client, "BN")
+    roster_said(client, {k: None}, {k: "IL"})
+    rid = check(client)["run"]["id"]
+    log(client, rid, [], "nothing_to_do")
+    assert settle(client, rid) == "gone"
+    clock(client, NOW + timedelta(minutes=11))
+    assert check(client)["run"]["id"] == rid
+    assert settle(client, rid) == "open"
+
+
+def test_an_item_not_seen_because_the_day_is_closed_is_not_taken_for_a_lost_run(
+    client, monkeypatch
+):
+    k = one(client, "BN")
+    roster_said(client, {k: None}, {k: "IL"})
+    assert check(client)["run"] is not None
+    # The day's games are not read, so the list may lack the item: nothing says it was made.
+    monkeypatch.setattr(fx, "closed", lambda service, t: "the day's games are not read")
+    monkeypatch.setattr(type(client.app.state.seasons), "_obvious", no_items(client))
+    assert check(client)["push"] == []
+    [row] = fx.read_day(client.data_dir, nba_today(NOW))
+    assert row["state"] == "open"
+
+
+def no_items(client):
+    real = type(client.app.state.seasons)._obvious
+    return lambda self, league, lineup=None: ([], real(self, league, lineup)[1])
+
+
+def test_switched_off_with_a_push_owed_makes_no_other_fix(client):
+    rid, _ = cut_short(client, logged=True)
+    roster_said(client, {starter(client): "O"})
+    switch(client, "off")
+    out = check(client)
+    assert out["run"] is None and [p["id"] for p in out["push"]] == [rid]
+    assert len(fx.read_day(client.data_dir, nba_today(NOW))) == 1
+
+
+def test_a_page_that_never_logs_is_handed_out_three_times_at_most(client):
+    k = one(client, "BN")
+    roster_said(client, {k: None}, {k: "IL"})
+    runs = []
+    for n in range(5):
+        clock(client, NOW + timedelta(minutes=11 * n))
+        runs.append(check(client)["run"] is not None)
+    assert runs == [True, True, True, False, False]
+
+
+def test_the_owed_route_hands_out_no_fix(client):
+    k = one(client, "BN")
+    roster_said(client, {k: None}, {k: "IL"})
+    r = client.post(f"{BASE}/owed")
+    assert r.status_code == 200 and (r.json()["run"], r.json()["push"]) == (None, [])
+    assert fx.read_day(client.data_dir, nba_today(NOW)) == []
+
+
 def test_a_push_goes_out_once(client):
     k = one(client, "BN")
     roster_said(client, {k: None}, {k: "IL"})

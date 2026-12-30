@@ -51,7 +51,7 @@ FRAGMENT = "pickandroll-lineup-fix"
 DIR = "fixes"
 OFF, WATCH, ON = "off", "watch", "on"
 #: ``open``: to run, or to run again. ``set``: made. ``failed``: clicked, and not confirmed.
-#: ``unread``: its page opened, no log came, and the item is gone. ``watched``: logged by a dry
+#: ``unread``: its page was handed out, no log came, and the item is gone. ``watched``: logged by a dry
 #: run. ``gone``: no longer needed. ``left``: nothing clicked in :data:`ATTEMPTS` runs.
 OPEN, SET, FAILED, UNREAD = "open", "set", "failed", "unread"
 WATCHED, GONE, LEFT = "watched", "gone", "left"
@@ -261,7 +261,7 @@ def _due(
         row = next((r for r in mine if r["key"] == x["key"]), None)
         if row is None:
             return x
-        if row["state"] not in (OPEN, GONE):
+        if row["state"] not in (OPEN, GONE) or row["tried"] >= ATTEMPTS:
             continue
         tried = auto._at(row["tried_at"])
         if tried is None or t.now - tried >= RETRY:
@@ -270,14 +270,18 @@ def _due(
 
 
 # --------------------------------------------------------------------------- the routine's look
-def check(service: Any) -> dict[str, Any]:
-    """The next fix to run, as ``run`` (its id and page), and the pushes of the ones made. Off, or
-    under STOP, nothing runs; a push still owed goes out."""
+def check(service: Any, run: bool = True) -> dict[str, Any]:
+    """The next fix to run, as ``run`` (its id and page), and the pushes of the ones made.
+
+    First every fix of today still open is read from its log, so one whose run was cut short after
+    the click counts as made, is pushed, and is never made again. That, and a push still owed, hold
+    under STOP and with the knob off too: they click nothing, and the user is told of every change.
+    Off, under STOP or with ``run`` false, no fix is handed out."""
     league, word = service.private_league(), mode(service.data_dir)
     out: dict[str, Any] = {"mode": word, "league": league, "reason": None, "run": None, "push": []}
-    if league is None or word == OFF:
-        return out
     today, now = service.nba_day(), service.clock()
+    if league is None or (word == OFF and not read_day(service.data_dir, today)):
+        return out
     t = ar.table(service, league)
     fixes, why = found(service, t), closed(service, t)
     keys = {x["key"] for x in t.items}
@@ -285,9 +289,13 @@ def check(service: Any) -> dict[str, Any]:
     with _lock:
         rows = read_day(service.data_dir, today)
         for r in rows:
-            # Its page opened, its log never came and the item is gone: it may have been made.
-            lost = r["state"] == OPEN and r["mode"] == ON and r["tried"] and why is None
-            if lost and r["key"] not in keys and not logged.get(r["id"]):
+            if r["state"] != OPEN:
+                continue
+            runs = logged.get(r["id"], [])
+            if len(runs) > r["logs"]:
+                r.update(_became(r, runs, t.players))
+            elif r["mode"] == ON and r["key"] not in keys and why is None:
+                # Its page was handed out, no log came and the item is gone: it may have been made.
                 r["state"] = UNREAD
         out["push"] = [
             {"id": r["id"], **dict(zip(("title", "markdown"), words(r), strict=True))}
@@ -295,16 +303,19 @@ def check(service: Any) -> dict[str, Any]:
             if r["mode"] == ON and r["state"] in MADE and r["pushed_at"] is None
         ]
         team = service._base(league)[0].my_team_id
-        if auto.stopped(service.data_dir):
+        if word == OFF:
+            out["reason"] = "the lineup fixes are off"
+        elif auto.stopped(service.data_dir):
             out["reason"] = "STOP is on"
         elif team is None:
             out["reason"] = "no team of mine in this league"
         else:
             out["reason"] = why
-            x = _due(rows, fixes, word, t)
+            x = _due(rows, fixes, word, t) if run else None
             if x is not None:
                 rid = fix_id(today, word, x["key"])
-                rows = [r for r in rows if r["id"] != rid] + [_row(rows, rid, word, x, now)]
+                row = _row(rows, rid, word, x, now, len(logged.get(rid, [])))
+                rows = [r for r in rows if r["id"] != rid] + [row]
                 page = f"{public.team_url(league, team, today)}#{FRAGMENT}@{rid}"
                 out["run"] = {"id": rid, "page": page}
         if rows:
@@ -313,8 +324,15 @@ def check(service: Any) -> dict[str, Any]:
 
 
 def _row(
-    rows: Sequence[Mapping[str, Any]], rid: str, word: str, x: Mapping[str, Any], now: datetime
+    rows: Sequence[Mapping[str, Any]],
+    rid: str,
+    word: str,
+    x: Mapping[str, Any],
+    now: datetime,
+    logs: int,
 ) -> dict[str, Any]:
+    """A fix as its page is handed out: ``tried`` counts this page, ``logs`` the logs before it, so
+    an older run's log is never read as this one's."""
     before = next((r for r in rows if r["id"] == rid), None)
     return {
         "id": rid,
@@ -327,7 +345,8 @@ def _row(
         "moves": [],
         "state": OPEN,
         "reason": None,
-        "tried": before["tried"] if before is not None else 0,
+        "tried": (before["tried"] if before is not None else 0) + 1,
+        "logs": logs,
         "tried_at": now.isoformat(),
         "pushed_at": None,
     }
@@ -430,8 +449,18 @@ def settle(service: Any, rid: str) -> dict[str, Any]:
     if row["state"] != OPEN or league is None:
         return {"id": rid, "state": row["state"]}
     runs = _runs(service, league, today).get(rid, [])
-    names = service.lineup(league, None, None)["players"]
-    tried = row["tried"] + 1
+    over = _became(row, runs, service.lineup(league, None, None)["players"])
+    _change(service.data_dir, today, rid, **over)
+    return {"id": rid, "state": over["state"]}
+
+
+def _became(
+    row: Mapping[str, Any],
+    runs: Sequence[Mapping[str, Any]],
+    names: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    """What became of an open fix by its logs since its page was last handed out."""
+    runs = runs[row["logs"] :]
     last = runs[-1] if runs else None
     done = next((r for r in runs if r["outcome"] == "set"), None)
     bad = next((r for r in runs if r["outcome"] == "failed"), None)
@@ -443,13 +472,9 @@ def settle(service: Any, rid: str) -> dict[str, Any]:
     elif last is not None and last["outcome"] == "nothing_to_do":
         state = GONE
     else:
-        state = LEFT if tried >= ATTEMPTS and last is not None else OPEN
+        state = LEFT if row["tried"] >= ATTEMPTS and last is not None else OPEN
     moves = [_moved(s, names) for s in (ran or {}).get("steps") or () if s["outcome"] == "set"]
-    reason = ar._why(ran or last or {})
-    _change(
-        service.data_dir, today, rid, state=state, tried=tried, moves=moves or [], reason=reason
-    )
-    return {"id": rid, "state": state}
+    return {"state": state, "moves": moves, "reason": ar._why(ran or last or {})}
 
 
 def _moved(s: Mapping[str, Any], names: Mapping[str, Mapping[str, Any]]) -> str:

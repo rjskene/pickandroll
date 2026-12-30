@@ -12,6 +12,7 @@ from pickandroll.routine.routines import FIX_RUNS, run
 from tests.test_pretip import pretip_answers, pretip_ctx
 
 CHECK = ("POST", "/autopilot/private/fixes/check")
+OWED = ("POST", "/autopilot/private/fixes/owed")
 ONE, TWO = "0a1b2c3d", "11112222"
 
 
@@ -33,7 +34,7 @@ def done(*push, reason=None):
 PUSH = {"id": ONE, "title": "Lineup changed: Player 7 from IL to BN", "markdown": "- Player 7\n"}
 
 
-def pretip(tmp_path, checks, word="on", push=(True, "pushed"), due=None, settle=200):
+def pretip(tmp_path, checks, word="on", push=(True, "pushed"), due=None, settle=200, owed=()):
     if word is not None:
         (tmp_path / "autopilot").mkdir(exist_ok=True)
         (tmp_path / "autopilot" / "executor.json").write_text(
@@ -41,6 +42,7 @@ def pretip(tmp_path, checks, word="on", push=(True, "pushed"), due=None, settle=
         )
     answers, left = pretip_answers(due), list(checks)
     answers[CHECK] = lambda body: (200, left.pop(0) if len(left) > 1 else left[0])
+    answers[OWED] = (200, done(*owed))
     for rid in (ONE, TWO):
         answers["POST", f"/autopilot/private/fixes/{rid}/settle"] = (settle, {"state": "set"})
         answers["POST", f"/autopilot/private/fixes/{rid}/pushed"] = (200, {})
@@ -109,9 +111,12 @@ def test_nothing_to_fix_says_why_and_opens_nothing(tmp_path):
 
 
 def test_one_pass_makes_a_few_fixes_at_most(tmp_path):
-    ctx, _, b, _ = pretip(tmp_path, [go(ONE)])
+    ctx, api, b, _ = pretip(tmp_path, [go(ONE)])
     run("pretip", ctx, "http://api")
     assert len(fixes(b)) == FIX_RUNS
+    # The last look hands out no page that would not be opened.
+    asked = [p for p in api.paths("POST") if p in (CHECK[1], OWED[1])]
+    assert asked == [CHECK[1]] * FIX_RUNS + [OWED[1]]
 
 
 def test_a_page_of_another_league_is_not_opened(tmp_path):
@@ -129,6 +134,7 @@ def test_a_failure_is_said_and_the_suggestions_still_go(tmp_path, what):
         [go(ONE), done(PUSH)],
         push=(False, "ntfy answered 500") if what == "push" else (True, "pushed"),
         settle=500 if what == "settle" else 200,
+        owed=[PUSH] if what == "push" else [],
     )
     report = run("pretip", ctx, "http://api")
     assert report.find("fixes").status == "failed"
@@ -144,3 +150,49 @@ def test_stop_and_a_slate_that_is_not_due_fix_nothing(tmp_path):
     run("pretip", ctx2, "http://api")
     assert fixes(b) == fixes(b2) == []
     assert CHECK[1] not in api.paths("POST") + api2.paths("POST")
+
+
+def owes(tmp_path, state="open", pushed=None, word="on"):
+    folder = tmp_path / "autopilot" / "fixes"
+    folder.mkdir(parents=True)
+    row = {"id": ONE, "mode": word, "state": state, "pushed_at": pushed}
+    (folder / "2026-11-09.json").write_text(json.dumps({"fixes": [row]}))
+
+
+def test_a_settle_that_fails_is_pushed_in_the_same_pass_and_nothing_more_is_run(tmp_path):
+    ctx, api, b, sent = pretip(tmp_path, [go(ONE), go(TWO)], settle=500, owed=[PUSH])
+    report = run("pretip", ctx, "http://api")
+    assert fixes(b) == [page(ONE)]
+    assert [t for t, high in sent if high] == [PUSH["title"]]
+    assert f"/autopilot/private/fixes/{ONE}/pushed" in api.paths("POST")
+    step = report.find("fixes")
+    assert step.status == "failed" and "1 pushed; the settle route answered 500" in step.detail
+
+
+@pytest.mark.parametrize("held", ["due", "not due", "STOP", "off"])
+def test_a_change_a_dead_pass_left_is_pushed_by_the_next_one(tmp_path, held):
+    """Five minutes later at the latest: with a slate due or none, under STOP and switched off."""
+    owes(tmp_path)
+    if held == "STOP":
+        (tmp_path / "autopilot" / "STOP").write_text("")
+    ctx, api, b, sent = pretip(
+        tmp_path,
+        [done(PUSH)],
+        word="off" if held == "off" else "on",
+        due={"due": False, "reason": "no"} if held == "not due" else None,
+        owed=[PUSH],
+    )
+    report = run("pretip", ctx, "http://api")
+    assert [t for t, high in sent if high] == [PUSH["title"]] and fixes(b) == []
+    assert (OWED[1] in api.paths("POST")) is (held != "due")
+    assert report.find("fixes").status == "ok"
+
+
+@pytest.mark.parametrize(
+    "row", [{"state": "set", "pushed": "x"}, {"state": "gone"}, {"word": "watch"}]
+)
+def test_nothing_owed_asks_nothing_when_no_slate_is_due(tmp_path, row):
+    owes(tmp_path, **row)
+    ctx, api, _, _ = pretip(tmp_path, [go(ONE)], due={"due": False, "reason": "no"})
+    report = run("pretip", ctx, "http://api")
+    assert report.find("fixes") is None and OWED[1] not in api.paths("POST")

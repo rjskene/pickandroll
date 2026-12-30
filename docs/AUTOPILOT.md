@@ -1445,13 +1445,20 @@ warning and the solve, so those start from the roster as fixed.
     that too.
   - Today's page is read again after the run, so the next fix and the warning see the result.
   - Without a fix's id, every route still answers that the private league is never touched.
+- *A run cut short after the click* loses nothing. Each look first reads today's open fixes from
+  their logs: a change made is recorded and pushed, and is not made again. One whose log never came
+  counts as made once its item is gone, and its push says it was not confirmed. The pre-tip check
+  asks for such a push every five minutes, with no slate due, under STOP and with the switch off
+  since. That look clicks nothing.
 - *The push*, at high priority, says what moved and why. A click whose result was not read says so and
   asks the user to look. A change that was not made is not pushed: the warning still covers it.
 - *The knob* is `private.lineup` in `data/autopilot/executor.json`, read at request time: `off`
   unless it says `watch` or `on`. `watch` opens the page and logs what it would set; it clicks nothing
-  and pushes nothing. STOP stops both. The pass runs only while `pretip.enabled` is on.
+  and pushes nothing. STOP stops both; only a push still owed goes out. The pass runs only while
+  `pretip.enabled` is on.
 - *The day file* is `data/autopilot/fixes/<date>.json`. The run report's `fixes` step has counts and
-  no names. The routes are `POST /autopilot/private/fixes/check` and `.../{id}/settle` and `/pushed`.
+  no names. The routes are `POST /autopilot/private/fixes/check` (the next fix, and the pushes),
+  `.../owed` (the pushes alone), `.../{id}/settle` and `.../{id}/pushed`.
 
 **The browser profile's lock (#355).** Every routine takes `data/routine/browser.lock` (`flock`)
 when its browser launches and gives it back at close; the process ending gives it back too. The
