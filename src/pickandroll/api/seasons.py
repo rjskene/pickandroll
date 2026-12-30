@@ -3099,8 +3099,11 @@ class SeasonService:
             # A dated page of mine read after the roster: its statuses, for the lineup (#560).
             newer = season_lineup.page_statuses(parts, season.settings.my_team_id, today)
             newer |= statuses or {}
-            fresh = season_lineup.on_page(built, newer) if newer else built
-            return season_lineup.payload(fresh, season, today, week, is_public, begun)
+            # The same page's slots: an IL move since the roster read (#563).
+            held = season_lineup.page_held(parts, season.settings.my_team_id, today)
+            fresh = season_lineup.on_page(built, newer, held) if newer else built
+            off = frozenset(k for k, on in held.items() if on)
+            return season_lineup.payload(fresh, season, today, week, is_public, begun, off)
 
         out = self.moves_cache.get(key, make)
         if out is None:
