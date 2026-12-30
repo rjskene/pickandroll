@@ -22,6 +22,10 @@ export function headOf(r: ApprovalRequest): { text: string; tone: Tone } {
 
 /** What happened or happens next, one line; null for an open request, whose choices say it. */
 export function detailOf(r: ApprovalRequest): string | null {
+  if (r.partial && r.state !== "done" && r.state !== "approved") {
+    // The drop is made and the runs are over: what is left is the user's.
+    return `${r.reason ?? "No run finished before the game began"}. The app has stopped trying: move ${r.player} yourself in Yahoo.`;
+  }
   switch (r.state) {
     case "open":
       return null;

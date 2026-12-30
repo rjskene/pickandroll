@@ -297,7 +297,7 @@ def words(r: Mapping[str, Any], stage: str, t: Table) -> tuple[str, str]:
         )
     return (
         f"Not done: {who} is still on {r['slot']}",
-        f"- The app has no record of a drop: {why}\n- Check your roster in Yahoo before you do it yourself.\n",
+        f"- The app could not confirm a drop: {why}\n- Check your roster in Yahoo before you do it yourself.\n",
     )
 
 

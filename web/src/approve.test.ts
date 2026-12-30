@@ -18,6 +18,10 @@ test("a drop that landed alone is said first, until the player is back", () => {
   assert.equal(headOf(request("approved", half)).text, "Player B is dropped, Player A is not back yet");
   assert.match(detailOf(request("approved", half)) ?? "", /Yahoo said no.*nobody else is dropped/);
   assert.equal(headOf(request("failed", half)).tone, "bad");
+  for (const state of ["failed", "expired", "changed"] as const) {
+    const r = request(state, { ...half, answered_at: "x", reason: state === "expired" ? null : "Yahoo said no" });
+    assert.match(detailOf(r) ?? "", /stopped trying: move Player A yourself in Yahoo/, state);
+  }
   assert.equal(headOf(request("done", { ...half, reason: "Player A is back" })).text, "Done");
 });
 
