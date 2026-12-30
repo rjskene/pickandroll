@@ -521,7 +521,16 @@ def test_the_public_digest_never_names_an_approved_comeback(client, asked):
 @pytest.mark.parametrize("outcome, end", [("dropped", "failed"), ("unconfirmed", "expired")])
 def test_no_second_drop_is_asked_after_one_made_or_unread(client, asked, monkeypatch, outcome, end):
     _, r, _ = asked
-    first, other = (o["drop"] for o in r["options"][:2])
+    first = r["options"][0]["drop"]
+    # Somebody the request did not offer, whom a new one could.
+    service = client.app.state.seasons
+    offered = {o["drop"] for o in r["options"]}
+    t = run.table(service, LEAGUE)
+    other = next(
+        k
+        for k in sorted(t.active - offered - {r["player"]})
+        if k in run.drops_for(service, t, r["player"], k)
+    )
     reply(client, r)
     clock(client, NOW + timedelta(minutes=2))
     assert drop_run(client, r, outcome).status_code == 200
@@ -537,7 +546,6 @@ def test_no_second_drop_is_asked_after_one_made_or_unread(client, asked, monkeyp
     assert request(client)["state"] == end
 
     # The model now names somebody else for the same comeback.
-    service = client.app.state.seasons
     real = service.lineup
 
     def lineup(*a, **kw):
