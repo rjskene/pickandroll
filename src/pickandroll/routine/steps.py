@@ -37,8 +37,9 @@ SOLVE_TIMEOUT_S = 300.0
 
 RunScript = Callable[[Sequence[str]], tuple[int, str, str]]
 Poster = Callable[[int, Path], tuple[int, str]]
-#: The user's private push channel (#355): ``(title, text)`` to (ok, detail).
-Pusher = Callable[[str, str], tuple[bool, str]]
+#: The user's private push channel (#355): ``(title, text)`` to (ok, detail), with ``high`` and
+#: ``at`` for a warning (#565).
+Pusher = Callable[..., tuple[bool, str]]
 
 
 class Stopped(RuntimeError):

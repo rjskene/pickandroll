@@ -352,6 +352,7 @@ def pretip_answers(due=None, pretip=None, solve=200, runs=None):
     }
     out = {
         ("GET", "/seasons"): (200, []),
+        ("GET", "/autopilot/private/warn"): (200, {"on": True, "items": [], "push": None}),
         ("GET", "/autopilot/pretip/due"): (200, due),
         ("GET", "/seasons/31822"): (200, {"num_teams": 2, "updated_at": "x", "fetched": {}}),
         ("GET", "/seasons/31822/lineup"): (200, {"needs": []}),

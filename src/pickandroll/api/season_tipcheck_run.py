@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -22,7 +22,7 @@ from ..season import weekly as wk
 from ..season.state import lineup_key, roster_key
 from ..sources import schedule as nba_schedule
 from ..sources.yahoo import public
-from . import leagues, season_autopilot, season_lineup, season_moves, season_private
+from . import leagues, season_autopilot, season_lineup, season_moves, season_obvious, season_private
 from . import season_tipcheck as tc
 from .season_moves import Built
 from .seasons import SCHEDULE_DIR, load_parts, nba_today
@@ -244,6 +244,7 @@ def _private(
     )
     if short and closed:
         text += f"No pickup: {CLOSED_LATE}.\n"
+    text = _obvious(service, league, lineup, today, {n["player"] for n in told}) + text
     return {
         "league": league,
         "news": [{"player": n["player"], "out": n["out"]} for n in told],
@@ -251,6 +252,30 @@ def _private(
         "markdown": text,
         "pickup": (short and not closed) or bool(day["pickup_owed"]),
     }
+
+
+def _obvious(
+    service: SeasonService,
+    league: str,
+    lineup: dict[str, Any],
+    today: date,
+    told: Collection[int],
+) -> str:
+    """The obvious items that open the push (#565), on the lineup just judged: those the news
+    (``told``) and the changes listed below it do not already cover."""
+    if not season_obvious.warn_on(service.data_dir):
+        return ""
+    try:
+        found, _ = service._obvious(league, lineup)
+    except Exception as exc:  # noqa: BLE001 - the news still goes, and says what is missing
+        LOG.warning("league %s: no obvious list: %s: %s", league, type(exc).__name__, exc)
+        return "The roster check failed: look at your IL yourself.\n\n"
+    lines = [
+        season_obvious.line(x, lineup["players"], today)
+        for x in found
+        if x["kind"] in (season_obvious.CLEARED, season_obvious.IL) and x["player"] not in told
+    ]
+    return "\n".join(["Do first:", *lines, "", ""]) if lines else ""
 
 
 def _steps(
