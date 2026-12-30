@@ -103,8 +103,13 @@ def test_the_private_league_plans_from_the_next_matchup_on_its_adds(client, spen
     assert b["plan_ahead"] == m["plan_ahead"]
     assert [(x["add"], x["drop"]) for x in b["set"]] == passing
     assert [(x["add"], x["drop"]) for x in t["moves"]] == passing
+    # The push opens with the obvious list (#565: an O player fits the open IL slot), then its own.
     lines = t["markdown"].splitlines()
-    assert lines[1].startswith("- for Mon Oct 26, when the adds reset: this week's adds are spent")
+    assert [x["kind"] for x in t["obvious"]] == ["il"] and lines[0] == "Do first:"
+    head = lines.index("League 100001, pre-tip suggestions for Wed Oct 21:")
+    assert lines[head + 1].startswith(
+        "- for Mon Oct 26, when the adds reset: this week's adds are spent"
+    )
 
 
 def test_a_public_league_never_plans_ahead(client, spent):

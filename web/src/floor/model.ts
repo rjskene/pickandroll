@@ -107,7 +107,7 @@ export const routineLabel = (routine: string): string => ROUTINES[routine]?.labe
 /** The orchestrator's own steps at its desk, named in the run reports but not in ``CAST`` (they
  * fall to the orchestrator there): the API check, the read-backs, the posts, the pre-tip's own. */
 export const DESK_STEPS = [
-  "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "day_file", "lineups_logged",
+  "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "warn", "day_file", "lineups_logged",
   "tip_due", "tip_missed", "tip_fields",
 ] as const;
 
@@ -116,12 +116,12 @@ export const DESK_STEPS = [
  * watchdog writes no run report: no steps. */
 export const ROUTINE_AGENTS: Readonly<Record<string, readonly string[]>> = {
   signin: ["browser", "bbm", "yahoo"],
-  daily: ["api", "exports", "private_pages", "lineup_pages", "refresh", "inputs", "solve", "start_active", "lineup", "check", "resolve_comebacks", "queue_build", "trades", "trade_verdicts", "digest", "post"],
+  daily: ["api", "exports", "private_pages", "lineup_pages", "refresh", "inputs", "solve", "warn", "start_active", "lineup", "check", "resolve_comebacks", "queue_build", "trades", "trade_verdicts", "digest", "post"],
   monday: ["api", "record", "private_pages", "scorecard", "monday", "solve", "queue_build"],
   watchdog: [],
   morning: ["api", "due", "moves", "start_active", "check", "fresh_reads", "comebacks"],
   late: ["api", "lineup", "due", "moves", "start_active", "resolve", "comebacks", "fresh_reads", "check", "status", "trades", "trade_verdicts"],
-  pretip: ["api", "pretip_due", "exports", "private_pages", "lineup_pages", "solve", "push", "day_file", "lineup", "resolve", "check", "status", "lineups_logged"],
+  pretip: ["api", "pretip_due", "exports", "private_pages", "lineup_pages", "warn", "solve", "push", "day_file", "lineup", "resolve", "check", "status", "lineups_logged"],
   tipcheck: ["api", "tip_missed", "tip_due", "tip_read", "tip_fields", "push", "lineup", "check", "pickup", "day_file"],
   "evening-build": ["api", "exports", "refresh", "solve", "queue_build"],
   "evening-pass": ["api", "placed_il", "cancel", "due", "moves", "start_active", "claim_page", "check", "trades", "trade_verdicts", "sunday", "fresh_reads"],
