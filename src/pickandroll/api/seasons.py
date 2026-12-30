@@ -137,7 +137,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi import Path as FastPath
 from pydantic import BaseModel, Field, ValidationError
 
@@ -177,6 +177,8 @@ from ..sources.yahoo import pages, public
 from . import (
     leagues,
     routine_runs,
+    season_approvals,
+    season_approve_run,
     season_autopilot,
     season_cantcut,
     season_decisions,
@@ -811,7 +813,9 @@ class SeasonService:
         executor = season_autopilot.digest_lines(self.data_dir, self._lineup_modes(), now)
         executor += season_autopilot.comeback_digest_lines(
             self.data_dir,
-            leagues.leagues(self.data_dir),
+            # The digest is a public issue: an approved comeback of the private league (#565)
+            # names its roster, and is pushed to the user alone.
+            [lg for lg in leagues.leagues(self.data_dir) if not self._is_private(lg)],
             today,
             season_autopilot.last_digest(season_status.routine_marker(self.data_dir), now),
         )
@@ -1424,6 +1428,8 @@ class SeasonService:
         the mode, STOP, the live guard (a live run, #170 PR 3) or the run's own outcome says it
         should not have run."""
         self._base(league)
+        if run.trigger == season_approve_run.TRIGGER:
+            return season_approve_run.log_lineup(self, league, run)
         mode = leagues.lineup_mode(self.data_dir, league)
         live = (
             season_autopilot.live_check(self.data_dir, league, mode) if run.mode == "live" else None
@@ -2441,6 +2447,8 @@ class SeasonService:
         says it should not have run, or names another drop than the churn's. The run goes to the
         open moves pass, apart from its claims."""
         self._base(league)
+        if run.trigger == season_approve_run.TRIGGER:
+            return season_approve_run.log_drop(self, league, run)
         mode = leagues.executor_mode(self.data_dir, league, leagues.MOVES)
         body = self._read_queue(run.day) or {}
         mine = {e["id"]: e for e in body.get("entries") or [] if e.get("league") == league}
@@ -2706,7 +2714,12 @@ class SeasonService:
             return out
         out["items"], lineup = self._obvious(league)
         sent = season_obvious.read_day(self.data_dir, today)["sent"]
-        ready = season_obvious.due(out["items"], sent, now)
+        asked = self._asked(league, today)
+        ready = [
+            (x, stage)
+            for x, stage in season_obvious.due(out["items"], sent, now)
+            if x["kind"] != season_obvious.CLEARED or x["player"] not in asked
+        ]
         if ready:
             day = next((d for d in lineup["days"] if d["date"] == today.isoformat()), None) or {}
             read_at = (day.get("yahoo") or {}).get("read_at")
@@ -2719,6 +2732,30 @@ class SeasonService:
                 "items": [{"key": x["key"], "stage": stage} for x, stage in ready],
             }
         return out
+
+    def _asked(self, league: str, today: date) -> set[int]:
+        """The players whose comeback has its own push (#565): a request open or approved now. One
+        the user skipped is warned of no more either; one that failed or ended is."""
+        if not season_approvals.approve_on(self.data_dir):
+            return set()
+        quiet = {*season_approvals.LIVE, season_approvals.SKIPPED}
+        try:
+            requests = season_approvals.read_day(self.data_dir, today)
+        except season_approvals.Refusal:
+            return set()
+        return {r["player"] for r in requests if r["league"] == league and r["state"] in quiet}
+
+    def nba_day(self) -> date:
+        return nba_today(self.clock())
+
+    def schedule_dir(self) -> Path:
+        return self.data_dir / SCHEDULE_DIR
+
+    # ------------------------------------------------------------------ the approvals (#565)
+    def log_approval_push(self, rid: str, stage: str) -> dict[str, Any]:
+        """A push of request ``rid`` that went out."""
+        r = season_approvals.pushed(self.data_dir, self.nba_day(), self.clock(), rid, stage)
+        return {"id": rid, "pushed": r["pushed"]}
 
     def log_warn_run(self, run: season_obvious.WarnRun) -> dict[str, Any]:
         """One warning push, on today's day file."""
@@ -4667,6 +4704,7 @@ def register(
     service = SeasonService(data_dir, fetch_factory or public.HttpFetch)
     app.state.seasons = service
     league_id = FastPath(pattern=leagues.LEAGUE_ID)
+    approval_id = FastPath(pattern="^[0-9a-f]{8}$")
 
     @app.get("/seasons")
     def list_seasons() -> list[dict[str, Any]]:
@@ -4926,9 +4964,16 @@ def register(
 
     @app.get("/seasons/{league}/lineup/steps")
     async def get_lineup_steps(
-        league: str = league_id, day: date | None = steps_day_q
+        league: str = league_id,
+        day: date | None = steps_day_q,
+        approval: str | None = Query(None, description="an approved request's id (#565)"),
     ) -> dict[str, Any]:
-        """The lineup executor's steps for a day (#170); nothing here sets a lineup."""
+        """The lineup executor's steps for a day (#170); nothing here sets a lineup. With
+        ``approval`` the private league's approved request's steps, and only those (#565)."""
+        if approval is not None:
+            return await asyncio.to_thread(
+                approving, lambda: season_approve_run.steps(service, league, approval, day)
+            )
         return await asyncio.to_thread(service.lineup_steps, league, day)
 
     @app.get("/seasons/{league}/autopilot")
@@ -5029,6 +5074,46 @@ def register(
     def post_private_warn_run(run: season_obvious.WarnRun) -> dict[str, Any]:
         """One warning push, for the day file (#565)."""
         return service.log_warn_run(run)
+
+    def approving(call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        try:
+            return call()
+        except season_approvals.Refusal as no:
+            raise HTTPException(no.code, no.reason) from no
+
+    @app.get("/autopilot/private/approvals")
+    async def get_approvals(response: Response) -> dict[str, Any]:
+        """The approval page's requests of today, with an open one's codes (#565). Never cached,
+        and reading it approves nothing."""
+        response.headers["Cache-Control"] = "no-store"
+        return await asyncio.to_thread(approving, lambda: season_approve_run.view(service))
+
+    @app.post("/autopilot/private/approvals/check")
+    async def post_approvals_check() -> dict[str, Any]:
+        """The routine's look (#565): what to ask, push and run now."""
+        return await asyncio.to_thread(approving, lambda: season_approve_run.check(service))
+
+    @app.post("/autopilot/private/approvals/{rid}/answer")
+    async def post_approval_answer(
+        body: season_approvals.Answer, response: Response, rid: str = approval_id
+    ) -> dict[str, Any]:
+        """The user's Approve or Skip, with the page's one-time code (#565)."""
+        response.headers["Cache-Control"] = "no-store"
+        return await asyncio.to_thread(
+            approving, lambda: season_approve_run.answer(service, rid, body.answer, body.code)
+        )
+
+    @app.post("/autopilot/private/approvals/{rid}/pushed")
+    def post_approval_pushed(
+        body: season_approvals.PushRun, rid: str = approval_id
+    ) -> dict[str, Any]:
+        """A request's push that went out (#565)."""
+        return approving(lambda: service.log_approval_push(rid, body.stage))
+
+    @app.post("/autopilot/private/approvals/{rid}/settle")
+    async def post_approval_settle(rid: str = approval_id) -> dict[str, Any]:
+        """What a request's run did, from its logs (#565)."""
+        return await asyncio.to_thread(approving, lambda: season_approve_run.settle(service, rid))
 
     @app.get("/autopilot/tipcheck/due")
     def get_tipcheck_due() -> dict[str, Any]:

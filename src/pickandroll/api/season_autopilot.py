@@ -581,7 +581,11 @@ class LineupRun(BaseModel):
     mode: Literal["dry_run", "live"]
     #: ``routine_moves``: a moves pass's comeback alone, before its claims (#403);
     #: ``routine_tip``: a status check before a tip-off (#560).
-    trigger: Literal["routine", "routine_late", "panel", "routine_moves", "routine_tip"]
+    #: ``routine_approved``: the private league's approved comeback alone, ``slate`` its request's
+    #: id (#565, ``season_approve_run``).
+    trigger: Literal[
+        "routine", "routine_late", "panel", "routine_moves", "routine_tip", "routine_approved"
+    ]
     #: Which of its trigger's runs it is (#560): the pre-tip pass's slate, ``first`` or ``late``,
     #: or when a status check started (``1805``).
     slate: str | None = Field(None, pattern="^[a-z0-9]{1,8}$")
@@ -1007,7 +1011,10 @@ class DropRun(BaseModel):
     day: date
     mode: Literal["dry_run", "live"]
     #: ``routine_moves``: a moves pass's comeback drop (#403).
-    trigger: Literal["routine", "routine_late", "panel", "routine_evening", "routine_moves"]
+    #: ``routine_approved``: an approved comeback's, in the private league (#565).
+    trigger: Literal[
+        "routine", "routine_late", "panel", "routine_evening", "routine_moves", "routine_approved"
+    ]
     outcome: Literal["would_drop", "dropped", "skipped", "failed", "unconfirmed", "stopped"]
     reason: str | None = None
     #: The queue entry the drop serves; null only in a run that says it stopped.

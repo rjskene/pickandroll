@@ -28,13 +28,16 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from .season_knobs import autopilot_dir
 from .season_queue import SETTINGS
 
 KNOB = "private"
 DIR = "approvals"
+RUN = "run"
 OPEN, APPROVED, SKIPPED, EXPIRED = "open", "approved", "skipped", "expired"
 CHANGED, DONE, FAILED = "changed", "done", "failed"
 LIVE = frozenset({OPEN, APPROVED})
@@ -44,7 +47,24 @@ OPTIONS = 3
 #: The one reminder goes out this long before the end, or at the first check after that. The
 #: checks run every five minutes, so it is never later than half an hour before.
 REMIND_LEAD = timedelta(minutes=35)
+#: How many runs an approved request gets before it fails: a page that does not load, or a move
+#: Yahoo refuses after the drop landed, is tried again on the next minute.
+ATTEMPTS = 5
+ASKED, REMINDER, PARTIAL, RESULT = "asked", "reminder", "partial", "result"
 _lock = threading.Lock()
+
+
+class Answer(BaseModel):
+    """What the approval page posts. The code is in the body, never in a URL a log would keep."""
+
+    model_config = ConfigDict(extra="forbid")
+    answer: Literal["approve", "skip"]
+    code: str = Field(min_length=1, max_length=64)
+
+
+class PushRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stage: Literal["asked", "reminder", "partial", "result"]
 
 
 class Refusal(Exception):
@@ -106,6 +126,21 @@ def _write(data_dir: Path, day: date, requests: Sequence[Mapping[str, Any]]) -> 
     with os.fdopen(fd, "w") as f:
         f.write(json.dumps({"date": day.isoformat(), "requests": list(requests)}, indent=1) + "\n")
     os.replace(tmp, path)
+    _mark(data_dir, any(r["state"] == APPROVED for r in requests))
+
+
+def run_path(data_dir: Path) -> Path:
+    """The file that exists while an approved request waits for its run: the timer's unit starts
+    only when it does (``ops/vm/pickandroll-approve.service``). It says nothing else."""
+    return autopilot_dir(data_dir) / DIR / RUN
+
+
+def _mark(data_dir: Path, waiting: bool) -> None:
+    path = run_path(data_dir)
+    if waiting:
+        path.touch()
+    else:
+        path.unlink(missing_ok=True)
 
 
 def _find(requests: Sequence[dict[str, Any]], rid: str) -> dict[str, Any]:
@@ -117,6 +152,15 @@ def _find(requests: Sequence[dict[str, Any]], rid: str) -> dict[str, Any]:
 
 def _close(r: dict[str, Any], state: str, now: datetime, reason: str | None = None) -> None:
     r.update(state=state, closed_at=now.isoformat(), reason=reason)
+
+
+def find(data_dir: Path, day: date, rid: str) -> dict[str, Any]:
+    return _find(read_day(data_dir, day), rid)
+
+
+def idle(data_dir: Path) -> None:
+    """No run waits: approvals are off, or there is no private league."""
+    _mark(data_dir, False)
 
 
 # --------------------------------------------------------------------------- asking
@@ -168,6 +212,8 @@ def ask(
             "answered_at": None,
             "closed_at": None,
             "reason": None,
+            "attempts": 0,
+            "partial": None,
             "pushed": {},
         }
         _write(data_dir, day, [*requests, made])
@@ -192,7 +238,7 @@ def problem(r: Mapping[str, Any], drop: int | None, seen: Now) -> str | None:
     if seen.status != r["status"]:
         return f"the player's status is now {seen.status or 'healthy'}"
     if drop is not None and drop not in seen.active:
-        return "the player to drop is no longer on your active roster"
+        return "the player to drop has moved, is protected or has a game that began"
     return None
 
 
@@ -288,9 +334,31 @@ def finish(
     return r
 
 
+def attempt(
+    data_dir: Path, day: date, now: datetime, rid: str, reason: str, landed: bool
+) -> dict[str, Any]:
+    """A run of an approved request that did not finish it: it stays approved for the next one,
+    and fails at the last (:data:`ATTEMPTS`). ``landed``: the drop is made and the player is not
+    back yet, which the user is told at once (``partial``)."""
+    with _lock:
+        requests = read_day(data_dir, day)
+        r = _find(requests, rid)
+        if r["state"] != APPROVED:
+            raise Refusal(f"this request is not approved: {r['state']}")
+        r["attempts"] += 1
+        r["reason"] = reason
+        if landed:
+            r["partial"] = reason
+        if r["attempts"] >= ATTEMPTS:
+            _close(r, FAILED, now, reason)
+        _write(data_dir, day, requests)
+    return r
+
+
 def expire(data_dir: Path, day: date, now: datetime) -> list[dict[str, Any]]:
     """The open and approved requests whose time is up, closed. An unanswered one ends silently;
-    the caller tells the user of an approved one that never ran (``answered_at`` set)."""
+    an approved one that never finished gets its result pushed (:func:`to_push`). The day's run
+    marker is put right even when nothing ended: a day that began anew has none waiting."""
     with _lock:
         requests = read_day(data_dir, day)
         over = [r for r in requests if r["state"] in LIVE and ended(r, now)]
@@ -298,24 +366,34 @@ def expire(data_dir: Path, day: date, now: datetime) -> list[dict[str, Any]]:
             _close(r, EXPIRED, now)
         if over:
             _write(data_dir, day, requests)
+        elif run_path(data_dir).exists():
+            _mark(data_dir, any(r["state"] == APPROVED for r in requests))
     return over
 
 
 # --------------------------------------------------------------------------- the pushes
 def to_push(requests: Sequence[Mapping[str, Any]], now: datetime) -> list[tuple[str, str]]:
-    """The pushes due now, as (request id, ``asked`` or ``reminder``): each open request once when
-    made, and once more near its end. One made inside the last stretch gets the one push."""
+    """The pushes due now, as (request id, stage): an open request once when made (``asked``) and
+    once more near its end (``reminder``; one made inside that stretch gets the one push); an
+    approved one whose drop landed without the player back (``partial``); and what became of every
+    approved request (``result``). An unanswered or skipped one ends without a word."""
     out = []
     for r in requests:
-        if r["state"] != OPEN or ended(r, now):
-            continue
-        late = now >= datetime.fromisoformat(r["ends_at"]) - REMIND_LEAD
-        had = r["pushed"]
-        if "asked" not in had:
-            out.append((r["id"], "asked"))
-        elif late and "reminder" not in had and not had.get("late"):
-            out.append((r["id"], "reminder"))
+        had, state = r["pushed"], r["state"]
+        if state == OPEN and not ended(r, now):
+            if ASKED not in had:
+                out.append((r["id"], ASKED))
+            elif _late(r, now) and REMINDER not in had and not had.get("late"):
+                out.append((r["id"], REMINDER))
+        elif state == APPROVED and r["partial"] and PARTIAL not in had:
+            out.append((r["id"], PARTIAL))
+        elif state not in LIVE and r["drop"] is not None and RESULT not in had:
+            out.append((r["id"], RESULT))
     return out
+
+
+def _late(r: Mapping[str, Any], now: datetime) -> bool:
+    return now >= datetime.fromisoformat(r["ends_at"]) - REMIND_LEAD
 
 
 def pushed(data_dir: Path, day: date, now: datetime, rid: str, stage: str) -> dict[str, Any]:
@@ -324,7 +402,7 @@ def pushed(data_dir: Path, day: date, now: datetime, rid: str, stage: str) -> di
         requests = read_day(data_dir, day)
         r = _find(requests, rid)
         r["pushed"][stage] = now.isoformat()
-        if stage == "asked" and now >= datetime.fromisoformat(r["ends_at"]) - REMIND_LEAD:
+        if stage == ASKED and _late(r, now):
             r["pushed"]["late"] = True
         _write(data_dir, day, requests)
     return r

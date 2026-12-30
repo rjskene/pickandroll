@@ -158,7 +158,7 @@ def test_an_answer_at_the_tip_off_is_refused(data):
         (ap.Now(None, None, {11}), "no longer on your roster"),
         (ap.Now("BN", None, {11}), "no longer on IL"),
         (ap.Now("IL", "O", {11}), "status is now O"),
-        (ap.Now("IL", None, {12, 13}), "player to drop is no longer"),
+        (ap.Now("IL", None, {12, 13}), "player to drop has moved"),
     ],
 )
 def test_a_changed_roster_closes_the_request(data, seen, why):

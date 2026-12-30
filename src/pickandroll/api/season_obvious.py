@@ -148,11 +148,12 @@ def _spots(
     teams: Collection[str] | None,
     sat: Collection[int],
     value: Mapping[int, float],
+    only: int | None = None,
 ) -> list[dict[str, Any]]:
     """Today's starting spots nobody plays from that the bench can fill, one item for each group
     of changes that hangs together. Every starter with a game keeps a spot, and a player whose
     game began keeps theirs. A starter the week's count of games leaves without one, whose team
-    plays, is not called idle: they are healthy and may play."""
+    plays, is not called idle: they are healthy and may play. ``only``: that bench player alone."""
     day = next((d for d in lineup["days"] if d["date"] == today.isoformat()), None)
     if day is None or day["yahoo"] is None:
         return []
@@ -191,7 +192,11 @@ def _spots(
     bench = [
         k
         for slot, k, _ in spots
-        if slot.upper() == lu.BENCH and k in playing and not out(k) and k not in sits
+        if slot.upper() == lu.BENCH
+        and k in playing
+        and not out(k)
+        and k not in sits
+        and only in (None, k)
     ]
     bench.sort(key=lambda k: (first.index(k) if k in first else len(first), -value.get(k, 0.0), k))
     start: list[int] = []
@@ -239,6 +244,35 @@ def _spots(
             }
         )
     return found
+
+
+def start_of(
+    lineup: Mapping[str, Any],
+    today: date,
+    now: datetime,
+    tips: Mapping[str, str] | None,
+    teams: Collection[str] | None,
+    player: int,
+    drop: int | None = None,
+) -> dict[str, Any] | None:
+    """The change that starts ``player`` from the bench today, None when no spot takes them: an
+    empty one, or one whose starter is out or has no game; no healthy starter with a game is ever
+    benched (#565). With ``drop``, as it would be once that player is gone and ``player`` is back
+    on the bench: what an approval names before anything is clicked."""
+    if drop is not None:
+        days = []
+        for d in lineup["days"]:
+            if d["date"] == today.isoformat() and d["yahoo"] is not None:
+                slots = [x for x in d["yahoo"]["slots"] if x["player"] not in (drop, player)]
+                slots.append({"slot": lu.BENCH, "player": player})
+                d = {
+                    **d,
+                    "yahoo": {**d["yahoo"], "slots": slots},
+                    "playing": sorted({*d["playing"], player}),
+                }
+            days.append(d)
+        lineup = {**lineup, "days": days}
+    return next(iter(_spots(lineup, today, now, tips, teams, (), {}, only=player)), None)
 
 
 # --------------------------------------------------------------------------- the words
