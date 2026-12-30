@@ -144,6 +144,7 @@ def test_a_comeback_that_costs_a_game_is_asked_with_its_drops(client, asked):
     assert len(r["options"]) == 3 and datetime.fromisoformat(r["ends_at"]) == TIP
     [push] = out["push"]
     assert push["stage"] == "asked" and "Approve?" in push["title"]
+    assert "open the app: Approvals" in push["markdown"] and "http" not in push["markdown"]
     assert out["run"] == []
     said = json.dumps(out)
     assert not any(c in said for c in [r["skip"], *(o["code"] for o in r["options"])])
@@ -278,6 +279,44 @@ def test_only_an_approved_requests_id_gets_steps(client, asked):
     assert (a["mode"], a["comebacks"]) == ("off", [])
     s = steps(client, r, date=(nba_today(NOW) + timedelta(days=1)).isoformat())
     assert (s["mode"], s["comebacks"]) == ("off", [])
+
+
+def test_the_id_opens_nothing_for_a_public_league_a_pass_or_the_panel(client, asked):
+    _, r, _ = asked
+    reply(client, r)
+    # Another league, a public one, asked with the id: refused, not its own steps.
+    public = client.get("/seasons/100002/lineup/steps", params={"approval": r["id"]}).json()
+    assert (public["mode"], public["comebacks"], public["steps"]) == ("off", [], [])
+    # A public pass or the panel logging a run in the private league, the id as its slate.
+    for trigger in ("routine", "routine_late", "routine_moves", "routine_tip", "panel"):
+        assert lineup_run(client, r, back(r), trigger=trigger).status_code == 409, trigger
+    for trigger in ("routine", "routine_late", "routine_evening", "routine_moves", "panel"):
+        assert drop_run(client, r, trigger=trigger).status_code == 409, trigger
+    # And the approved trigger in another league.
+    body = {
+        "day": TODAY,
+        "mode": "live",
+        "trigger": run.TRIGGER,
+        "outcome": "set",
+        "slate": r["id"],
+    }
+    assert client.post("/seasons/100002/autopilot/lineup", json=body).status_code == 409
+    due = client.get(f"/seasons/{LEAGUE}/autopilot/moves/due").json()
+    assert due["mode"] == "off" and not due.get("drop_first")
+
+
+def test_the_marker_never_outlives_an_approved_request(client, asked):
+    _, r, _ = asked
+    for state in (ap.DONE, ap.FAILED, ap.CHANGED, ap.EXPIRED):
+        path = ap.day_path(client.data_dir, nba_today(NOW))
+        body = json.loads(path.read_text())
+        body["requests"][0].update(
+            state="approved", drop=r["options"][0]["drop"], answered_at=NOW.isoformat()
+        )
+        path.write_text(json.dumps(body))
+        ap.run_path(client.data_dir).touch()
+        ap.finish(client.data_dir, nba_today(NOW), NOW, r["id"], state)
+        assert not ap.run_path(client.data_dir).exists(), state
 
 
 def test_an_approved_request_runs_drop_move_start_and_is_done(client, asked):

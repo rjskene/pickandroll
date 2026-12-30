@@ -123,6 +123,8 @@ TIPCHECK_FRAGMENT = "pickandroll-lineup-tip"
 #: request for the next minute, and how long its page has for the drop, the move and the start.
 APPROVE_LOCK_WAIT_S = 2 * 60.0
 APPROVE_WAIT_S = 150.0
+#: How long the every-minute run stays quiet after it alerted a failure of its own.
+APPROVE_QUIET = timedelta(minutes=30)
 #: The app's page a push of an approval opens.
 APPROVE_PAGE = "approve"
 #: The run outcomes that settle a league's lineup; any other is tried again inside the window.
@@ -1001,19 +1003,27 @@ def approve(ctx: Context, api: str) -> None:
     """An approved request's run (#565): the timer starts it each minute while one waits. My team
     page is opened on the request's own fragment, where the extension makes the drop, the move and
     the start the API still serves; then the API reads from the logs what became of it, and the
-    result is pushed. Nothing approved: refused, no browser and no report. A browser another run
-    holds leaves the request for the next minute."""
+    result is pushed. Nothing approved, or STOP: refused, no browser and no report. A browser
+    another run holds leaves the request for the next minute. An API that does not answer is
+    alerted once and then every half hour, not every minute (:func:`_approve_quiet`)."""
     if not approvals_on(ctx):
         ctx.report.refused = "the approvals are off"
         raise Refused(ctx.report.refused)
-    api_check(ctx)
-    stop_check(ctx)
+    if (ctx.data_dir / "autopilot" / "STOP").exists():
+        ctx.report.refused = "STOP is on: the request waits until its end"
+        raise Refused(ctx.report.refused)
+    try:
+        api_check(ctx)
+    except Abort:
+        _approve_quiet(ctx)
+        raise
     waiting = private_approvals(ctx)
     if not waiting:
         found = ctx.report.find("approvals")
         if found is None or found.status != "failed":
             ctx.report.refused = "no approved request waits"
             raise Refused(ctx.report.refused)
+        _approve_quiet(ctx)
         return
     browser = ctx.browser
     if browser is not None and not browser.available():
@@ -1039,6 +1049,21 @@ def approve(ctx: Context, api: str) -> None:
         else:
             ctx.report.ok("settle", f"the request is {body.get('state')}")
     private_approvals(ctx)
+
+
+def _approve_quiet(ctx: Context) -> None:
+    """A failure that comes back every minute: refused, so not alerted again, while the last one
+    alerted is younger than :data:`APPROVE_QUIET`; else noted, and the run fails as any other."""
+    path, now = ctx.data_dir / "routine" / "approve_failed", ctx.now()
+    try:
+        last = datetime.fromisoformat(path.read_text().strip())
+    except (OSError, ValueError):
+        last = None
+    if last is not None and now - last < APPROVE_QUIET:
+        ctx.report.refused = "still failing: alerted already"
+        raise Refused(ctx.report.refused)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(now.isoformat())
 
 
 def _pretip_missed(ctx: Context, missed: Sequence[Mapping[str, Any]]) -> None:

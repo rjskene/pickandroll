@@ -13,7 +13,7 @@ export default function ApproveScreen({ onHome }: { onHome: () => void }) {
     <main className="shell">
       <header className="topbar">
         <Wordmark onHome={onHome} />
-        <span className="muted title">Approve</span>
+        <span className="muted title">Approvals</span>
       </header>
       <div className="approve">
         {q.error && <p className="error">{q.error.message}</p>}

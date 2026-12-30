@@ -149,11 +149,11 @@ itself binds 127.0.0.1 and nothing opens a port on the public interface; a devic
 tailnet reaches neither. Recreating the entry, should it be lost, is the user's command on the
 host (`tailscale serve --bg --https=<port> http://127.0.0.1:8000`, as the Tailscale operator).
 
-An approval's push (#565) links to the dashboard's `/approve` page. The user puts the dashboard's
-address, `/app` included, on one line in `~/.config/pickandroll/app_url`, beside the ntfy topic. It
-is read when a push goes out, never logged, and never in the repository; ntfy's server holds it with
-the message. Without the file the push goes without a link. The phone must be on the tailnet to
-open the page.
+An approval's push (#565) has no link by default: it says "open the app: Approvals". For a link, the
+user puts the dashboard's address, `/app` included, on one line in `~/.config/pickandroll/app_url`,
+beside the ntfy topic. That is the user's choice alone, since ntfy's server then holds the private
+address with the message. It is read when a push goes out, never logged, and never in the
+repository. The phone must be on the tailnet to open the page either way.
 
 After a web PR merges, `update.sh` (or `install.sh`) rebuilds; the API serves the new files
 without a restart. During the soak the host's dashboard shows the host's own copy of `data/`

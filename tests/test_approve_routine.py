@@ -96,12 +96,26 @@ def test_an_approved_request_opens_its_page_once_is_settled_and_its_result_pushe
     assert "Player" not in said and all(x.status == "ok" for x in report.steps)
 
 
-def test_stop_opens_nothing(tmp_path):
+def test_stop_opens_nothing_and_writes_no_report(tmp_path):
     switch(tmp_path)
     (tmp_path / "autopilot" / "STOP").write_text("")
     ctx, api, b, _, _ = routine(tmp_path, [answer([], [GO])])
-    assert run("approve", ctx, "http://api").stopped
-    assert b.opened == [] and SETTLE not in api.calls
+    assert "STOP" in run("approve", ctx, "http://api").refused
+    assert b.opened == [] and api.calls == []
+
+
+@pytest.mark.parametrize("silent", [True, False])
+def test_a_failure_every_minute_is_alerted_once_and_again_after_half_an_hour(tmp_path, silent):
+    switch(tmp_path)
+    seen = []
+    for at in ("12:00", "12:01", "12:29", "12:31"):
+        ctx, api, b, _, _ = routine(tmp_path, [(500, {"detail": "x"})], at=at)
+        if silent:
+            api.answers[("GET", "/seasons")] = (503, {})
+        report = run("approve", ctx, "http://api")
+        seen.append(report.refused is None and report.any_failed)
+        assert b.opened == []
+    assert seen == [True, False, False, True]
 
 
 def test_a_page_that_is_not_my_league_is_not_opened(tmp_path):

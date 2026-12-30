@@ -387,7 +387,7 @@ export default function App() {
   if (!sessionId && record) return <HistoryScreen onBack={() => setRecord(false)} onOpenLeague={(league) => openLeague(league)} onProgress={openProgress} onExplain={openExplain} />;
   if (!sessionId && explain) return <ExplainScreen onBack={() => setExplain(false)} onProgress={openProgress} />;
   if (!sessionId || !session.data)
-    return <Landing onOpenLeague={openLeague} onOpenSession={setSessionId} onProgress={openProgress} onQueue={openQueue} onHistory={openHistory} onExplain={openExplain} error={session.error} />;
+    return <Landing onOpenLeague={openLeague} onOpenSession={setSessionId} onProgress={openProgress} onQueue={openQueue} onHistory={openHistory} onExplain={openExplain} onApprove={() => setApprove(true)} error={session.error} />;
   return (
     <DraftProvider
       session={session.data}

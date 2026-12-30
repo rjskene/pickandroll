@@ -37,6 +37,18 @@ function savedLayout(): Layout {
 /** The landing page (#108): a Layout control (auto, in season, draft season) over the
  * draft-season page or the in-season grid. Auto is the draft-season page while a league's
  * draft runs or is less than fourteen days away. */
+/** The way to the approvals (#565), named as the push names it; nothing while they are off. */
+function ApprovalsEntry({ onOpen }: { onOpen: () => void }) {
+  const q = useQuery({ queryKey: ["approvals"], queryFn: api.approvals, refetchInterval: 60_000 });
+  if (!q.data?.on) return null;
+  const open = q.data.requests.filter((r) => r.state === "open").length;
+  return (
+    <button className={open ? "primary" : ""} onClick={onOpen}>
+      Approvals{open ? ` (${open})` : ""}
+    </button>
+  );
+}
+
 export default function Landing({
   onOpenLeague,
   onOpenSession,
@@ -44,6 +56,7 @@ export default function Landing({
   onQueue,
   onHistory,
   onExplain,
+  onApprove,
   error,
 }: {
   onOpenLeague: (league: string, view?: SeasonViewId) => void;
@@ -52,6 +65,7 @@ export default function Landing({
   onQueue: () => void;
   onHistory: () => void;
   onExplain: () => void;
+  onApprove: () => void;
   error: Error | null;
 }) {
   const [layout, setLayoutState] = useState<Layout>(savedLayout);
@@ -146,6 +160,7 @@ export default function Landing({
           />
         )}
         <span className="grow" />
+        <ApprovalsEntry onOpen={onApprove} />
         <span className="modeswitch">
           <span className="k">Layout</span>
           <span className="seg" role="group" aria-label="Layout">

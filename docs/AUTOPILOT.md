@@ -1385,9 +1385,10 @@ phone. It ships off, and off means nothing is asked, shown or served.
   - It ends at the player's tip-off. No answer means nothing happens.
 - *The push* names the transaction and what happens to the lineup today, at high priority. It goes
   when the request is made, and once more about half an hour before the end. The daily's is held
-  until 07:00 Central. It takes the place of the player's warning. It has no code and no button: a
-  tap opens the app's `/approve` page, at the address in `app_url` on the host (`docs/OPS.md`
-  section 2a). With no address on file it goes without the link.
+  until 07:00 Central. It takes the place of the player's warning. It has no code, no button and,
+  by default, no link: it says "open the app: Approvals", an entry on the landing page while
+  approvals are on. Only when the user has put the app's address in `app_url` on the host does a tap
+  open the page (`docs/OPS.md` section 2a).
 - *The page* fetches the codes itself and sends the answer back in a POST. Opening it approves
   nothing, so a link preview cannot. It then shows what became of the request, and the result is
   pushed too.
@@ -1408,7 +1409,10 @@ phone. It ships off, and off means nothing is asked, shown or served.
   the return is tried again, and nobody else is dropped. Yahoo's refusal of a drop ends the request
   with its words.
 - *The timer* (`approve`, every minute 07:00 to 22:59) starts its unit only while an approved
-  request waits: the API keeps the file `data/autopilot/approvals/run` for as long as one does.
+  request waits: the API keeps the file `data/autopilot/approvals/run` for as long as one does, and
+  removes it when the request is done, refused or ended. The run waits two minutes for the browser's
+  lock, then leaves the request for the next one. Under STOP it is refused. A failure of its own is
+  alerted once and then every half hour.
 - *The day file* is `data/autopilot/approvals/<date>.json`, readable by its owner alone since it
   holds the codes. The run report's `approvals` and `settle` steps have counts and states, no names,
   and the public digest leaves the private league's comebacks out.

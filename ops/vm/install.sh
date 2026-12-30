@@ -123,7 +123,7 @@ fi
 cat > "$conf/README" <<'TXT'
 pickandroll routine host: the user's settings (never in the repo; the runbook is docs/OPS.md)
   ntfy_topic   one line, the ntfy.sh topic the alerts post to; absent, alerts go to the journal and the issue only
-  app_url      one line, the app's address as the phone reaches it (https://host/app): an approval's push links there; absent, the push has no link
+  app_url      one line, the app's address as the phone reaches it (https://host/app): optional, an approval's push links there and ntfy.sh then holds it; absent, no link
   ops_issue    one line, the GitHub issue the alerts comment on (225, the VM tracker, until the user rules another)
   routine.env  ROUTINE_FLAGS=... for every routine run: "--no-post" through the soak, empty after
                cut-over (every league solved, each within the API's moves budget, #306)

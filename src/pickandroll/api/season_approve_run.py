@@ -237,7 +237,10 @@ def words(r: Mapping[str, Any], stage: str, t: Table) -> tuple[str, str]:
         if len(r["options"]) > 1:
             others = " or ".join(_name(t, o["drop"], True) for o in r["options"][1:])
             lines.append(f"- The page also offers to drop {others} instead.")
-        lines += ["", f"Approve or skip before {ends}. No answer: nothing happens."]
+        lines += [
+            "",
+            f"To answer, open the app: Approvals. Until {ends}; no answer: nothing happens.",
+        ]
         lead = "Last call" if stage == ap.REMINDER else "Approve?"
         title = f"{lead} {who} off {r['slot']}, {_name(t, first)} dropped (by {ends})"
         return title, "\n".join(lines) + "\n"
