@@ -35,6 +35,8 @@ export const GLOSSARY: Term[] = [
   { id: "strike", term: "Strike", def: "The user's veto on an entry or its bid alone, until it executes; a struck bid is a $0 claim." },
   { id: "dry-run", term: "Dry run", def: "The executor logs what it would click, with the page it saw, and clicks nothing." },
   { id: "schedule-check", term: "Schedule check", def: "Once a day, the next seven days' teams checked against Hashtag Basketball's grid; a team it adds has no tip-off, so a comeback with a drop waits." },
+  { id: "do-first", term: "Do first", def: "The private league's fixes seen at a glance, worst first: a healthy player on the IL, a starter out or with no game, an empty spot, an open IL slot." },
+  { id: "warning", term: "Warning", def: "A high-priority push for a Do first item that costs a game today: when first seen, once more in the hour before its tip-off, never a third." },
   { id: "pick", term: "Pick", def: "A player the user names: made first, with their drop or the cheapest; the keep rule holds, the season guard does not; seven days." },
   { id: "week-plan", term: "Week plan", def: "Moves day by day through this week, scored on the week plus 0.33 times the three weeks, the odds in playoffs; leads if it beats the set by the floor." },
   { id: "lift", term: "Lift", def: "A line with the minutes moved toward the recent ones: a flagged add's, more for a stronger flag; a player of mine's, when a drop is weighed over the season." },

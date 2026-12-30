@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import AnimFrame from "./AnimFrame";
-import { DailyFlow, EntryDay, EveningBuild, EveningPass, ExecutorModes, HostWatchdog, LatePass, PreTip, SigninCheck } from "./dailyFigures";
+import { DailyFlow, EntryDay, EveningBuild, EveningPass, ExecutorModes, HostWatchdog, LatePass, PreTip, SigninCheck, Warnings } from "./dailyFigures";
 import { DAY_END, DAY_SECONDS, dayLanes, dayNow, dayTicks } from "./dayline";
 import type { Day } from "./dayline";
 import { DraftIntro, KeeperSnake, Objective, Plan, PoolPasses, Price, SolveAhead, Survival, YahooRoom } from "./draftFigures";
@@ -145,6 +145,7 @@ export const FIGURES: Record<FigureId, () => ReactElement> = {
   "signin-check": SigninCheck,
   "daily-flow": DailyFlow,
   "host-watchdog": HostWatchdog,
+  warnings: Warnings,
   "entry-day": EntryDay,
   "executor-modes": ExecutorModes,
   "late-pass": LatePass,

@@ -36,6 +36,7 @@ export type FigureId =
   | "signin-check"
   | "daily-flow"
   | "host-watchdog"
+  | "warnings"
   | "entry-day"
   | "executor-modes"
   | "late-pass"

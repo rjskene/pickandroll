@@ -44,7 +44,7 @@ test("the overview heads the draft and moves rails unnumbered; the steps keep th
   );
   assert.deepEqual(
     railItems(daily, 0).map((it) => it.num),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
     "the day's overview is its step 1",
   );
 });
@@ -73,7 +73,7 @@ test("the daily rows carry their time of day; the day's overview row has none", 
   assert.equal(items[0].time, null);
   assert.deepEqual(
     items.slice(1).map((it) => it.time),
-    ["04:50", "05:00", "06:45", "09:00", "09:15", "15:00", "17:00", "21:00", "22:40"],
+    ["04:50", "05:00", "06:45", "07:00", "09:00", "09:15", "15:00", "17:00", "21:00", "22:40"],
   );
   for (let i = 2; i < items.length; i++) assert.ok((items[i].time ?? "") > (items[i - 1].time ?? ""), `${i}: times ascend`);
   assert.ok(items.every((it) => !/^\d\d:\d\d/.test(it.label)), "the time is its own column, not in the label");
