@@ -6,6 +6,7 @@ always finishes the report."""
 from __future__ import annotations
 
 import contextlib
+import json
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
@@ -81,6 +82,8 @@ WINDOWS: dict[str, tuple[str, str]] = {
     "pretip": ("09:00", "21:00"),
     # The status check before each tip-off (#560): every five minutes; the due route says when.
     "tipcheck": ("09:00", "23:00"),
+    # An approved request's run (#565): every minute while one waits.
+    "approve": ("07:00", "23:00"),
 }
 #: The daily's refresh retry pass runs only before this (the Monday recorder reads Yahoo at 06:00).
 DAILY_RETRY_BEFORE = "05:45"
@@ -116,6 +119,12 @@ TIPCHECK_PAGES = timedelta(minutes=6)
 TIPCHECK_LIMIT_S = 9 * 60
 TIPCHECK_QUIET = (("20:55", EVENING_EXPORTS_BY), ("22:38", "23:59"))
 TIPCHECK_FRAGMENT = "pickandroll-lineup-tip"
+#: An approved request's run (#565): how long it waits for the browser before it leaves the
+#: request for the next minute, and how long its page has for the drop, the move and the start.
+APPROVE_LOCK_WAIT_S = 2 * 60.0
+APPROVE_WAIT_S = 150.0
+#: The app's page a push of an approval opens.
+APPROVE_PAGE = "approve"
 #: The run outcomes that settle a league's lineup; any other is tried again inside the window.
 TIPCHECK_SETTLED = frozenset({"set", "nothing_to_do", "would_set", "stopped"})
 
@@ -126,6 +135,8 @@ def lock_wait_s(name: str, when: datetime) -> float:
         return PRETIP_LOCK_WAIT_S
     if name == "tipcheck":
         return TIPCHECK_LOCK_WAIT_S
+    if name == "approve":
+        return APPROVE_LOCK_WAIT_S
     if name == "evening-pass":
         return min(LOCK_WAIT_S, seconds_until(when, EVENING_HARD_STOP))
     return LOCK_WAIT_S
@@ -872,7 +883,9 @@ def private_warn(ctx: Context, hold: str | None = None) -> None:
     high priority, each at most twice a day; the API says which are due. The step names counts
     only, since a failed step's words reach the public ops issue. A push that fails is tried on
     the next check. ``hold`` (``HH:MM`` Central): a push made earlier is held by ntfy until then,
-    so the 05:00 daily wakes nobody."""
+    so the 05:00 daily wakes nobody. The approvals come first (:func:`private_approvals`): a
+    comeback asked for has its own push and is not warned of too."""
+    private_approvals(ctx, hold)
     name = "warn"
     try:
         code, body, _ = ctx.get("/autopilot/private/warn", 120)
@@ -895,11 +908,7 @@ def private_warn(ctx: Context, hold: str | None = None) -> None:
         why = "dry run" if ctx.dry_run else "posting off"
         ctx.report.skipped(name, f"{why}: {count} items not pushed")
         return
-    now = ctx.now()
-    at = None
-    if hold is not None and before(now, hold):
-        hour, minute = map(int, hold.split(":"))
-        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    now, at = ctx.now(), held_until(ctx, hold)
     if ctx.push is None:
         ok, detail = False, "no push channel in this run"
     else:
@@ -918,6 +927,118 @@ def private_warn(ctx: Context, hold: str | None = None) -> None:
     else:
         held = f", held until {hold}" if at is not None else ""
         ctx.report.ok(name, f"{count} items {detail}{held}")
+
+
+def held_until(ctx: Context, hold: str | None) -> datetime | None:
+    """When ntfy may deliver a push made now: at ``hold`` (``HH:MM``), None when that has passed."""
+    now = ctx.now()
+    if hold is None or not before(now, hold):
+        return None
+    hour, minute = map(int, hold.split(":"))
+    return now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def approvals_on(ctx: Context) -> bool:
+    """Whether the private league's approvals are on: only when the file says so (#565)."""
+    try:
+        body = json.loads((ctx.data_dir / "autopilot" / "executor.json").read_text())
+        return body["private"]["approve"] == "on"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def private_approvals(ctx: Context, hold: str | None = None) -> list[dict[str, Any]]:
+    """The approvals' look (#565): what the API asks now, each push it names sent and logged, and
+    the approved requests that wait for a run. Off, nothing is asked and the report has no step.
+    The step has counts only: names and codes never reach a report."""
+    if not approvals_on(ctx):
+        return []
+    name = "approvals"
+    if ctx.dry_run or not ctx.posting:
+        ctx.report.skipped(name, "dry run" if ctx.dry_run else "posting off")
+        return []
+    try:
+        code, body, _ = ctx.post_json("/autopilot/private/approvals/check", None, 180)
+    except Unreachable as exc:
+        code, body = str(exc)[:200], None
+    if code != 200 or not isinstance(body, dict):
+        ctx.report.failed(name, f"the approvals route answered {code}: nothing asked or run")
+        return []
+    sent, bad = 0, []
+    for p in body.get("push") or []:
+        if ctx.push is None:
+            ok, detail = False, "no push channel in this run"
+        else:
+            ok, detail = ctx.push(
+                str(p["title"]),
+                str(p["markdown"]),
+                high=True,
+                at=held_until(ctx, hold),
+                page=APPROVE_PAGE,
+            )
+        if not ok:
+            bad.append(detail)
+            continue
+        sent += 1
+        try:
+            code, _, _ = ctx.post_json(
+                f"/autopilot/private/approvals/{p['id']}/pushed", {"stage": p["stage"]}, 60
+            )
+        except Unreachable:
+            code = 599
+        if code != 200:
+            bad.append(f"pushed, not logged ({code}): it may go again")
+    waiting = [x for x in body.get("run") or [] if isinstance(x, dict)]
+    said = f"{sent} pushed, {len(waiting)} approved to run"
+    if bad:
+        ctx.report.failed(name, f"{said}; {'; '.join(bad)[:300]}")
+    else:
+        ctx.report.ok(name, said)
+    return waiting
+
+
+def approve(ctx: Context, api: str) -> None:
+    """An approved request's run (#565): the timer starts it each minute while one waits. My team
+    page is opened on the request's own fragment, where the extension makes the drop, the move and
+    the start the API still serves; then the API reads from the logs what became of it, and the
+    result is pushed. Nothing approved: refused, no browser and no report. A browser another run
+    holds leaves the request for the next minute."""
+    if not approvals_on(ctx):
+        ctx.report.refused = "the approvals are off"
+        raise Refused(ctx.report.refused)
+    api_check(ctx)
+    stop_check(ctx)
+    waiting = private_approvals(ctx)
+    if not waiting:
+        found = ctx.report.find("approvals")
+        if found is None or found.status != "failed":
+            ctx.report.refused = "no approved request waits"
+            raise Refused(ctx.report.refused)
+        return
+    browser = ctx.browser
+    if browser is not None and not browser.available():
+        busy = getattr(browser, "busy", None)
+        if busy:
+            ctx.report.skipped("approved", f"{busy}: the request waits for the next minute")
+            return
+    for x in waiting:
+        rid, page = str(x.get("id")), str(x.get("page"))
+        if not league_page_ok(PRIVATE_LEAGUE, page):
+            ctx.report.failed("approved", "the page is not the private league's own: not opened")
+            continue
+        opening = Opening(PRIVATE_LEAGUE, "approved", page, APPROVE_WAIT_S)
+        browser_pass(ctx, "approved", [opening])
+        # Settled whether or not the page opened: a run that could not is counted, so a request
+        # that never gets through ends with a push that says so.
+        try:
+            code, body, _ = ctx.post_json(f"/autopilot/private/approvals/{rid}/settle", None, 120)
+        except Unreachable as exc:
+            code, body = str(exc)[:200], None
+        if code != 200 or not isinstance(body, dict):
+            ctx.report.failed("settle", f"the settle route answered {code}")
+        else:
+            ctx.report.ok("settle", f"the request is {body.get('state')}")
+    private_approvals(ctx)
 
 
 def _pretip_missed(ctx: Context, missed: Sequence[Mapping[str, Any]]) -> None:
@@ -1364,6 +1485,7 @@ ROUTINES: dict[str, Callable[[Context, str], None]] = {
     "signin": signin,
     "pretip": pretip,
     "tipcheck": tipcheck,
+    "approve": approve,
 }
 
 

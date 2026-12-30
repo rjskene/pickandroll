@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -164,6 +165,19 @@ def test_a_protected_player_is_never_offered(client, monkeypatch):
     monkeypatch.setattr(service, "_comeback_protected", lambda *a: None)
     check(client)
     assert ap.read_day(client.data_dir, nba_today(NOW)) == []
+
+
+def test_a_drop_the_season_guard_refuses_is_warned_of_and_not_asked(client, monkeypatch):
+    well, _ = on_the_il(client, full=True)
+    switch(client)
+    # Only here: the engine itself falls back to a refused drop when it may choose no other.
+    refuses = SimpleNamespace(
+        activation_worth=lambda *a: lambda k, d: -1.0, three_value=run.season_moves.three_value
+    )
+    monkeypatch.setattr(run, "season_moves", refuses)
+    out = check(client)
+    assert out["push"] == [] and ap.read_day(client.data_dir, nba_today(NOW)) == []
+    assert f"cleared:{well}" in {x["key"] for x in warn(client)["push"]["items"]}
 
 
 def test_the_request_takes_the_place_of_the_players_warning(client):
@@ -369,6 +383,53 @@ def test_a_drop_yahoo_refused_ends_the_request_with_its_words(client, asked):
     assert settle(client, r) == "failed"
     [push] = check(client)["push"]
     assert "You cannot drop this player" in push["markdown"]
+
+
+def test_a_move_whose_log_was_lost_is_read_from_the_page(client, asked):
+    _, r, _ = asked
+    drop = r["options"][0]["drop"]
+    reply(client, r)
+    clock(client, NOW + timedelta(minutes=2))
+    drop_run(client, r)
+    page(client, NOW + timedelta(minutes=3), gone=drop, slots={r["player"]: "BN"})
+    clock(client, NOW + timedelta(minutes=3))
+    s = steps(client, r)
+    assert s["comebacks"] == [] and r["player"] in {x["player"] for x in s["steps"]}
+    assert settle(client, r) == "done"
+
+
+def test_an_unread_drop_counts_only_once_the_page_no_longer_shows_the_player(client, asked):
+    _, r, _ = asked
+    drop = r["options"][0]["drop"]
+    reply(client, r)
+    clock(client, NOW + timedelta(minutes=2))
+    drop_run(client, r, "unconfirmed", reason="submitted; Yahoo's answer was not read")
+    assert steps(client, r)["comebacks"] == []
+    assert settle(client, r) == "approved" and request(client)["partial"] is None
+    page(client, NOW + timedelta(minutes=3), gone=drop)
+    clock(client, NOW + timedelta(minutes=3))
+    assert [c["stage"] for c in steps(client, r)["comebacks"]] == ["move"]
+    assert settle(client, r) == "approved" and request(client)["partial"]
+
+
+def test_the_run_marker_comes_back_with_the_switch(client, asked):
+    _, r, _ = asked
+    reply(client, r)
+    switch(client, "off")
+    check(client)
+    assert not ap.run_path(client.data_dir).exists()
+    switch(client)
+    assert [x["id"] for x in check(client)["run"]] == [r["id"]]
+    assert ap.run_path(client.data_dir).exists()
+
+
+def test_a_run_that_left_no_trace_is_tried_again_and_then_given_up(client, asked):
+    _, r, _ = asked
+    reply(client, r)
+    states = [settle(client, r) for _ in range(ap.ATTEMPTS)]
+    assert states == ["approved"] * (ap.ATTEMPTS - 1) + ["failed"]
+    [push] = check(client)["push"]
+    assert push["stage"] == "result" and push["title"].startswith("Not done")
 
 
 def test_an_approved_request_no_run_finished_says_so_at_the_tip_off(client, asked):

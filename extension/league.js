@@ -219,7 +219,7 @@
     const stopNow = async () => {
       const brake = await send({ op: "settings" });
       if (brake && brake.ok && brake.data.lineup_executor === "off") return "the browser's brake came on";
-      const r = await send({ op: "lineup_steps", league: page.league, date: steps.date });
+      const r = await send({ op: "lineup_steps", league: page.league, date: steps.date, approval: PR.approvalOf(trigger, slate) });
       if (!r || !r.ok) return "the steps did not answer before a change";
       if (r.data.stop) return "STOP came on";
       const m = PR.lineupMode(r.data);
@@ -248,7 +248,7 @@
   /** Today's dated team page with ``fragment``, the page the routine opens: the lineup run needs
    * its post, since a plain page's writes no lineup for the steps to read. */
   async function lineupPage(league, fragment) {
-    const r = await send({ op: "lineup_steps", league });
+    const r = await send({ op: "lineup_steps", league, approval: PR.approvalOf(PR.triggerOf(fragment), PR.slateOf(fragment)) });
     const url = r && r.ok && r.data.page;
     return url ? `${String(url).split("#")[0]}#${fragment}` : null;
   }
@@ -265,7 +265,8 @@
     const controls = PR.readControls(raw);
     const day = controls.date || page.date;
     if (!day) return null;
-    const r = await send({ op: "lineup_steps", league: page.league, date: day });
+    const slate = trigger === "panel" ? null : PR.slateOf(location.hash);
+    const r = await send({ op: "lineup_steps", league: page.league, date: day, approval: PR.approvalOf(trigger, slate) });
     if (!r || !r.ok) {
       strip(PR.stripText({ error: (r && r.error) || "no answer from the extension" }));
       return null;
@@ -284,7 +285,6 @@
     const postedAt = posted.accepted ? posted.at : NaN;
     const mode = PR.lineupMode(steps);
     const chained = PR.comebackChained(location.hash);
-    const slate = trigger === "panel" ? null : PR.slateOf(location.hash);
     // A comeback runs alone, first (#318): the drop page, this page again for his move, the press,
     // then this run again. His move rests on this page's own read: the steps offer it only once
     // that read no longer shows the drop.
@@ -989,14 +989,18 @@
         return null;
       }
       const extension = extensionVersion();
-      const r = await send({ op: "moves_due", league: dropPage.league });
+      // An approved request's drop (#565): the private league has no moves executor, so its mode,
+      // its day and STOP are the approved steps' own, which hold every gate of the request.
+      const approval = PR.approvalOf(trigger, slate);
+      const r = await send(approval === null ? { op: "moves_due", league: dropPage.league } : { op: "lineup_steps", league: dropPage.league, approval });
       if (!r || !r.ok) {
         dropStrip(PR.dropStripText({ error: (r && r.error) || "no answer from the extension" }));
         return null;
       }
       const due = r.data;
       if (due.mode === "off") {
-        dropStrip(PR.dropStripText({ none: "the moves executor is off in this league" }));
+        if (approval !== null) onward = null;
+        dropStrip(PR.dropStripText({ none: approval === null ? "the moves executor is off in this league" : due.reason || "the request is not approved" }));
         return null;
       }
       const where = location.pathname;
@@ -1007,7 +1011,7 @@
         run = PR.dropRun({ day: due.date, trigger, mode: mode.mode, outcome: "stopped", reason: due.reason, page: where, extension });
       } else {
         // The chain's drop comes from today's steps, read fresh here: its gates are theirs.
-        const s = chained ? await send({ op: "lineup_steps", league: dropPage.league }) : null;
+        const s = approval !== null ? r : chained ? await send({ op: "lineup_steps", league: dropPage.league }) : null;
         const items = chained ? (s && s.ok ? PR.comebackDrops(s.data) : []) : due.drop_first || [];
         const records = await dropRecords(items, extension);
         const item = PR.dropItemFor({ drop_first: items }, where, (x) => PR.ranToday(records[x.entry], due.date, mode.mode, trigger));

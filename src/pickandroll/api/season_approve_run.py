@@ -31,8 +31,6 @@ from .season_pretip import CENTRAL
 TRIGGER = "routine_approved"
 FRAGMENT = "pickandroll-lineup-approved"
 LIVE_MODE = {"mode": "live"}
-#: The parts of a run's outcome that mean the drop is made, or may be.
-LANDED = ("dropped", "unconfirmed")
 _ID = re.compile(r"^[0-9a-f]{8}$")
 
 
@@ -140,10 +138,13 @@ def table(service: Any, league: str) -> Table:
 def drops_for(service: Any, t: Table, player: int, first: int) -> list[int]:
     """The drops a request offers: the model's own (``first``), then the next two it would choose
     with the ones before them kept, on the three weeks (``moves.choose_activation``). One the
-    season guard refuses ends the list; one that cannot be dropped now is left out."""
+    season guard refuses ends the list, the first included; one that cannot be dropped now is left out."""
     built = service._built(t.league, None)
     p = built.as_read
     worth = season_moves.activation_worth(p, built.scorer)
+    gain = worth(player, first) if worth is not None else None
+    if gain is not None and gain < 0:
+        return []  # the engine's fallback when the guard refuses every drop: the user is warned
     out = [first]
     while len(out) < ap.OPTIONS:
         kept = replace(p, kept=p.kept | {*out, player}, activation={})
@@ -169,7 +170,9 @@ def check(service: Any) -> dict[str, Any]:
     today, now = service.nba_day(), service.clock()
     ap.expire(service.data_dir, today, now)
     t = table(service, league)
-    for x in t.items:
+    stop = auto.stopped(service.data_dir)
+    # Under STOP an Approve is refused, so nothing is asked: the warning says it instead.
+    for x in () if stop else t.items:
         # A comeback with no drop needs no approval: it is a lineup fix, not a transaction.
         if x["kind"] != season_obvious.CLEARED or not x["today"] or x["drop"] is None:
             continue
@@ -189,9 +192,11 @@ def check(service: Any) -> dict[str, Any]:
     requests = ap.read_day(service.data_dir, today)
     by_id = {r["id"]: r for r in requests}
     for rid, stage in ap.to_push(requests, now):
+        if stop and stage in (ap.ASKED, ap.REMINDER):
+            continue
         title, text = words(by_id[rid], stage, t)
         out["push"].append({"id": rid, "stage": stage, "title": title, "markdown": text})
-    if not auto.stopped(service.data_dir):
+    if not stop:
         team = service._base(league)[0].my_team_id
         out["run"] = [
             {"id": r["id"], "page": f"{public.team_url(league, team, today)}#{FRAGMENT}@{r['id']}"}
@@ -256,7 +261,7 @@ def words(r: Mapping[str, Any], stage: str, t: Table) -> tuple[str, str]:
         )
     return (
         f"Not done: {who} is still on {r['slot']}",
-        f"- Nobody was dropped as far as the app knows: {why}\n- To do it yourself, use Yahoo.\n",
+        f"- The app has no record of a drop: {why}\n- Check your roster in Yahoo before you do it yourself.\n",
     )
 
 
@@ -346,7 +351,12 @@ def _since(at: Any, r: Mapping[str, Any]) -> bool:
     )
 
 
-def _moved(service: Any, r: Mapping[str, Any]) -> bool:
+def _moved(service: Any, r: Mapping[str, Any], t: Table, landed: bool) -> bool:
+    """Whether the player is off the held slot: the log's own move, or, its log lost, the page
+    itself after the drop landed."""
+    slot = t.yahoo.get(r["player"])
+    if landed and slot is not None and slot.upper() not in lu.HELD_SLOTS:
+        return True
     move = auto.comeback_moves(service.data_dir, r["league"]).get(r["player"])
     return move is not None and move["drop"] == r["drop"] and _since(move["at"], r)
 
@@ -405,9 +415,9 @@ def steps(service: Any, league: str, rid: str, day: date | None = None) -> dict[
         "yahoo": {str(k): slot for k, slot in t.yahoo.items()},
     }
     player, drop = r["player"], r["drop"]
-    if _moved(service, r):
-        return _start_step(t, player, out)
     landed = _landed(service, r, today)
+    if _moved(service, r, t, landed is not None):
+        return _start_step(t, player, out)
     why = ap.problem(r, None if landed is not None else drop, t.seen(player))
     if why is not None:
         return {**out, "reason": why}
@@ -525,11 +535,17 @@ def settle(service: Any, rid: str) -> dict[str, Any]:
         if d == today and x.get("trigger") == TRIGGER and x.get("slate") == rid
     ]
     last = drops[-1] if drops else None
-    landed = any(x["outcome"] == "dropped" for x in drops)
+    t = table(service, league)
+    # An unread answer to the drop counts once the page no longer shows the player dropped.
+    gone = bool(t.yahoo) and r["drop"] not in t.yahoo
+    landed = any(
+        x["outcome"] == "dropped" or (x["outcome"] == "unconfirmed" and gone) for x in drops
+    )
     said = _why(lineups[-1]) if lineups else None
-    if _moved(service, r):
+    if auto.stopped(service.data_dir):
+        said = "STOP is on"
+    if _moved(service, r, t, landed):
         done = _set_start(lineups, r["player"])
-        t = table(service, league)
         who = _name(t, r["player"])
         text = (
             f"{who} is back and starts today in {done}"
@@ -545,7 +561,6 @@ def settle(service: Any, rid: str) -> dict[str, Any]:
     elif last is not None and last["outcome"] == "failed":
         out = ap.finish(service.data_dir, today, now, rid, ap.FAILED, _why(last))
     else:
-        t = table(service, league)
         why = ap.problem(r, r["drop"], t.seen(r["player"]))
         if why is not None and last is None:
             out = ap.finish(service.data_dir, today, now, rid, ap.CHANGED, why)

@@ -73,6 +73,7 @@ export const CAST: Readonly<Record<string, Cast>> = {
   placed_il: C("mover", "gate", "docks"),
   cancel: C("mover", "gate", "docks"),
   comebacks: C("mover", "desk", "docks"),
+  approved: C("mover", "desk", "docks"),
   // the orchestrator's own, named
   queue_build: C("orchestrator", "desk", "belt"),
   due: C("orchestrator", "belt", "gate"),
@@ -98,6 +99,7 @@ export const ROUTINES: Readonly<Record<string, Timer>> = {
   late: { label: "late pass", at: "15:00" },
   pretip: { label: "pre-tip", every: 5, from: "09:00", to: "20:55" },
   tipcheck: { label: "tip-off check", every: 5, from: "09:00", to: "22:55" },
+  approve: { label: "approved move", every: 1, from: "07:00", to: "22:59" },
   "evening-build": { label: "evening build", at: "21:00" },
   "evening-pass": { label: "evening pass", at: "22:40" },
 };
@@ -107,7 +109,7 @@ export const routineLabel = (routine: string): string => ROUTINES[routine]?.labe
 /** The orchestrator's own steps at its desk, named in the run reports but not in ``CAST`` (they
  * fall to the orchestrator there): the API check, the read-backs, the posts, the pre-tip's own. */
 export const DESK_STEPS = [
-  "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "warn", "day_file", "lineups_logged",
+  "api", "inputs", "check", "status", "digest", "post", "record", "scorecard", "sunday", "pretip_due", "push", "warn", "approvals", "settle", "day_file", "lineups_logged",
   "tip_due", "tip_missed", "tip_fields",
 ] as const;
 
@@ -116,13 +118,14 @@ export const DESK_STEPS = [
  * watchdog writes no run report: no steps. */
 export const ROUTINE_AGENTS: Readonly<Record<string, readonly string[]>> = {
   signin: ["browser", "bbm", "yahoo"],
-  daily: ["api", "exports", "private_pages", "lineup_pages", "refresh", "inputs", "solve", "warn", "start_active", "lineup", "check", "resolve_comebacks", "queue_build", "trades", "trade_verdicts", "digest", "post"],
+  daily: ["api", "exports", "private_pages", "lineup_pages", "refresh", "inputs", "solve", "approvals", "warn", "start_active", "lineup", "check", "resolve_comebacks", "queue_build", "trades", "trade_verdicts", "digest", "post"],
   monday: ["api", "record", "private_pages", "scorecard", "monday", "solve", "queue_build"],
   watchdog: [],
   morning: ["api", "due", "moves", "start_active", "check", "fresh_reads", "comebacks"],
   late: ["api", "lineup", "due", "moves", "start_active", "resolve", "comebacks", "fresh_reads", "check", "status", "trades", "trade_verdicts"],
-  pretip: ["api", "pretip_due", "exports", "private_pages", "lineup_pages", "warn", "solve", "push", "day_file", "lineup", "resolve", "check", "status", "lineups_logged"],
+  pretip: ["api", "pretip_due", "exports", "private_pages", "lineup_pages", "approvals", "warn", "solve", "push", "day_file", "lineup", "resolve", "check", "status", "lineups_logged"],
   tipcheck: ["api", "tip_missed", "tip_due", "tip_read", "tip_fields", "push", "lineup", "check", "pickup", "day_file"],
+  approve: ["api", "approvals", "approved", "settle"],
   "evening-build": ["api", "exports", "refresh", "solve", "queue_build"],
   "evening-pass": ["api", "placed_il", "cancel", "due", "moves", "start_active", "claim_page", "check", "trades", "trade_verdicts", "sunday", "fresh_reads"],
 };
@@ -614,9 +617,10 @@ export const minutesOf = hm;
 
 /** Each timer's minutes past Central midnight in a day, the once-a-day timers first, so a check
  * that falls on a once-a-day timer's minute (the pre-tip at 09:15 or 15:00) gives way to it. The
- * tip-off check is left out (#560): it is due only before a tip-off, and off by default. */
+ * tip-off check is left out (#560): it is due only before a tip-off, and off by default. So is an
+ * approved request's run (#565): it starts only while one waits. */
 const TICKS = Object.entries(ROUTINES)
-  .filter(([routine]) => routine !== "tipcheck")
+  .filter(([routine]) => routine !== "tipcheck" && routine !== "approve")
   .flatMap(([routine, r]) => {
     if ("at" in r) return [{ routine, label: r.label, min: hm(r.at), fixed: true }];
     const ticks = [];

@@ -30,7 +30,13 @@
     // The status check before a tip-off (#560): the day's starters only, no comeback.
     "pickandroll-lineup-tip": "routine_tip",
     "pickandroll-lineup-moves-chain": "routine_moves",
+    // The private league's approved comeback (#565): its slate is the request's id, and only the
+    // steps served for that id are run (``approvalOf``).
+    "pickandroll-lineup-approved": "routine_approved",
+    "pickandroll-lineup-approved-chain": "routine_approved",
   };
+  /** The trigger of an approved request's run (#565). */
+  const APPROVED = "routine_approved";
   /** The slot codes the API's steps use. */
   const SLOT_CODES = new Set(["PG", "SG", "G", "SF", "PF", "F", "C", "Util", "BN", "IL", "IL+", "NA"]);
   const BENCH = "BN";
@@ -52,6 +58,12 @@
   function slateOf(hash) {
     const m = SLATE.exec(String(hash || ""));
     return m ? m[1] : null;
+  }
+
+  /** The approval a run's steps are asked with (#565): the request's id, its slate, on an approved
+   * run ("" when its page names none, which the API refuses); null on any other run. */
+  function approvalOf(trigger, slate) {
+    return trigger === APPROVED ? slate || "" : null;
   }
 
   /** ``fragment`` naming ``slate``; as it is without one. */
@@ -641,6 +653,9 @@
     // A moves pass's (#403): the comeback alone (``only``), its return or drop then move, then the
     // press; no lineup run after it, and no lineup step in its runs.
     routine_moves: { drop: "pickandroll-drop-comeback-moves", press: "pickandroll-start-active-comeback-moves", lineup: "pickandroll-lineup-moves", chain: "pickandroll-lineup-moves-chain", only: true },
+    // An approved request's (#565): no press, which would write over the week's lineups the user
+    // set. After the move the chain's run starts the player alone, on the steps the API then serves.
+    routine_approved: { drop: "pickandroll-drop-approved", press: null, lineup: "pickandroll-lineup-approved", chain: "pickandroll-lineup-approved-chain" },
   };
 
   /** Whether ``trigger``'s runs set the comeback alone (#403): a moves pass's. */
@@ -719,7 +734,7 @@
    * which a dated page's does not. */
   function comebackPress(back, trigger, slate = null) {
     const chain = COMEBACK_CHAIN[trigger];
-    return chain && back ? `${String(back).split("#")[0]}#${withSlate(chain.press, slate)}` : null;
+    return chain && chain.press && back ? `${String(back).split("#")[0]}#${withSlate(chain.press, slate)}` : null;
   }
 
   /** Where the tab goes after a live run that set a step (#514, the user's ruling (b)): my plain
@@ -859,6 +874,7 @@
     fragmentOf,
     slateOf,
     withSlate,
+    approvalOf,
     slotOf,
     readControls,
     pageProblem,

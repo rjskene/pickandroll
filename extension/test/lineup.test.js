@@ -366,7 +366,7 @@ test("a refused run is not kept as the last one", async () => {
 
 test("only the live run clicks; no field is set and nothing submitted; the reader loads the executor's library", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(DIR, "manifest.json"), "utf8"));
-  assert.equal(manifest.version, "0.11.21");
+  assert.equal(manifest.version, "0.11.22");
   const reader = manifest.content_scripts.find((c) => c.js.includes("league.js"));
   assert.deepEqual(reader.js, ["lib/league.js", "lib/lineup.js", "lib/moves.js", "lib/startactive.js", "lib/ilmove.js", "lib/drop.js", "lib/claimread.js", "lib/cancel.js", "league.js"]);
   // The moves executor's live claim (``fillClaim``, #171 PR 3) and Start Active's presses
@@ -1543,4 +1543,76 @@ test("my team page opened for its trade offers is posted for them alone: no line
   assert.equal(v.strip.textContent, "pickandroll trades: read");
   assert.equal(v.replaced.length, 1);
   assert.deepEqual([v.assigned, v.reloaded].flat().filter(Boolean), []);
+});
+
+// ---------------------------------------------------------------- an approved request (#565)
+const RID = "0a1b2c3d";
+const APPROVED_HASH = `#pickandroll-lineup-approved@${RID}`;
+
+test("an approved request's chain has no press, carries its id at every step and asks its own steps (#565)", () => {
+  const D = require("../lib/drop.js");
+  const S = require("../lib/startactive.js");
+  const R = require("../addpage.js");
+  assert.equal(X.triggerOf(APPROVED_HASH), "routine_approved");
+  assert.equal(X.slateOf(APPROVED_HASH), RID);
+  const drop = X.comebackDropUrl({ drop_page: DROP_PAGE }, "routine_approved", RID);
+  assert.equal(drop, `${DROP_PAGE}#pickandroll-drop-approved@${RID}`);
+  const hash = drop.slice(drop.indexOf("#"));
+  assert.equal(D.dropTriggerOf(X.fragmentOf(hash)), "routine_approved");
+  assert.equal(R.install({ location: { pathname: new URL(DROP_PAGE).pathname, hash }, document: { documentElement: {} } }), true);
+  assert.equal(X.comebackOnward(hash), `pickandroll-lineup-approved-chain@${RID}`);
+  assert.equal(X.comebackMoveOf("routine_approved", RID), `pickandroll-lineup-approved@${RID}`);
+  assert.equal(X.comebackPress(BACK_PAGE, "routine_approved", RID), null);
+  // The id goes with an approved run only, and an approved run without one asks with none, refused.
+  assert.deepEqual([X.approvalOf("routine_approved", RID), X.approvalOf("routine_approved", null), X.approvalOf("routine", RID), X.approvalOf(null, RID)], [RID, "", null, null]);
+  // Start Active never follows it: it would write over the week the user set.
+  const run = { mode: "live", steps: [{ outcome: "set" }] };
+  assert.deepEqual([S.pressAfterLineup({ ...run, trigger: "routine" }), S.pressAfterLineup({ ...run, trigger: "routine_approved" })], [true, false]);
+});
+
+test("an approved move moves the player alone, then the chain's run starts them: no press page (#565)", async () => {
+  const roster = swapDom({ drop: ["1012"], empty: ["BN"], after: 0 });
+  const v = await visitPage({ hash: APPROVED_HASH, answer: comebackWorker(), swap: roster });
+  assert.deepEqual(roster.touched, ["click 1013 IL", "click empty BN"]);
+  const { record } = v.sent.find((m) => m.op === "lineup_setting");
+  assert.deepEqual([record.trigger, record.run_trigger, record.slate], ["comeback:1013:routine_approved", "routine_approved", RID]);
+  const log = v.sent.find((m) => m.op === "lineup_log").run;
+  assert.deepEqual([log.trigger, log.slate, log.steps[0].kind, log.steps[0].drop], ["routine_approved", RID, "return", 1009]);
+  assert.deepEqual(v.assigned, []);
+  assert.deepEqual([v.replaced.at(-1), v.reloaded.length], [`/nba/${LEAGUE}/${TEAM}?date=${DAY}#pickandroll-lineup-approved-chain@${RID}`, 1]);
+  // Every read of the steps, the one before the click included, names the request.
+  assert.deepEqual([...new Set(v.sent.filter((m) => m.op === "lineup_steps").map((m) => m.approval))], [RID]);
+});
+
+test("the approved chain's last run sets the steps served and reads the roster again, with no press (#565)", async () => {
+  const roster = swapDom({ after: 0 });
+  const v = await visitPage({ hash: `#pickandroll-lineup-approved-chain@${RID}`, answer: comebackWorker({ comebacks: [] }), swap: roster });
+  assert.deepEqual(roster.touched, ["click 1011 BN", "click 1004 SF"]);
+  assert.deepEqual(v.assigned, [BACK_PAGE]);
+  assert.ok(!v.sent.some((m) => m.op === "after_lineup_put"));
+});
+
+test("an approved page whose request does not hold clicks nothing (#565)", async () => {
+  const roster = swapDom({ drop: ["1012"], empty: ["BN"], after: 0 });
+  const v = await visitPage({ hash: APPROVED_HASH, answer: comebackWorker({ mode: "off", reason: "not approved" }), swap: roster });
+  assert.deepEqual([roster.touched, v.assigned], [[], []]);
+  assert.ok(!v.sent.some((m) => m.op === "lineup_setting" || m.op === "lineup_log"));
+});
+
+test("the worker: the approval is in the steps' request, an approved move may be tried again, its lineup run once (#565)", async () => {
+  const p = passWorker("2026-11-16T23:30:00Z");
+  const asked = [];
+  const w = loadWorker((f) => (asked.push(f.url), [200, {}]));
+  await w.send({ op: "lineup_steps", league: LEAGUE, date: DAY, approval: RID });
+  await w.send({ op: "lineup_steps", league: LEAGUE, approval: "" });
+  await w.send({ op: "lineup_steps", league: LEAGUE, date: DAY });
+  await w.send({ op: "lineup_steps", league: LEAGUE });
+  assert.deepEqual(asked.map((u) => u.slice(u.indexOf("/steps") + 6)), [`?date=${DAY}&approval=${RID}`, "?approval=", `?date=${DAY}`, ""]);
+  await p.set("2026-11-16", "comeback:5:routine_approved", RID);
+  await p.set("2026-11-16", "comeback:5:routine_approved", RID);
+  await p.set("2026-11-16", "routine_approved", RID);
+  assert.equal((await p.put("2026-11-16", "routine_approved", RID)).error, ALREADY);
+  // Every other pass's move is still made once.
+  await p.set("2026-11-16", "comeback:5:routine", null);
+  assert.equal((await p.put("2026-11-16", "comeback:5:routine", null)).error, ALREADY);
 });

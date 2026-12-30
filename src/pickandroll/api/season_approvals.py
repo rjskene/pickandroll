@@ -131,13 +131,14 @@ def _write(data_dir: Path, day: date, requests: Sequence[Mapping[str, Any]]) -> 
 
 def run_path(data_dir: Path) -> Path:
     """The file that exists while an approved request waits for its run: the timer's unit starts
-    only when it does (``ops/vm/pickandroll-approve.service``). It says nothing else."""
+    only when it does (``ops/vm/pickandroll-routine@approve.service``). It says nothing else."""
     return autopilot_dir(data_dir) / DIR / RUN
 
 
 def _mark(data_dir: Path, waiting: bool) -> None:
     path = run_path(data_dir)
     if waiting:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
     else:
         path.unlink(missing_ok=True)
@@ -358,7 +359,8 @@ def attempt(
 def expire(data_dir: Path, day: date, now: datetime) -> list[dict[str, Any]]:
     """The open and approved requests whose time is up, closed. An unanswered one ends silently;
     an approved one that never finished gets its result pushed (:func:`to_push`). The day's run
-    marker is put right even when nothing ended: a day that began anew has none waiting."""
+    marker is put right even when nothing ended: a day that began anew has none waiting, and one
+    approved before the switch went off and on again still waits."""
     with _lock:
         requests = read_day(data_dir, day)
         over = [r for r in requests if r["state"] in LIVE and ended(r, now)]
@@ -366,7 +368,7 @@ def expire(data_dir: Path, day: date, now: datetime) -> list[dict[str, Any]]:
             _close(r, EXPIRED, now)
         if over:
             _write(data_dir, day, requests)
-        elif run_path(data_dir).exists():
+        else:
             _mark(data_dir, any(r["state"] == APPROVED for r in requests))
     return over
 

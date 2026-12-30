@@ -8,7 +8,9 @@ implement early Monday morning, then repeat the next week."
 
 The private league is different, in the user's words: "my private league we utilize the
 improvements but all moves need to be made manually by me. so you make the suggestions. i
-ultimately decide and manually make the inputs." Nothing ever clicks there.
+ultimately decide and manually make the inputs." Since 2026-12-30 (#565) the user may let the
+obvious moves there be approved from the phone: nothing clicks in that league but a transaction the
+user approved by name, and that is off until the user turns it on (section 3).
 
 ## 1. What runs where
 
@@ -16,7 +18,7 @@ ultimately decide and manually make the inputs." Nothing ever clicks there.
 |---|---|---|
 | a public prize league the user has armed | every view, the daily moves solve, the lineup, the scorecard | the extension, in the routine host's browser (the user's own Chrome before the VM move, #225), inside the guardrails below |
 | a public league the user has not armed | the same | nobody; the dashboard shows the recommendations |
-| the private league | the same | the user, by hand, from the Waivers, Strategy and Lineup views and the daily digest |
+| the private league | the same | the user, by hand, from the Waivers, Strategy and Lineup views and the daily digest; with `private.approve` on, the extension makes a comeback the user approved, and only that (#565, section 3) |
 
 Arming is per league and is the user's own click on the dashboard, recorded in
 `data/leagues/<id>/armed.json` as the draft's arming was (#67). The user armed every public
@@ -1371,6 +1373,47 @@ glance, made from the Lineup view (`season_obvious.items`). Warnings only: nothi
 - *The routes* are `GET /autopilot/private/warn` (the items, and the push due now) and `POST
   /autopilot/private/warn/runs`. The day file is `data/routine/warn/<date>.json`: when each item was
   sent, and every attempt. The run report's `warn` step has counts and no names.
+
+**The private league's approvals (#565).** With `private.approve` on, a healthy player held on the IL
+who has a game today, and whose return needs a drop, becomes a request the user answers from the
+phone. It ships off, and off means nothing is asked, shown or served.
+- *The request* (`season_approvals`, `season_approve_run`) names one transaction: the player, the
+  slot, the status, and up to three drops, the model's first and then the next two it would choose.
+  Each drop has its own one-time code.
+  - Never offered: a player on Yahoo's can't-cut list or the user's keep list, one whose game began,
+    one whose tip-off is not known, or a drop the season guard refuses.
+  - It ends at the player's tip-off. No answer means nothing happens.
+- *The push* names the transaction and what happens to the lineup today, at high priority. It goes
+  when the request is made, and once more about half an hour before the end. The daily's is held
+  until 07:00 Central. It takes the place of the player's warning. It has no code and no button: a
+  tap opens the app's `/approve` page, at the address in `app_url` on the host (`docs/OPS.md`
+  section 2a). With no address on file it goes without the link.
+- *The page* fetches the codes itself and sends the answer back in a POST. Opening it approves
+  nothing, so a link preview cannot. It then shows what became of the request, and the result is
+  pushed too.
+- *An Approve is refused* when the code is not the request's, when it was answered or ended before,
+  when STOP is on, and when the roster last read no longer shows the slot, the status or the drop.
+- *The run* is the comeback's chain (section 2), with the request's id in every fragment
+  (`#pickandroll-lineup-approved@<id>`, trigger `routine_approved`, extension 0.11.22):
+  - my team page is read, the drop is made, the page is read again, the player goes to the bench,
+    and then starts today in an empty spot or for a starter who is out or has no game;
+  - no healthy starter with a game is benched for it. With no such spot the player stays on the
+    bench, and the push and the page say so beforehand;
+  - Start Active Players is never pressed there: it would write over the lineups the user set.
+  - `GET /seasons/{league}/lineup/steps?approval=<id>` serves the steps, read again before every
+    click: the switch, STOP, the request's state, its end and the roster. Every other route still
+    answers that the private league is never touched.
+- *When it does not finish*, the request stays approved and is run again the next minute, five runs
+  in all. A drop that landed without the player's return is pushed at once at high priority; only
+  the return is tried again, and nobody else is dropped. Yahoo's refusal of a drop ends the request
+  with its words.
+- *The timer* (`approve`, every minute 07:00 to 22:59) starts its unit only while an approved
+  request waits: the API keeps the file `data/autopilot/approvals/run` for as long as one does.
+- *The day file* is `data/autopilot/approvals/<date>.json`, readable by its owner alone since it
+  holds the codes. The run report's `approvals` and `settle` steps have counts and states, no names,
+  and the public digest leaves the private league's comebacks out.
+- *The routes* are `GET /autopilot/private/approvals` (never cached), `POST .../check`, and `POST
+  .../{id}/answer`, `/pushed` and `/settle`.
 
 **The browser profile's lock (#355).** Every routine takes `data/routine/browser.lock` (`flock`)
 when its browser launches and gives it back at close; the process ending gives it back too. The

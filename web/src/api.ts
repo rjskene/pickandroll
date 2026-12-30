@@ -3511,7 +3511,35 @@ export interface StatusPayload {
   leagues: StatusLeague[];
 }
 
+/** A request of the private league's approvals (#565): ``open`` until the user answers or the
+ * player's game begins; ``approved`` until a run has made it. */
+export type ApprovalState = "open" | "approved" | "skipped" | "expired" | "changed" | "done" | "failed";
+export interface ApprovalRequest {
+  id: string;
+  state: ApprovalState;
+  player: string;
+  slot: string;
+  ends_at: string;
+  answered_at: string | null;
+  /** The drop approved, null before the answer. */
+  drop: string | null;
+  /** Why the player is not back although the drop is made. */
+  partial: string | null;
+  reason: string | null;
+  /** The Skip's one-time code, and each choice's: on an open request only. */
+  skip: string | null;
+  options: { drop: string; start: string; code: string }[];
+}
+export interface ApprovalsPayload {
+  on: boolean;
+  stop: boolean;
+  requests: ApprovalRequest[];
+}
+
 export const api = {
+  approvals: () => request<ApprovalsPayload>("/autopilot/private/approvals", { cache: "no-store" }),
+  approvalAnswer: (id: string, body: { answer: "approve" | "skip"; code: string }) =>
+    request<ApprovalsPayload>(`/autopilot/private/approvals/${encodeURIComponent(id)}/answer`, { method: "POST", body: JSON.stringify(body) }),
   /** Every league folder's season (#92), for the landing page. */
   seasons: () => request<SeasonSummary[]>("/seasons"),
   season: (league: string) => request<SeasonView>(`/seasons/${encodeURIComponent(league)}`),

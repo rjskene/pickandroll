@@ -43,7 +43,7 @@ py=$repo/.venv/bin/python
 timers="pickandroll-routine@daily.timer pickandroll-routine@morning.timer pickandroll-routine@late.timer
 pickandroll-routine@evening-build.timer pickandroll-routine@evening-pass.timer pickandroll-routine@monday.timer
 pickandroll-routine@signin.timer pickandroll-routine@pretip.timer pickandroll-routine@tipcheck.timer
-pickandroll-watchdog.timer"
+pickandroll-routine@approve.timer pickandroll-watchdog.timer"
 
 say() { printf '%s\n' "$*"; }
 
@@ -123,6 +123,7 @@ fi
 cat > "$conf/README" <<'TXT'
 pickandroll routine host: the user's settings (never in the repo; the runbook is docs/OPS.md)
   ntfy_topic   one line, the ntfy.sh topic the alerts post to; absent, alerts go to the journal and the issue only
+  app_url      one line, the app's address as the phone reaches it (https://host/app): an approval's push links there; absent, the push has no link
   ops_issue    one line, the GitHub issue the alerts comment on (225, the VM tracker, until the user rules another)
   routine.env  ROUTINE_FLAGS=... for every routine run: "--no-post" through the soak, empty after
                cut-over (every league solved, each within the API's moves budget, #306)

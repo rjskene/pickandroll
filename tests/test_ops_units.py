@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from pickandroll.api import season_approvals
 from pickandroll.routine.routines import ROUTINES as RUNNER
 from pickandroll.routine.routines import WINDOWS
 
@@ -44,6 +45,8 @@ TIMERS = {
     "pretip": "*-*-* 09..20:00/5:00",
     # The tip-off check (#560): every five minutes, 09:00 to 22:55.
     "tipcheck": "*-*-* 09..22:00/5:00",
+    # An approved request's run (#565): every minute, 07:00 to 22:59, while one waits.
+    "approve": "*-*-* 07..22:*:00",
 }
 
 
@@ -81,7 +84,7 @@ def one(u: dict[str, list[tuple[str, str]]], section: str, key: str) -> str:
 
 def test_every_unit_file_parses_with_a_description() -> None:
     files = sorted(VM.glob("*.service")) + sorted(VM.glob("*.timer"))
-    assert len(files) == 15
+    assert len(files) == 17
     for path in files:
         u = unit(path)
         assert one(u, "Unit", "Description")
@@ -97,7 +100,7 @@ def test_the_timers_are_the_runners_routines_on_the_central_clock() -> None:
         u = unit(VM / f"pickandroll-routine@{name}.timer")
         assert one(u, "Timer", "OnCalendar") == f"{calendar} {ZONE}"
         # A tip-off check missed while the host was down is late: it is not made up.
-        late = "false" if name == "tipcheck" else "true"
+        late = "false" if name in ("tipcheck", "approve") else "true"
         assert one(u, "Timer", "Persistent") == late
         assert one(u, "Timer", "Unit") == f"pickandroll-routine@{name}.service"
         # The timer fires at the routine's window start (routines.WINDOWS), except the morning's,
@@ -109,6 +112,8 @@ def test_the_timers_are_the_runners_routines_on_the_central_clock() -> None:
             assert WINDOWS[name] == ("09:00", "21:00") and calendar.endswith("09..20:00/5:00")
         elif name == "tipcheck":
             assert WINDOWS[name] == ("09:00", "23:00") and calendar.endswith("09..22:00/5:00")
+        elif name == "approve":
+            assert WINDOWS[name] == ("07:00", "23:00") and calendar.endswith("07..22:*:00")
         elif name == "morning":
             assert WINDOWS[name][0] < calendar.split()[-1][:5] < WINDOWS[name][1]
         elif name != "signin":
@@ -134,6 +139,23 @@ def test_the_routine_template() -> None:
     assert "Install" not in u  # instances are started by their timers, never enabled themselves
     for dep in ("pickandroll-api.service", "pickandroll-xvfb.service"):
         assert dep in one(u, "Unit", "After") and dep in one(u, "Unit", "Wants")
+
+
+def test_the_approve_unit_is_the_template_with_its_condition() -> None:
+    template, u = (
+        unit(VM / "pickandroll-routine@.service"),
+        unit(VM / "pickandroll-routine@approve.service"),
+    )
+    waits = "%h/pickandroll/data/autopilot/approvals/run"
+    assert one(u, "Unit", "ConditionPathExists") == waits
+    assert waits.endswith(str(season_approvals.run_path(Path("data"))))
+    own = {"Description", "ConditionPathExists", "ExecStart", "TimeoutStartSec"}
+    for section in ("Unit", "Service"):
+        same = [x for x in template[section] if x[0] not in own]
+        assert [x for x in u[section] if x[0] not in own] == same
+    assert one(u, "Service", "ExecStart") == one(template, "Service", "ExecStart").replace(
+        "%i", "approve"
+    )
 
 
 def test_the_api_unit() -> None:
@@ -442,6 +464,7 @@ def test_update_refuses_when_a_routine_timer_fires_within_ten_minutes(update) ->
         f"pickandroll-routine@evening-pass.timer {printed(now + 11 * 60)}",
         f"pickandroll-routine@pretip.timer {printed(now + 60)}",
         f"pickandroll-routine@tipcheck.timer {printed(now + 60)}",
+        f"pickandroll-routine@approve.timer {printed(now + 60)}",
     ):
         done = run(VM / "update.sh", {**env, "FAKE_NEXT": timers})
         assert done.returncode == 0, done.stdout + done.stderr

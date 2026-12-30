@@ -39,9 +39,9 @@ if [ -n "$busy" ]; then
   exit 3
 fi
 # Nor just before one (#398): a routine timer due within $soon s holds it, so the API is never
-# restarted under a routine that starts mid-deploy. The pre-tip check's timer and the tip-off
-# check's (#560) fire every five minutes through the day and are left out of this; one that runs
-# is held above.
+# restarted under a routine that starts mid-deploy. The pre-tip check's timer, the tip-off
+# check's (#560) and the approvals' (#565) fire every few minutes through the day and are left
+# out of this; one that runs is held above.
 soon=${PICKANDROLL_UPDATE_SOON:-600}
 now=$(date +%s)
 clock() { TZ=America/Chicago date -d "@$1" +%H:%M 2>/dev/null || TZ=America/Chicago date -r "$1" +%H:%M; }
@@ -53,7 +53,7 @@ epoch() {
   case $1 in *" UTC") date -ju -f "%a %Y-%m-%d %H:%M:%S" "${1% UTC}" +%s 2>/dev/null ;; *) return 1 ;; esac
 }
 for timer in $(systemctl --user list-units 'pickandroll-routine@*.timer' --all --no-legend --plain 2>/dev/null | awk '{print $1}'); do
-  case $timer in pickandroll-routine@pretip.timer|pickandroll-routine@tipcheck.timer) continue ;; esac
+  case $timer in pickandroll-routine@pretip.timer|pickandroll-routine@tipcheck.timer|pickandroll-routine@approve.timer) continue ;; esac
   next=$(systemctl --user show "$timer" -p NextElapseUSecRealtime --value --timestamp=unix 2>/dev/null) || next="?"
   case $next in
     ""|n/a) continue ;;

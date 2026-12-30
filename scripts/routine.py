@@ -9,6 +9,7 @@
     python scripts/routine.py signin               # the browser up, both sites' sign-in state
     python scripts/routine.py pretip               # every 5 min: the private league's pre-tip pass when due
     python scripts/routine.py tipcheck             # every 5 min: my players' statuses before a tip-off, when due
+    python scripts/routine.py approve              # every minute while one waits: an approved request's run
     python scripts/routine.py daily --dry-run      # the plan from the live API; opens nothing
     python scripts/routine.py daily --force        # outside the window (a test, a re-run)
     python scripts/routine.py daily --no-browser   # the API steps only (the Mac, side by side)
